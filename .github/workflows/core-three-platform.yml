@@ -6,6 +6,9 @@ on:
       - kit/ci/three_platform.py
       - kit/ci/process_ownership.py
       - kit/ci/test_three_platform.py
+      - kit/ci/windows_verifier_preflight.py
+      - kit/ci/test_windows_verifier_preflight.py
+      - kit/ci/verifier_probe/verifier_windows_test.go
       - kit/ci/production_profile.py
       - kit/ci/test_production_profile.py
       - kit/ci/linux_qualification.py
