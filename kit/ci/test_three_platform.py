@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import stat
 from pathlib import Path
 import sys
 import tempfile
@@ -64,6 +65,16 @@ class QualificationTests(unittest.TestCase):
         self.assertNotIn("SOURCE_READ_01", env)
         self.assertNotIn("GITHUB_ENV", env)
         self.assertNotIn("NODE_OPTIONS", env)
+
+    def test_cleanup_removes_windows_read_only_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Path(temporary) / "tree"
+            tree.mkdir()
+            file = tree / "object"
+            file.write_bytes(b"fixture")
+            file.chmod(stat.S_IREAD)
+            subject.remove_tree(tree)
+            self.assertFalse(tree.exists())
 
 
 if __name__ == "__main__":

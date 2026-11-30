@@ -13,6 +13,7 @@ import platform
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tarfile
@@ -40,7 +41,10 @@ def clean_environment():
     # Preserve native process/toolchain prerequisites; omit provider output channels,
     # Git authentication/hooks, Node preloads and all source-token inputs.
     allowed = ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT",
-               "TEMP", "TMP", "TMPDIR", "CARGO_HOME", "RUSTUP_HOME", "LOCALAPPDATA", "APPDATA")
+               "TEMP", "TMP", "TMPDIR", "CARGO_HOME", "RUSTUP_HOME", "LOCALAPPDATA", "APPDATA",
+               "SystemDrive", "ProgramFiles", "ProgramFiles(x86)", "ProgramData",
+               "VCINSTALLDIR", "VSINSTALLDIR", "VCToolsInstallDir", "WindowsSdkDir",
+               "WindowsSDKVersion", "UCRTVersion", "UniversalCRTSdkDir", "LIB", "LIBPATH", "INCLUDE")
     env = {key: os.environ[key] for key in allowed if key in os.environ}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
                GIT_OPTIONAL_LOCKS="0", CARGO_BUILD_JOBS="2", CI="true")
@@ -85,6 +89,13 @@ class Capture:
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def remove_tree(path):
+    def writable(function, filename, unused_error):
+        os.chmod(filename, stat.S_IREAD | stat.S_IWRITE)
+        function(filename)
+    shutil.rmtree(path, onerror=writable)
 
 
 def fixture(path, canary):
@@ -196,7 +207,7 @@ def execute():
                      "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "fixture"], seed)
         sha = capture.run(["git", "rev-parse", "HEAD"], seed).decode().strip()
         acquire(capture, seed, project, sha)
-        shutil.rmtree(seed)
+        remove_tree(seed)
 
     stage("helpers", lambda: capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_three_platform.py")], directory))
     stage("acquisition", acquisition)
@@ -240,8 +251,8 @@ def execute():
         print("QUAL seal FAIL", flush=True)
     finally:
         try:
-            shutil.rmtree(project)
-            shutil.rmtree(capture.directory)
+            remove_tree(project)
+            remove_tree(capture.directory)
             print("QUAL cleanup PASS", flush=True)
         except Exception:
             print("QUAL cleanup FAIL", flush=True)
