@@ -32,6 +32,20 @@ def native_orphan_launch(arguments):
 
 
 class QualificationTests(unittest.TestCase):
+    def test_windows_system_paths_are_fixed_without_authority(self):
+        values = {"SYSTEMROOT": "untrusted", "WINDIR": "untrusted", "ProgramData": "untrusted",
+                  "PROGRAMDATA": "untrusted", "SOURCE_READ_01": "must-disappear",
+                  "GITHUB_OUTPUT": "must-disappear", "SSH_AUTH_SOCK": "must-disappear",
+                  "GIT_ASKPASS": "must-disappear", "GIT_TRACE": "must-disappear"}
+        with patch.dict(os.environ, values, clear=True), patch.object(subject.os, "name", "nt"):
+            environment = subject.clean_environment()
+        self.assertEqual(environment["SYSTEMROOT"], r"C:\Windows")
+        self.assertEqual(environment["WINDIR"], r"C:\Windows")
+        self.assertEqual(environment["PROGRAMDATA"], r"C:\ProgramData")
+        self.assertEqual(sum(key.upper() == "PROGRAMDATA" for key in environment), 1)
+        self.assertNotIn("must-disappear", environment.values())
+        self.assertNotIn("untrusted", environment.values())
+
     def stubborn_descendant(self, windows):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

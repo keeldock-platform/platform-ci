@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "kit/confinement"))
 import log_canary
 
 RECIPIENT = "age1sd0qlq7jsjng2rcvjzq8nzpaaft2v3edfhuw96p9rly56w793e8s6anq45"
-KIT_SHA = "74082a40d28da8c66c3ff7fd05d6d87c99b417cb"
+KIT_SHA = "fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303"
 AGE = {
     ("Linux", "x86_64"): ("linux-amd64.tar.gz", "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"),
     ("Darwin", "arm64"): ("darwin-arm64.tar.gz", "e2020b073c44f692685a24d6abc378817eb81ffaaf49fd0531ef8565f767f2f5"),
@@ -49,10 +49,13 @@ def clean_environment():
     # Git authentication/hooks, Node preloads and all source-token inputs.
     allowed = ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT",
                "TEMP", "TMP", "TMPDIR", "CARGO_HOME", "RUSTUP_HOME", "LOCALAPPDATA", "APPDATA",
-               "SystemDrive", "ProgramFiles", "ProgramFiles(x86)", "ProgramData",
+               "SystemDrive", "ProgramFiles", "ProgramFiles(x86)",
                "VCINSTALLDIR", "VSINSTALLDIR", "VCToolsInstallDir", "WindowsSdkDir",
                "WindowsSDKVersion", "UCRTVersion", "UniversalCRTSdkDir", "LIB", "LIBPATH", "INCLUDE")
     env = {key: os.environ[key] for key in allowed if key in os.environ}
+    if os.name == "nt":
+        # Match the kit's approved native tool layout; no ambient config roots.
+        env.update(SYSTEMROOT=r"C:\Windows", WINDIR=r"C:\Windows", PROGRAMDATA=r"C:\ProgramData")
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
                GIT_OPTIONAL_LOCKS="0", CARGO_BUILD_JOBS="2", CI="true", CGO_ENABLED="0", GOTOOLCHAIN="local")
     return env

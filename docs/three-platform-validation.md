@@ -64,6 +64,13 @@ key, fixture source and test-only probe are removed before helper completion.
 The kit's regression covers inherited Windows servicing-authority ACEs alongside
 negative cases for unrelated service and user mutation grants.
 
+Windows capture children receive the approved fixed `C:\Windows` SystemRoot/windir
+and `C:\ProgramData` ProgramData values. The pinned kit also supplies the fixed
+ProgramData value through its own environment filter; Win32-OpenSSH needs it
+before normal argument handling. Credentials, agent sockets and Git debug/auth
+hooks remain excluded. The native System32 signature tool and signer policy stay
+in use.
+
 Root/runtime Rust use the fixed toolchain, locked workspaces and native tests.
 Node installs are locked with lifecycle scripts disabled. The private package
 manifests select the requested three UI scopes without publishing their paths.

@@ -163,7 +163,6 @@ func TestPlatformVerifierPreflight(t *testing.T) {
 	note("kit-head-long-temp", longHeadErr == nil && strings.TrimSpace(string(longHead)) == pin, map[string]any{"temp": os.TempDir(), "error": fmt.Sprint(longHeadErr)})
 	longErr := verify()
 	note("verify-long-temp", longErr == nil, map[string]any{"temp": os.TempDir(), "error": fmt.Sprint(longErr)})
-	preflightSSHDiagnostics(t, ctx, state, fixture, keyRoot, strings.TrimSpace(string(candidate)), pub)
 }
 
 func preflightACL(path string) []map[string]any {
