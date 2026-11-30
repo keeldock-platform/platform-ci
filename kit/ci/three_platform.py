@@ -1,7 +1,7 @@
-"""Synthetic-only qualification of exact Git acquisition and age diagnostics.
+"""Captured three-platform validation and credential-free native qualification.
 
-No production credential input or private source mode is implemented here.
-The existing log_canary scanner is shared with the lane-H public observer.
+Source acquisition delegates to the pinned maintained wrapper; the existing
+log_canary scanner is shared with the lane-H public observer.
 """
 
 import hashlib

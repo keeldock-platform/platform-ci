@@ -1,11 +1,41 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import production_profile as profile
+
+
+def browser_report(outcomes=None, when=None):
+    outcomes = outcomes or {name: "passed" for name in ("chromium", "firefox", "webkit")}
+    stamp = datetime.fromtimestamp(time.time() if when is None else when, timezone.utc).isoformat()
+    tests = []
+    for name, status in outcomes.items():
+        tests.append({"projectId": name, "projectName": name, "expectedStatus": status,
+                      "status": "expected" if status == "passed" else "skipped",
+                      "results": [{"status": status, "errors": [], "startTime": stamp}]})
+    return {"config": {"version": "1.65.1", "projects": [{"id": name, "name": name} for name in outcomes]},
+            "suites": [{"specs": [{"ok": True, "tests": tests}]}], "errors": [],
+            "stats": {"startTime": stamp, "duration": 0, "expected": sum(v == "passed" for v in outcomes.values()),
+                      "skipped": sum(v == "skipped" for v in outcomes.values()), "unexpected": 0, "flaky": 0}}
+
+
+class BrowserCapture:
+    def __init__(self, output, failed=False):
+        self.output, self.failed, self.commands = output, failed, []
+
+    def run(self, argv, cwd, timeout):
+        self.commands.append(argv)
+        if argv[2] == "test":
+            if self.failed:
+                raise AssertionError("original process failure")
+            return self.output
+        return b""
 
 
 class ProfileTests(unittest.TestCase):
@@ -34,6 +64,88 @@ class ProfileTests(unittest.TestCase):
         profile.rust_nonzero(b"test result: ok. 3 passed; 0 failed")
         with self.assertRaises(AssertionError):
             profile.rust_nonzero(b"test result: ok. 0 passed")
+
+
+class BrowserResultTests(unittest.TestCase):
+    def qualify(self, report, failed=False):
+        output = report if type(report) is bytes else json.dumps(report).encode()
+        capture, states = BrowserCapture(output, failed), {}
+        def stage(name, action):
+            try:
+                action()
+                states[name] = "PASS"
+            except Exception:
+                states[name] = "FAIL"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            host = root / "host"
+            directory = host / "src/fixture"
+            directory.mkdir(parents=True)
+            (directory / "qualification.playwright.config.ts").write_text("fixture")
+            profile.browser_check(capture, root, host, stage)
+        self.assertIn("--reporter=json", capture.commands[-1])
+        return states["browser-qualification"]
+
+    def test_all_skipped_refuses_completion(self):
+        self.assertEqual(self.qualify(browser_report({name: "skipped" for name in profile.REQUIRED_BROWSER_PROJECTS})), "FAIL")
+        self.assertEqual(self.qualify(b"Running 3 tests using 1 worker\n  3 skipped\n"), "FAIL")
+
+    def test_zero_tests_refuses_completion(self):
+        report = browser_report()
+        report["suites"] = []
+        report["stats"]["expected"] = 0
+        self.assertEqual(self.qualify(report), "FAIL")
+
+    def test_one_engine_all_skipped_refuses_aggregate_pass(self):
+        self.assertEqual(self.qualify(browser_report({"chromium": "passed", "firefox": "skipped", "webkit": "passed"})), "FAIL")
+
+    def test_malformed_unsupported_or_missing_result_refuses(self):
+        for payload in (b"", b"{", b"[]", b'{"errors": [], "errors": []}', b"null"):
+            with self.subTest(payload=payload):
+                self.assertEqual(self.qualify(payload), "FAIL")
+        for mutation in (lambda r: r.pop("stats"), lambda r: r["config"].update(version="2.0.0"),
+                         lambda r: r["suites"][0]["specs"][0]["tests"][0].pop("results"),
+                         lambda r: r["suites"][0]["specs"][0]["tests"][0]["results"][0].update(status="unsupported"),
+                         lambda r: r.update(errors=[{"message": "fixture error"}]),
+                         lambda r: r["stats"].update(expected=99)):
+            report = browser_report()
+            mutation(report)
+            self.assertEqual(self.qualify(report), "FAIL")
+
+    def test_valid_pass_requires_every_project(self):
+        self.assertEqual(self.qualify(browser_report()), "PASS")
+        self.assertEqual(self.qualify(browser_report({"chromium": "passed", "firefox": "passed"})), "FAIL")
+        report = browser_report()
+        report["config"]["projects"].append({"id": "extra", "name": "extra"})
+        self.assertEqual(self.qualify(report), "FAIL")
+
+    def test_individual_skips_do_not_waive_project_execution(self):
+        report = browser_report()
+        skipped = browser_report({"chromium": "skipped"})["suites"][0]["specs"][0]["tests"][0]
+        report["suites"][0]["specs"][0]["tests"].append(skipped)
+        report["stats"]["skipped"] = 1
+        self.assertEqual(self.qualify(report), "PASS")
+
+    def test_original_process_failure_cannot_be_replaced_by_passing_json(self):
+        self.assertEqual(self.qualify(browser_report(), failed=True), "FAIL")
+
+    def test_failed_attempt_cannot_be_hidden_by_a_later_pass(self):
+        report = browser_report()
+        test = report["suites"][0]["specs"][0]["tests"][0]
+        test["results"].insert(0, dict(test["results"][0], status="failed"))
+        self.assertEqual(self.qualify(report), "FAIL")
+
+    def test_stale_or_oversize_reports_refuse(self):
+        self.assertEqual(self.qualify(browser_report(when=time.time() - 3600)), "FAIL")
+        with patch.object(profile, "MAX_BROWSER_RESULT_BYTES", 10):
+            self.assertEqual(self.qualify(browser_report()), "FAIL")
+
+    def test_absent_profile_never_reports_completion(self):
+        capture = BrowserCapture(b"")
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaises(AssertionError):
+                profile.browser_check(capture, Path(temporary), Path(temporary), lambda *args: self.fail("absent profile completed a stage"))
+        self.assertEqual(capture.commands, [])
 
 
 if __name__ == "__main__":

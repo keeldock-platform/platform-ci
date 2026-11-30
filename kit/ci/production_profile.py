@@ -1,9 +1,98 @@
 """Discover approved scopes privately; publish only fixed stage outcomes."""
 import json
-import os
+from datetime import datetime, timezone
+import math
 from pathlib import Path
 import re
 import shutil
+import time
+
+MAX_BROWSER_RESULT_BYTES = 8 * 1024 * 1024
+REQUIRED_BROWSER_PROJECTS = frozenset(("chromium", "firefox", "webkit"))
+
+
+def browser_results(output, started, ended):
+    """Validate current JSON-reporter results, not a console summary or old file."""
+    assert type(output) is bytes and 0 < len(output) <= MAX_BROWSER_RESULT_BYTES
+    assert math.isfinite(started) and math.isfinite(ended) and ended >= started
+
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            assert key not in result
+            result[key] = value
+        return result
+
+    def invalid_constant(unused):
+        raise ValueError()
+
+    def timestamp(value):
+        assert type(value) is str
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        assert parsed.tzinfo is not None and parsed.utcoffset() == timezone.utc.utcoffset(parsed)
+        assert started - 5 <= parsed.timestamp() <= ended + 5
+
+    try:
+        report = json.loads(output.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid_constant)
+        assert type(report) is dict and report["errors"] == []
+        config, stats = report["config"], report["stats"]
+        assert type(config) is dict and re.fullmatch(r"1\.[0-9]+\.[0-9]+", config["version"])
+        assert type(stats) is dict
+        timestamp(stats["startTime"])
+        assert type(stats["duration"]) in (int, float) and math.isfinite(stats["duration"])
+        assert 0 <= stats["duration"] <= (ended - started + 10) * 1000
+        for key in ("expected", "skipped", "unexpected", "flaky"):
+            assert type(stats[key]) is int and stats[key] >= 0
+        assert stats["unexpected"] == stats["flaky"] == 0
+        projects = config["projects"]
+        assert type(projects) is list and 3 <= len(projects) <= 64
+        identities, names, passed = {}, set(), {}
+        for project in projects:
+            assert type(project) is dict
+            identity, name = project["id"], project["name"]
+            assert type(identity) is str and identity and identity not in identities
+            assert type(name) is str and name and name not in names
+            identities[identity], passed[identity] = name, 0
+            names.add(name)
+        assert REQUIRED_BROWSER_PROJECTS <= names
+        assert type(report["suites"]) is list
+        pending = [(suite, 0) for suite in report["suites"]]
+        suite_count = test_count = skipped = 0
+        while pending:
+            suite, depth = pending.pop()
+            suite_count += 1
+            assert type(suite) is dict and depth <= 32 and suite_count <= 10000
+            children, specs = suite.get("suites", []), suite["specs"]
+            assert type(children) is list and type(specs) is list
+            pending.extend((child, depth + 1) for child in children)
+            for spec in specs:
+                assert type(spec) is dict and spec["ok"] is True and type(spec["tests"]) is list
+                for test in spec["tests"]:
+                    test_count += 1
+                    assert type(test) is dict and test_count <= 50000
+                    identity = test["projectId"]
+                    assert identity in identities and test["projectName"] == identities[identity]
+                    assert test["expectedStatus"] in ("passed", "skipped")
+                    assert test["status"] in ("expected", "skipped")
+                    results = test["results"]
+                    assert type(results) is list and len(results) <= 100
+                    executed = False
+                    for result in results:
+                        assert type(result) is dict and result["status"] in ("passed", "skipped")
+                        assert result["errors"] == [] and result.get("error") is None
+                        timestamp(result["startTime"])
+                        executed |= result["status"] == "passed"
+                    if executed:
+                        assert test["status"] == "expected" and test["expectedStatus"] == "passed"
+                        passed[identity] += 1
+                    else:
+                        assert test["status"] == "skipped"
+                        skipped += 1
+        assert all(count > 0 for count in passed.values())
+        assert sum(passed.values()) == stats["expected"] and skipped == stats["skipped"]
+        return {identities[identity]: count for identity, count in passed.items()}
+    except (KeyError, TypeError, ValueError, RecursionError, OverflowError, AssertionError):
+        raise AssertionError("browser_result_invalid") from None
 
 
 def one(values):
@@ -77,15 +166,17 @@ def windows_checks(capture, root, stage):
 
 def browser_check(capture, root, host, stage):
     profiles = list(host.glob("src/**/qualification.playwright.config.*"))
-    if not profiles:
-        print("QUAL browser-profile-absent PASS", flush=True)
-        return
+    # Absence is not evidence of completion; the caller records an incomplete FAIL.
     profile = one(profiles)
     cli = root / "node_modules/@playwright/test/cli.js"
     stage("browser-install", lambda: capture.run(["node", str(cli), "install", "--with-deps", "chromium", "firefox", "webkit"], root, timeout=900))
     # The private profile owns genuine assets/origin requirements; missing prerequisites
     # remain a real FAIL. No fabricated origin, loader or replacement test is created.
-    stage("browser-qualification", lambda: capture.run(["node", str(cli), "test", "--config", str(profile), "--reporter=line", "--trace=off"], root, timeout=1800))
+    def qualify():
+        started = time.time()
+        output = capture.run(["node", str(cli), "test", "--config", str(profile), "--reporter=json", "--trace=off"], root, timeout=1800)
+        browser_results(output, started, time.time())
+    stage("browser-qualification", qualify)
 
 
 def collect_reports(capture, root, scopes):

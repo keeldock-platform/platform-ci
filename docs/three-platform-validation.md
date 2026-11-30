@@ -42,7 +42,10 @@ manifests select the requested three UI scopes without publishing their paths.
 Full unit suites run with two workers and must report nonzero executed tests.
 Windows additionally discovers and runs the required lease and snapshot-hold
 native cases with nonzero result checks. Linux runs the browser qualification
-profile when present. An incomplete profile or missing genuine assets/approved
+profile with fresh bounded JSON-reporter output. Every configured project,
+including Chromium, Firefox and WebKit, must execute a nonzero passing result;
+any failed attempt, skipped-only project, malformed/missing report or absent
+profile refuses completion. An incomplete profile or missing genuine assets/approved
 origin fails; no origin, Wasm loader or substitute evidence is fabricated.
 
 Every command retains both streams locally; fixed stages publish PASS/FAIL.
