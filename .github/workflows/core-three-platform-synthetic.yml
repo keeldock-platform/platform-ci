@@ -1,0 +1,57 @@
+name: core-three-platform-synthetic
+on:
+  push:
+    branches: [Moh-Bakr/exp-core-three-platform-1130]
+    paths:
+      - .github/workflows/core-three-platform-synthetic.yml
+      - kit/ci/three_platform.py
+      - ci/diag-age-recipient.txt
+      - ci/three-platform-node-lock.json
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: three-platform-synthetic
+  cancel-in-progress: false
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        runner: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions: {}
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin https://github.com/keeldock-platform/platform-ci.git 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
+      - name: Set up fixed Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - name: Qualify synthetic capture and execution
+        id: qualify
+        shell: bash
+        run: python -B kit/ci/three_platform.py
+      - name: Upload exact sealed diagnostics
+        if: ${{ always() && steps.qualify.outputs.sealed == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/three-platform/upload/diagnostics.age
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
