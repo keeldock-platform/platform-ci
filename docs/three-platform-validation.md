@@ -71,6 +71,11 @@ Linux provisions Rust 1.99.1 plus wasm32 std, locked wasm-bindgen-cli 0.2.130,
 and Playwright 1.65.1 with Chromium/Firefox/WebKit system dependencies in a
 separate step without source credentials. The step captures both streams before
 starting any command and seals provisioning failures through the same uploader.
+Ubuntu also installs the fixed apt package names in the
+[Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/), with explicit
+GTK3, Soup3, JavaScriptCore and pkg-config development dependencies for desktop
+workspace checks. A pkg-config check verifies GLib/GTK/WebKit/Soup/JSC discovery
+before provisioning is admitted. Apt output stays captured and sealed.
 A receipt binds completion to this control SHA, OS, run and attempt. Tools and
 browser binaries use job-local public cache roots; no cache is restored or saved.
 
@@ -87,6 +92,10 @@ Private dependencies, compiled targets and generated output stay on the disposab
 runner and are never restored, saved to shared caches or uploaded as artifacts.
 
 Every command retains both streams locally; fixed stages publish PASS/FAIL.
+Children receive stdout/stderr pipes rather than capture-file handles. Bounded
+reader threads drain into parent-owned files, and completion waits for EOF on both
+streams, including inherited descendant streams. Files are flushed and closed
+before return or failure; Windows cleanup uses no ignored errors or retry loop.
 Age seals the bounded capture inventory to `ci/diag-age-recipient.txt` with
 run/attempt/control/source/base/kit binding. Source diagnostics upload only on
 failure, through the successful-seal output and exact fixed ciphertext path,

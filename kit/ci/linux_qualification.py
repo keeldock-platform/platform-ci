@@ -8,6 +8,10 @@ import shutil
 RUST = "1.99.1"
 BINDGEN = "0.2.130"
 PLAYWRIGHT = "1.65.1"
+TAURI_APT_PACKAGES = (
+    "libwebkit2gtk-4.1-dev", "libgtk-3-dev", "libayatana-appindicator3-dev", "librsvg2-dev",
+    "libsoup-3.0-dev", "libjavascriptcoregtk-4.1-dev", "build-essential", "pkg-config",
+    "libssl-dev", "libxdo-dev", "file", "curl", "wget")
 
 
 def node_package():
@@ -22,7 +26,7 @@ def receipt(environment):
     for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
         assert re.fullmatch(r"[1-9][0-9]{0,19}", environment.get(key, ""))
     binding = {key: environment[key] for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "RUNNER_OS")}
-    binding.update(schema=1, rust=RUST, bindgen=BINDGEN, playwright=PLAYWRIGHT)
+    binding.update(schema=1, rust=RUST, bindgen=BINDGEN, playwright=PLAYWRIGHT, tauri_apt_packages=TAURI_APT_PACKAGES)
     return json.dumps(binding, sort_keys=True).encode() + b"\n"
 
 
@@ -40,6 +44,11 @@ def provision(capture, state, control_root, environment):
     for path in paths.values():
         path.mkdir(parents=True, exist_ok=True)
     assert capture.run(["node", "--version"], state).strip() == b"v24.22.1"
+    capture.run(["sudo", "-n", "apt-get", "update"], state, timeout=300)
+    capture.run(["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
+                 "--no-install-recommends", *TAURI_APT_PACKAGES], state, timeout=600)
+    capture.run(["pkg-config", "--exists", "glib-2.0", "gtk+-3.0", "webkit2gtk-4.1",
+                 "javascriptcoregtk-4.1", "libsoup-3.0"], state)
     capture.run(["rustup", "toolchain", "install", RUST, "--profile", "minimal", "--component", "rustfmt,clippy"], state, timeout=600)
     capture.run(["rustup", "target", "add", "wasm32-unknown-unknown", "--toolchain", RUST], state, timeout=300)
     before = dict(capture.environment)

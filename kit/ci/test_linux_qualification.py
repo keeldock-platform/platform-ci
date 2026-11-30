@@ -57,6 +57,13 @@ class LinuxQualificationTests(unittest.TestCase):
             self.assertIn("0.2.130", install)
             self.assertIn(["rustup", "target", "add", "wasm32-unknown-unknown", "--toolchain", "1.99.1"], commands)
             self.assertEqual(commands[-1][-5:], ["install", "--with-deps", "chromium", "firefox", "webkit"])
+            apt = next(command for command in commands if "--no-install-recommends" in command)
+            self.assertEqual(apt, ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
+                                   "--no-install-recommends", *subject.TAURI_APT_PACKAGES])
+            self.assertIn("libgtk-3-dev", apt)
+            self.assertIn("libwebkit2gtk-4.1-dev", apt)
+            self.assertLess(commands.index(apt), commands.index(install))
+            self.assertTrue(any(command[:3] == ["pkg-config", "--exists", "glib-2.0"] for command in commands))
             self.assertEqual(capture.environment, {})
             for unused_command, env in capture.commands:
                 self.assertNotIn("SOURCE_READ_01", env)

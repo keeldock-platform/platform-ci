@@ -15,6 +15,24 @@ import three_platform as subject
 
 
 class QualificationTests(unittest.TestCase):
+    def test_capture_waits_for_inherited_descendant_streams_and_releases_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            capture = subject.Capture(root / "capture")
+            descendant = "import time,sys; time.sleep(0.2); print('late-out'); print('late-err',file=sys.stderr)"
+            parent = "import subprocess,sys; subprocess.Popen([sys.executable,'-c'," + repr(descendant) + "],stdout=sys.stdout,stderr=sys.stderr); sys.exit(3)"
+            with self.assertRaises(AssertionError):
+                capture.run([sys.executable, "-c", parent], root)
+            self.assertEqual(capture.records[-1]["exit"], 3)
+            self.assertIn(b"late-out", (capture.directory / "0.stdout").read_bytes())
+            self.assertIn(b"late-err", (capture.directory / "0.stderr").read_bytes())
+            # Windows refuses this rename/delete while another process owns a
+            # capture-file handle. No cleanup retry or ignored exception is used.
+            for path in capture.directory.iterdir():
+                moved = path.with_suffix(".closed")
+                path.rename(moved)
+                moved.unlink()
+
     def test_source_lease_preserves_every_admission_input_and_consumes_authority(self):
         raw = '{"schema_version":1,"concern":"core","root":"core","sources":[{"alias":"core","owner":"fixture","repository":"fixture","repository_id":1,"branch":"main","secret_slot":"SOURCE_READ_01"}]}'
         environment = {

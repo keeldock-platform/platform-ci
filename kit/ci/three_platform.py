@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import threading
 import urllib.request
 import zipfile
 import production_profile
@@ -56,6 +57,57 @@ def clean_environment():
     return env
 
 
+class PipeCapture:
+    """Children inherit pipes, never runner capture-file handles; success waits for EOF."""
+    def __init__(self, process, stdout, stderr):
+        self.lock = threading.Lock()
+        self.stopped = False
+        self.total = 0
+        self.overflow = False
+        self.failed = False
+        self.threads = []
+        for source, destination in ((process.stdout, stdout), (process.stderr, stderr)):
+            thread = threading.Thread(target=self.drain, args=(source, destination), daemon=True)
+            self.threads.append(thread)
+            thread.start()
+
+    def drain(self, source, destination):
+        try:
+            while chunk := source.read1(65536):
+                with self.lock:
+                    if self.stopped:
+                        return
+                    remaining = max(0, CAPTURE_LIMIT + 1 - self.total)
+                    self.overflow |= len(chunk) > remaining or self.total + len(chunk) > CAPTURE_LIMIT
+                    chunk = chunk[:remaining]
+                    destination.write(chunk)
+                    destination.flush()
+                    self.total += len(chunk)
+        except Exception:
+            with self.lock:
+                if not self.stopped:
+                    self.failed = True
+        finally:
+            try:
+                source.close()
+            except Exception:
+                with self.lock:
+                    self.failed = True
+
+    def pending(self):
+        return any(thread.is_alive() for thread in self.threads)
+
+    def join(self, timeout):
+        for thread in self.threads:
+            thread.join(timeout / len(self.threads))
+
+    def stop(self):
+        # Synchronize with writers before the caller closes its files, including
+        # exceptional termination. A blocked descendant can hold only a pipe.
+        with self.lock:
+            self.stopped = True
+
+
 class Capture:
     def __init__(self, directory):
         self.directory = directory
@@ -81,7 +133,8 @@ class Capture:
             assert set(self.environment) <= {"PATH", "CARGO_HOME", "CARGO_NET_OFFLINE", "PLAYWRIGHT_BROWSERS_PATH"}
             assert "CARGO_NET_OFFLINE" not in self.environment or self.environment["CARGO_NET_OFFLINE"] == "true"
             process = subprocess.Popen(argv, cwd=cwd, env=dict(clean_environment(), **self.environment), stdin=subprocess.DEVNULL,
-                                       stdout=stdout, stderr=stderr, start_new_session=os.name != "nt")
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=os.name != "nt")
+            pipes = PipeCapture(process, stdout, stderr)
             cause = ""
             stop_at = time.monotonic() + timeout
             try:
@@ -90,12 +143,17 @@ class Capture:
                     if remaining <= 0:
                         cause = "timeout"
                         raise subprocess.TimeoutExpired(argv, timeout)
+                    if pipes.overflow or pipes.failed:
+                        cause = "output_limit" if pipes.overflow else "capture"
+                        raise subprocess.TimeoutExpired(argv, timeout)
                     if out.stat().st_size + err.stat().st_size > CAPTURE_LIMIT:
                         cause = "output_limit"
                         raise subprocess.TimeoutExpired(argv, timeout)
                     try:
                         code = process.wait(timeout=min(0.2, remaining))
-                        break
+                        if not pipes.pending():
+                            break
+                        pipes.join(min(0.2, remaining))
                     except subprocess.TimeoutExpired:
                         pass
             except subprocess.TimeoutExpired:
@@ -117,8 +175,12 @@ class Capture:
                     except subprocess.TimeoutExpired:
                         os.killpg(process.pid, signal.SIGKILL)
                 code = process.wait(timeout=15)
+            finally:
+                pipes.stop()
         if out.stat().st_size + err.stat().st_size > CAPTURE_LIMIT:
             cause = "output_limit"
+        elif pipes.failed:
+            cause = "capture"
         record.update(exit=code, cause=cause, seconds=time.monotonic() - started)
         assert not cause and code == expected
         return out.read_bytes()
