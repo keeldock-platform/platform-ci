@@ -28,14 +28,15 @@ def browser_report(outcomes=None, when=None):
 class BrowserCapture:
     def __init__(self, output, failed=False):
         self.output, self.failed, self.commands = output, failed, []
+        self.environment = {"CARGO_NET_OFFLINE": "true"}
 
     def run(self, argv, cwd, timeout):
         self.commands.append(argv)
-        if argv[2] == "test":
+        if len(argv) > 2 and argv[2] == "test":
             if self.failed:
                 raise AssertionError("original process failure")
             return self.output
-        return b""
+        return b"build stdout is separate from reporter JSON\n"
 
 
 class ProfileTests(unittest.TestCase):
@@ -82,7 +83,14 @@ class BrowserResultTests(unittest.TestCase):
             directory = host / "src/fixture"
             directory.mkdir(parents=True)
             (directory / "qualification.playwright.config.ts").write_text("fixture")
+            (directory / "qualification").mkdir()
+            for name in ("run.mjs", "build.mjs"):
+                (directory / "qualification" / name).write_text("fixture")
+            runtime_cli = root / "runtime/node_modules/@playwright/test"
+            runtime_cli.mkdir(parents=True)
+            (runtime_cli / "package.json").write_text('{"version":"1.65.1"}')
             profile.browser_check(capture, root, host, stage)
+            self.assertEqual(capture.commands[-1][1], str(runtime_cli / "cli.js"))
         self.assertIn("--reporter=json", capture.commands[-1])
         return states["browser-qualification"]
 
@@ -146,6 +154,16 @@ class BrowserResultTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 profile.browser_check(capture, Path(temporary), Path(temporary), lambda *args: self.fail("absent profile completed a stage"))
         self.assertEqual(capture.commands, [])
+
+    def test_runtime_cli_refuses_wrong_missing_or_ambiguous_version(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = root / "runtime/node_modules/@playwright/test/package.json"
+            manifest.parent.mkdir(parents=True)
+            for text in ('{"version":"2.0.0"}', '{}', '{', '{"version":"1.65.1","version":"1.65.1"}'):
+                manifest.write_text(text)
+                with self.assertRaises((AssertionError, ValueError, KeyError)):
+                    profile.runtime_playwright_cli(root)
 
 
 if __name__ == "__main__":

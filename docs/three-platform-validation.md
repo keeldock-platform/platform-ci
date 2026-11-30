@@ -48,6 +48,25 @@ any failed attempt, skipped-only project, malformed/missing report or absent
 profile refuses completion. An incomplete profile or missing genuine assets/approved
 origin fails; no origin, Wasm loader or substitute evidence is fabricated.
 
+Linux provisions Rust 1.99.1 plus wasm32 std, locked wasm-bindgen-cli 0.2.130,
+and Playwright 1.65.1 with Chromium/Firefox/WebKit system dependencies in a
+separate step without source credentials. The step captures both streams before
+starting any command and seals provisioning failures through the same uploader.
+A receipt binds completion to this control SHA, OS, run and attempt. Tools and
+browser binaries use job-local public cache roots; no cache is restored or saved.
+
+After acquisition authority has been removed, root and runtime npm installs run,
+then locked Cargo inputs for both native workspaces and runtime wasm32 are fetched
+into a separate disposable Cargo home. Cargo execution is offline thereafter.
+Only the bindgen bin directory is added to PATH. Linux resets the generated
+qualification directory on every run, captures the genuine build module separately,
+then invokes the runtime-owned Playwright CLI with the qualification config and
+JSON reporter. This preserves the run entry point build/test sequence without
+mixing build stdout into reporter JSON. The reviewed profile owns the server at
+127.0.0.1:4198 with reuse disabled; no URL override reaches project children.
+Private dependencies, compiled targets and generated output stay on the disposable
+runner and are never restored, saved to shared caches or uploaded as artifacts.
+
 Every command retains both streams locally; fixed stages publish PASS/FAIL.
 Age seals the bounded capture inventory to `ci/diag-age-recipient.txt` with
 run/attempt/control/source/base/kit binding. Source diagnostics upload only on

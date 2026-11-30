@@ -21,6 +21,7 @@ import time
 import urllib.request
 import zipfile
 import production_profile
+import linux_qualification
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "kit/confinement"))
@@ -60,6 +61,7 @@ class Capture:
         self.directory = directory
         directory.mkdir(mode=0o700)
         self.records = []
+        self.environment = {}
         self.deadline = time.monotonic() + 105 * 60
 
     def run(self, argv, cwd, expected=0, timeout=120):
@@ -76,7 +78,9 @@ class Capture:
         record = dict(argv=argv, cwd=str(cwd), exit=None, cause="launch", seconds=0)
         self.records.append(record)
         with out.open("xb") as stdout, err.open("xb") as stderr:
-            process = subprocess.Popen(argv, cwd=cwd, env=clean_environment(), stdin=subprocess.DEVNULL,
+            assert set(self.environment) <= {"PATH", "CARGO_HOME", "CARGO_NET_OFFLINE", "PLAYWRIGHT_BROWSERS_PATH"}
+            assert "CARGO_NET_OFFLINE" not in self.environment or self.environment["CARGO_NET_OFFLINE"] == "true"
+            process = subprocess.Popen(argv, cwd=cwd, env=dict(clean_environment(), **self.environment), stdin=subprocess.DEVNULL,
                                        stdout=stdout, stderr=stderr, start_new_session=os.name != "nt")
             cause = ""
             stop_at = time.monotonic() + timeout
@@ -224,8 +228,7 @@ def fixture(path, canary):
         write(scope / "Cargo.toml", '[package]\nname = "' + name + '"\nversion = "0.0.0"\nedition = "2021"\n[workspace]\n')
         write(scope / "Cargo.lock", 'version = 4\n\n[[package]]\nname = "' + name + '"\nversion = "0.0.0"\n')
         write(scope / "src/lib.rs", '#[test]\nfn works() {\n    assert_eq!(2 + 2, 4);\n}\n')
-    package = {"name": "qualification", "version": "0.0.0", "private": True,
-               "devDependencies": {"typescript": "5.9.3"}}
+    package = linux_qualification.node_package()
     write(path / "package.json", json.dumps(package))
     shutil.copyfile(ROOT / "ci/three-platform-node-lock.json", path / "package-lock.json")
     for name in ("kit", "host", "shell"):
@@ -320,8 +323,13 @@ def execute():
     recipient = (ROOT / "ci/diag-age-recipient.txt").read_text().strip()
     assert recipient == RECIPIENT
     directory = Path(os.environ["RUNNER_TEMP"]) / "three-platform"
-    directory.mkdir(mode=0o700)
+    if platform.system() == "Linux":
+        linux_qualification.require_provision(directory, os.environ)
+    else:
+        directory.mkdir(mode=0o700)
     capture = Capture(directory / "capture")
+    if platform.system() == "Linux":
+        shutil.copytree(directory / "provision-capture", capture.directory / "public-provision")
     canary = hashlib.sha256(("three-platform:" + os.environ["GITHUB_RUN_ID"] + ":" + os.environ["RUNNER_OS"]).encode()).hexdigest()
     write(directory / "canary-config.json", json.dumps(log_canary.compute_config(canary)))
     project = directory / "project"
@@ -348,7 +356,7 @@ def execute():
         acquire(capture, seed, project, sha)
         remove_tree(seed)
 
-    stage("helpers", lambda: (capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_three_platform.py")], directory), capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_production_profile.py")], directory)))
+    stage("helpers", lambda: (capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_three_platform.py")], directory), capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_production_profile.py")], directory), capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_linux_qualification.py")], directory)))
     stage("trusted-wrapper", lambda: prepare_bridge(capture, directory))
     if source_mode:
         try:
@@ -375,6 +383,12 @@ def execute():
         assert (capture.directory / (str(first) + ".stderr")).read_bytes().count(canary.encode()) == 2
 
     if source_mode:
+        if platform.system() == "Linux":
+            stage("linux-inputs", lambda: linux_qualification.configure_source(capture, directory, os.environ))
+        stage("node-install", lambda: capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project, timeout=600))
+        stage("runtime-node-install", lambda: capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project / "runtime", timeout=600))
+        if platform.system() == "Linux":
+            stage("cargo-fetch", lambda: linux_qualification.fetch_source(capture, project))
         stage("capture", lambda: capture.run([sys.executable, "-c", "print('capture')"], directory))
     else:
         stage("capture", probe)
@@ -385,9 +399,9 @@ def execute():
                            ("clippy", ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]),
                            ("test", ["test", "--workspace", "--locked"])):
             stage(scope + "-" + verb, lambda cwd=cwd, args=args, verb=verb: (production_profile.rust_nonzero(capture.run(["cargo", "+1.99.1"] + args, cwd, timeout=1800)) if verb == "test" else capture.run(["cargo", "+1.99.1"] + args, cwd, timeout=1800)))
-    stage("node-install", lambda: capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project, timeout=600))
+    if not source_mode:
+        stage("node-install", lambda: capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project, timeout=600))
     if source_mode:
-        stage("runtime-node-install", lambda: capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project / "runtime", timeout=600))
         scopes = {}
         stage("node-profile", lambda: scopes.update(production_profile.node_checks(capture, project, stage)))
         if os.name == "nt":
@@ -424,9 +438,34 @@ def execute():
     return 0 if sealed and set(STAGES) <= set(states) and all(value == "PASS" for value in states.values()) else 1
 
 
+def provision_linux():
+    assert platform.system() == "Linux"
+    assert not any(os.environ.get(key) for key in ("SOURCE_READ_01", "SOURCE_MAP", "SOURCE_READER_TOKEN"))
+    directory = Path(os.environ["RUNNER_TEMP"]) / "three-platform"
+    directory.mkdir(mode=0o700)
+    capture = Capture(directory / "provision-capture")
+    try:
+        linux_qualification.provision(capture, directory, ROOT, os.environ)
+        print("QUAL linux-provision PASS", flush=True)
+        return 0
+    except Exception:
+        print("QUAL linux-provision FAIL", flush=True)
+        try:
+            binding = {key: os.environ.get(key) for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "RUNNER_OS")}
+            binding.update(mode="public-provision", source_acquisition="not-run", kit_sha=KIT_SHA)
+            seal(capture, directory, RECIPIENT, binding)
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                output.write("sealed=true\n")
+        except Exception:
+            print("QUAL seal FAIL", flush=True)
+        return 1
+    finally:
+        write(capture.directory / "provision-manifest.json", json.dumps(capture.records))
+
+
 if __name__ == "__main__":
     try:
-        status = execute()
+        status = provision_linux() if sys.argv[1:] == ["--provision-linux"] else execute()
     except Exception:
         print("QUAL bootstrap FAIL", flush=True)
         status = 1

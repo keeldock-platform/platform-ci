@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import time
+import linux_qualification
 
 MAX_BROWSER_RESULT_BYTES = 8 * 1024 * 1024
 REQUIRED_BROWSER_PROJECTS = frozenset(("chromium", "firefox", "webkit"))
@@ -168,15 +169,38 @@ def browser_check(capture, root, host, stage):
     profiles = list(host.glob("src/**/qualification.playwright.config.*"))
     # Absence is not evidence of completion; the caller records an incomplete FAIL.
     profile = one(profiles)
-    cli = root / "node_modules/@playwright/test/cli.js"
-    stage("browser-install", lambda: capture.run(["node", str(cli), "install", "--with-deps", "chromium", "firefox", "webkit"], root, timeout=900))
+    cli = runtime_playwright_cli(root)
+    entry = profile.parent / "qualification/run.mjs"
+    build = profile.parent / "qualification/build.mjs"
+    assert entry.is_file() and build.is_file() and not entry.is_symlink() and not build.is_symlink()
+    assert capture.environment.get("CARGO_NET_OFFLINE") == "true"
+    def compile_assets():
+        linux_qualification.reset_output(root)
+        capture.run(["node", str(build)], root, timeout=1800)
+    stage("browser-build", compile_assets)
     # The private profile owns genuine assets/origin requirements; missing prerequisites
-    # remain a real FAIL. No fabricated origin, loader or replacement test is created.
+    # remain a real FAIL. Build output is captured separately from the JSON reporter;
+    # the runtime-owned CLI avoids duplicate root/runtime Playwright instances.
     def qualify():
         started = time.time()
         output = capture.run(["node", str(cli), "test", "--config", str(profile), "--reporter=json", "--trace=off"], root, timeout=1800)
         browser_results(output, started, time.time())
     stage("browser-qualification", qualify)
+
+
+def runtime_playwright_cli(root):
+    cli = root / "runtime/node_modules/@playwright/test/cli.js"
+    manifest = cli.parent / "package.json"
+    assert manifest.is_file() and not manifest.is_symlink() and manifest.stat().st_size <= 65536
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            assert key not in result
+            result[key] = value
+        return result
+    package = json.loads(manifest.read_text(), object_pairs_hook=unique)
+    assert type(package) is dict and package["version"] == linux_qualification.PLAYWRIGHT
+    return cli
 
 
 def collect_reports(capture, root, scopes):
