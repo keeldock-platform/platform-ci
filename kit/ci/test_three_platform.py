@@ -15,6 +15,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import three_platform as subject
 
 
+def native_orphan_launch(arguments):
+    # The fixture parent intentionally exits before this child. Use native spawn
+    # and release native handles instead of discarding a live Popen object.
+    return ("import os,sys,subprocess\nargv=" + repr(arguments) + "\n"
+            "if os.name == 'nt':\n"
+            " import _winapi\n startup=subprocess.STARTUPINFO()\n"
+            " startup.dwFlags=subprocess.STARTF_USESTDHANDLES\n"
+            " startup.hStdInput=_winapi.GetStdHandle(-10)\n"
+            " startup.hStdOutput=_winapi.GetStdHandle(-11)\n"
+            " startup.hStdError=_winapi.GetStdHandle(-12)\n"
+            " for handle in (startup.hStdInput,startup.hStdOutput,startup.hStdError): os.set_handle_inheritable(handle,True)\n"
+            " process,thread,pid,tid=_winapi.CreateProcess(sys.executable,subprocess.list2cmdline([sys.executable]+argv),None,None,True,0,None,None,startup)\n"
+            " _winapi.CloseHandle(thread)\n _winapi.CloseHandle(process)\n"
+            "else:\n os.posix_spawn(sys.executable,[sys.executable]+argv,os.environ)\n")
+
+
 class QualificationTests(unittest.TestCase):
     def stubborn_descendant(self, windows):
         with tempfile.TemporaryDirectory() as temporary:
@@ -22,8 +38,8 @@ class QualificationTests(unittest.TestCase):
             marker = root / "descendant.pid"
             capture = subject.Capture(root / "capture")
             descendant = "import os,signal,sys,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); open(sys.argv[1],'w').write(str(os.getpid())); time.sleep(30)"
-            parent = ("import subprocess,sys,time; from pathlib import Path; marker=Path(sys.argv[1]); "
-                      "subprocess.Popen([sys.executable,'-c'," + repr(descendant) + ",str(marker)],stdout=sys.stdout,stderr=sys.stderr); "
+            parent = (native_orphan_launch(["-c", descendant, str(marker)]) +
+                      "import time\nfrom pathlib import Path\nmarker=Path(sys.argv[1])\n"
                       "deadline=time.monotonic()+20\nwhile not marker.exists() and time.monotonic()<deadline: time.sleep(0.01)\nassert marker.exists()\n")
             pid = None
             try:
@@ -34,6 +50,7 @@ class QualificationTests(unittest.TestCase):
                 self.assertEqual(capture.records[-1]["cause"], "timeout")
                 self.assertTrue(capture.records[-1]["cleanup_complete"])
                 self.assertTrue(capture.records[-1]["readers_joined"])
+                self.assertNotIn(b"ResourceWarning", (capture.directory / "0.stderr").read_bytes())
                 if windows:
                     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
                     kernel.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int32, ctypes.c_uint32]
@@ -45,7 +62,7 @@ class QualificationTests(unittest.TestCase):
                     handle = kernel.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE
                     if handle:
                         try:
-                            self.assertEqual(kernel.WaitForSingleObject(handle, 0), 0)
+                            self.assertEqual(kernel.WaitForSingleObject(handle, 5000), 0)
                         finally:
                             self.assertTrue(kernel.CloseHandle(handle))
                     else:
@@ -108,12 +125,13 @@ class QualificationTests(unittest.TestCase):
             root = Path(temporary)
             capture = subject.Capture(root / "capture")
             descendant = "import time,sys; time.sleep(0.2); print('late-out'); print('late-err',file=sys.stderr)"
-            parent = "import subprocess,sys; subprocess.Popen([sys.executable,'-c'," + repr(descendant) + "],stdout=sys.stdout,stderr=sys.stderr); sys.exit(3)"
+            parent = native_orphan_launch(["-c", descendant]) + "sys.exit(3)"
             with self.assertRaises(AssertionError):
                 capture.run([sys.executable, "-c", parent], root)
             self.assertEqual(capture.records[-1]["exit"], 3)
             self.assertIn(b"late-out", (capture.directory / "0.stdout").read_bytes())
             self.assertIn(b"late-err", (capture.directory / "0.stderr").read_bytes())
+            self.assertNotIn(b"ResourceWarning", (capture.directory / "0.stderr").read_bytes())
             # Windows refuses this rename/delete while another process owns a
             # capture-file handle. No cleanup retry or ignored exception is used.
             for path in capture.directory.iterdir():
@@ -308,6 +326,78 @@ class QualificationTests(unittest.TestCase):
     def test_unreviewed_acquisition_fixture_cannot_be_rewritten(self):
         with self.assertRaises(AssertionError):
             subject.portable_acquisition_fixture(b"unreviewed upstream test")
+
+
+class WindowsConfirmationTests(unittest.TestCase):
+    def make_job(self, result):
+        ownership = subject.process_ownership
+        events = []
+        class Process:
+            returncode = None
+            waits = 0
+            _handle = type("Handle", (), {"Close": lambda unused: events.append("reap-close")})()
+            def wait(self, timeout):
+                self.waits += 1
+                self.returncode = 0
+                return 0
+            def poll(self):
+                return self.returncode
+        class API:
+            terminated = False
+            def QueryInformationJobObject(self, job, kind, buffer, size, unused):
+                if kind == 3:
+                    pids = [] if self.terminated else [101, 102]
+                    header = ctypes.cast(buffer, ctypes.POINTER(ownership.DWORD))
+                    header[0] = header[1] = len(pids)
+                    values = (ownership.SIZE * len(pids)).from_address(ctypes.cast(buffer, ctypes.c_void_p).value + 8)
+                    for index, pid in enumerate(pids):
+                        values[index] = pid
+                else:
+                    ctypes.cast(buffer, ctypes.POINTER(ownership.Accounting)).contents.active = 0
+                return True
+            def OpenProcess(self, access, inherit, pid):
+                events.append(("open", pid))
+                return pid + 1000
+            def TerminateJobObject(self, job, code):
+                events.append("terminate")
+                self.terminated = True
+                return True
+            def WaitForSingleObject(self, handle, milliseconds):
+                self.assert_bound(milliseconds)
+                events.append(("wait", handle))
+                return result
+            def assert_bound(self, milliseconds):
+                if not 0 < milliseconds <= 5000:
+                    raise AssertionError("unbounded process wait")
+            def CloseHandle(self, handle):
+                events.append(("close", handle))
+                return True
+        job = object.__new__(ownership.WindowsJob)
+        job.api, job.job, job.process = API(), 1, Process()
+        job.process_handles, job.unopened, job.process_handle_closed = {}, set(), False
+        return job, events
+
+    def test_zero_active_count_still_waits_retained_handles_and_reaps_popen(self):
+        job, events = self.make_job(0)
+        try:
+            job.terminate()
+            self.assertEqual(events[:3], [("open", 101), ("open", 102), "terminate"])
+            self.assertEqual([e for e in events if isinstance(e, tuple) and e[0] == "wait"], [("wait", 1101), ("wait", 1102)])
+            self.assertEqual(job.process.waits, 1)
+            self.assertTrue(job.process_handle_closed)
+        finally:
+            job.close()
+        self.assertEqual(job.process_handles, {})
+
+    def test_zero_active_count_cannot_admit_unsignalled_process(self):
+        job, events = self.make_job(258)  # WAIT_TIMEOUT despite accounting count zero
+        try:
+            with self.assertRaises(subject.process_ownership.OwnershipError):
+                job.terminate()
+            self.assertEqual(job.process.waits, 0)
+            self.assertIn(("wait", 1101), events)
+        finally:
+            job.close()
 
 
 if __name__ == "__main__":

@@ -99,6 +99,8 @@ def windows_api():
         "Thread32Next": ([HANDLE, C.POINTER(ThreadEntry)], LONG),
         "OpenThread": ([DWORD, LONG, DWORD], HANDLE),
         "ResumeThread": ([HANDLE], DWORD),
+        "OpenProcess": ([DWORD, LONG, DWORD], HANDLE),
+        "WaitForSingleObject": ([HANDLE, DWORD], DWORD),
     }
     for name, (arguments, result) in signatures.items():
         function = getattr(kernel, name)
@@ -112,6 +114,8 @@ class WindowsJob:
         self.job = self.api.CreateJobObjectW(None, None)
         self.process = None
         self.process_handle_closed = False
+        self.process_handles = {}
+        self.unopened = set()
         if not self.job:
             raise OwnershipError("job-create")
         try:
@@ -123,6 +127,7 @@ class WindowsJob:
             self.process = subprocess.Popen(argv, creationflags=0x4, **kwargs)  # CREATE_SUSPENDED
             if not self.api.AssignProcessToJobObject(self.job, int(self.process._handle)):
                 raise OwnershipError("job-assign")
+            self.observe_members()
             self.resume_primary()
         except BaseException:
             try:
@@ -133,7 +138,7 @@ class WindowsJob:
                     self.process.wait(timeout=5)
                     if not terminated:
                         raise OwnershipError("job-abort")
-                    wait_empty(self)
+                    self.confirm_exit(time.monotonic() + 5)
                     for pipe in (self.process.stdout, self.process.stderr):
                         if pipe is not None:
                             pipe.close()
@@ -182,14 +187,80 @@ class WindowsJob:
         return info.active == 0
 
     def terminate(self):
-        if not self.api.TerminateJobObject(self.job, 1):
-            raise OwnershipError("job-terminate")
-        wait_empty(self)
+        # ActiveProcesses/PID-list removal can precede a process object's signal.
+        # Retain SYNCHRONIZE handles before requesting asynchronous termination.
+        deadline = time.monotonic() + 5
+        try:
+            self.observe_members(deadline)
+        finally:
+            if not self.api.TerminateJobObject(self.job, 1):
+                raise OwnershipError("job-terminate")
+        self.confirm_exit(deadline)
+
+    def member_ids(self):
+        capacity = 64
+        while capacity <= 4096:
+            buffer = C.create_string_buffer(8 + capacity * C.sizeof(SIZE))
+            counts = (DWORD * 2).from_buffer(buffer)
+            success = self.api.QueryInformationJobObject(self.job, 3, C.byref(buffer), C.sizeof(buffer), None)
+            if not success and C.get_last_error() != 234:  # ERROR_MORE_DATA
+                raise OwnershipError("job-process-list")
+            if success and counts[0] == counts[1] and counts[1] <= capacity:
+                return set((SIZE * counts[1]).from_buffer(buffer, 8))
+            capacity = max(capacity * 2, counts[0])
+        raise OwnershipError("job-process-limit")
+
+    def observe_members(self, deadline=None):
+        for pid in (self.member_ids() | self.unopened) - self.process_handles.keys():
+            if deadline is not None and time.monotonic() >= deadline:
+                raise OwnershipError("job-process-exit")
+            if not pid:
+                raise OwnershipError("job-process-id")
+            handle = self.api.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE
+            if handle:
+                self.process_handles[pid] = handle
+                self.unopened.discard(pid)
+            elif C.get_last_error() == 87:  # ERROR_INVALID_PARAMETER: PID is already gone
+                self.unopened.discard(pid)
+            else:
+                self.unopened.add(pid)  # do not mistake access denial for exit
+
+    def confirm_exit(self, deadline):
+        while True:
+            self.observe_members(deadline)
+            if self.empty() and not self.unopened:
+                checked = set(self.process_handles)
+                for handle in self.process_handles.values():
+                    remaining = int((deadline - time.monotonic()) * 1000)
+                    if remaining <= 0 or self.api.WaitForSingleObject(handle, remaining) != 0:
+                        raise OwnershipError("job-process-exit")
+                self.observe_members(deadline)
+                if self.empty() and not self.unopened and checked == set(self.process_handles):
+                    # Explicitly wait the Popen too; a zero job count alone did
+                    # not reap it and could leave its ResourceWarning armed.
+                    self.process.wait(timeout=max(0.001, deadline - time.monotonic()))
+                    self.reap()
+                    return
+            if time.monotonic() >= deadline:
+                raise OwnershipError("job-process-exit")
+            time.sleep(0.02)
 
     def close(self):
+        failed = False
         if self.job:
             job, self.job = self.job, None
-            self.close_handle(job)
+            try:
+                self.close_handle(job)
+            except OwnershipError:
+                failed = True
+        for handle in self.process_handles.values():
+            try:
+                self.close_handle(handle)
+            except OwnershipError:
+                failed = True
+        self.process_handles.clear()
+        if failed:
+            raise OwnershipError("handle-close")
 
 
 def start(argv, **kwargs):

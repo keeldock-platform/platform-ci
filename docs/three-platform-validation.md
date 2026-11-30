@@ -104,6 +104,13 @@ then joins the readers within a bound. TERM-ignoring POSIX descendants receive K
 independently of parent state. Unconfirmed termination or reader shutdown is a
 `capture_cleanup` failure, with the original timeout/output cause retained in the
 sealed manifest. Neither a reaped parent nor an EPERM signal probe proves absence.
+Windows also retains SYNCHRONIZE handles from the job PID list before requesting
+termination and polls that list while it drains. A zero active count alone cannot
+complete cleanup: every retained process handle must become signalled under the
+same five-second deadline, and the direct Popen is explicitly waited/reaped. All
+retained handles are closed. Orphan regression fixtures use native spawning with
+explicit Windows handle release rather than discarding live Popen objects; no
+ResourceWarning filter hides an unwaited process.
 Age seals the bounded capture inventory to `ci/diag-age-recipient.txt` with
 run/attempt/control/source/base/kit binding. Source diagnostics upload only on
 failure, through the successful-seal output and exact fixed ciphertext path,
