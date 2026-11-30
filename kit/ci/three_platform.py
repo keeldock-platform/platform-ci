@@ -501,7 +501,7 @@ def execute():
         for verb, args in (("format", ["fmt", "--all", "--check"]),
                            ("check", ["check", "--workspace", "--all-targets", "--locked"]),
                            ("clippy", ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]),
-                           ("test", ["test", "--workspace", "--locked"])):
+                           ("test", ["test", "--workspace", "--locked", "--no-fail-fast"])):
             stage(scope + "-" + verb, lambda cwd=cwd, args=args, verb=verb: (production_profile.rust_nonzero(capture.run(["cargo", "+1.99.1"] + args, cwd, timeout=1800)) if verb == "test" else capture.run(["cargo", "+1.99.1"] + args, cwd, timeout=1800)))
     if not source_mode:
         stage("node-install", lambda: capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project, timeout=600))
