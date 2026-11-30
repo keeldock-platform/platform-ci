@@ -29,7 +29,7 @@ def qualify(capture, state, kit, kit_sha, remove_tree):
                      "-platform-preflight-state=" + str(state),
                      "-platform-preflight-kit-sha=" + kit_sha], kit, timeout=570)
         assert report.is_file() and not report.is_symlink() and report.stat().st_size <= 2 * 1024 * 1024
-        statuses = public_statuses(json.loads(report.read_text()))
+        statuses = public_statuses(json.loads(report.read_text()), kit_sha)
         assert all(result for unused_name, result in statuses)
     finally:
         target.unlink(missing_ok=True)
