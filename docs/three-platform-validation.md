@@ -96,6 +96,14 @@ Children receive stdout/stderr pipes rather than capture-file handles. Bounded
 reader threads drain into parent-owned files, and completion waits for EOF on both
 streams, including inherited descendant streams. Files are flushed and closed
 before return or failure; Windows cleanup uses no ignored errors or retry loop.
+Captured commands own a POSIX session/process group or a Windows kill-on-close
+Job Object. Windows children start suspended and are assigned before their primary
+thread resumes. Cleanup targets the group/job even after the direct parent exits,
+confirms absence (POSIX signal-zero ESRCH or zero active Windows job processes),
+then joins the readers within a bound. TERM-ignoring POSIX descendants receive KILL
+independently of parent state. Unconfirmed termination or reader shutdown is a
+`capture_cleanup` failure, with the original timeout/output cause retained in the
+sealed manifest. Neither a reaped parent nor an EPERM signal probe proves absence.
 Age seals the bounded capture inventory to `ci/diag-age-recipient.txt` with
 run/attempt/control/source/base/kit binding. Source diagnostics upload only on
 failure, through the successful-seal output and exact fixed ciphertext path,

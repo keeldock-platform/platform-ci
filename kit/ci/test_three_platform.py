@@ -1,4 +1,5 @@
 import contextlib
+import ctypes
 import io
 import hashlib
 import json
@@ -15,6 +16,93 @@ import three_platform as subject
 
 
 class QualificationTests(unittest.TestCase):
+    def stubborn_descendant(self, windows):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = root / "descendant.pid"
+            capture = subject.Capture(root / "capture")
+            descendant = "import os,signal,sys,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); open(sys.argv[1],'w').write(str(os.getpid())); time.sleep(30)"
+            parent = ("import subprocess,sys,time; from pathlib import Path; marker=Path(sys.argv[1]); "
+                      "subprocess.Popen([sys.executable,'-c'," + repr(descendant) + ",str(marker)],stdout=sys.stdout,stderr=sys.stderr); "
+                      "deadline=time.monotonic()+20\nwhile not marker.exists() and time.monotonic()<deadline: time.sleep(0.01)\nassert marker.exists()\n")
+            pid = None
+            try:
+                with self.assertRaises(AssertionError):
+                    capture.run([sys.executable, "-c", parent, str(marker)], root, timeout=5 if windows else 2)
+                pid = int(marker.read_text())
+                self.assertEqual(capture.records[-1]["exit"], 0)  # direct parent exited before timeout
+                self.assertEqual(capture.records[-1]["cause"], "timeout")
+                self.assertTrue(capture.records[-1]["cleanup_complete"])
+                self.assertTrue(capture.records[-1]["readers_joined"])
+                if windows:
+                    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+                    kernel.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int32, ctypes.c_uint32]
+                    kernel.OpenProcess.restype = ctypes.c_void_p
+                    kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+                    kernel.WaitForSingleObject.restype = ctypes.c_uint32
+                    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+                    kernel.CloseHandle.restype = ctypes.c_int32
+                    handle = kernel.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE
+                    if handle:
+                        try:
+                            self.assertEqual(kernel.WaitForSingleObject(handle, 0), 0)
+                        finally:
+                            self.assertTrue(kernel.CloseHandle(handle))
+                    else:
+                        self.assertEqual(ctypes.get_last_error(), 87)  # exited process no longer exists
+                else:
+                    with self.assertRaises(ProcessLookupError):
+                        os.killpg(capture.records[-1]["owned_pid"], 0)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(pid, 0)
+            finally:
+                if not windows and marker.exists():
+                    # Fail the assertions above, but do not leave a failed probe running.
+                    import signal
+                    try:
+                        os.kill(int(marker.read_text()), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+    @unittest.skipIf(os.name == "nt", "POSIX process-group regression")
+    def test_term_ignoring_descendant_after_parent_exit_is_killed(self):
+        self.stubborn_descendant(windows=False)
+
+    @unittest.skipUnless(os.name == "nt", "native Windows Job Object regression")
+    def test_windows_job_kills_descendant_after_parent_exit(self):
+        self.stubborn_descendant(windows=True)
+
+    def test_windows_abi_layouts(self):
+        ownership = subject.process_ownership
+        self.assertEqual(ctypes.sizeof(ownership.Accounting), 48)
+        self.assertEqual(ctypes.sizeof(ownership.ThreadEntry), 28)
+        if ctypes.sizeof(ctypes.c_void_p) == 8:
+            self.assertEqual(ctypes.sizeof(ownership.BasicLimits), 64)
+            self.assertEqual(ctypes.sizeof(ownership.ExtendedLimits), 144)
+
+    def test_failed_termination_confirmation_is_capture_error(self):
+        if os.name == "nt":
+            self.skipTest("POSIX confirmation error injection; native Windows job has independent coverage")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            capture = subject.Capture(root / "capture")
+            with patch.object(subject.process_ownership.PosixGroup, "terminate", side_effect=subject.process_ownership.OwnershipError("fixture")):
+                with self.assertRaises(AssertionError):
+                    capture.run([sys.executable, "-c", "pass"], root)
+            self.assertEqual(capture.records[-1]["cause"], "capture_cleanup")
+            self.assertFalse(capture.records[-1]["cleanup_complete"])
+
+    @unittest.skipIf(os.name == "nt", "POSIX signal-zero confirmation")
+    def test_signal_permission_denied_never_confirms_group_absence(self):
+        ownership = subject.process_ownership
+        owner = object.__new__(ownership.PosixGroup)
+        owner.pgid = 123
+        owner.process = type("Exited", (), {"poll": lambda unused: 0})()
+        with patch.object(ownership.os, "killpg", side_effect=PermissionError("fixture")):
+            self.assertFalse(owner.empty())
+            with self.assertRaises(ownership.OwnershipError):
+                ownership.wait_empty(owner, seconds=0.01)
+
     def test_capture_waits_for_inherited_descendant_streams_and_releases_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

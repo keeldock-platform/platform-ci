@@ -23,6 +23,7 @@ import urllib.request
 import zipfile
 import production_profile
 import linux_qualification
+import process_ownership
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "kit/confinement"))
@@ -132,56 +133,61 @@ class Capture:
         with out.open("xb") as stdout, err.open("xb") as stderr:
             assert set(self.environment) <= {"PATH", "CARGO_HOME", "CARGO_NET_OFFLINE", "PLAYWRIGHT_BROWSERS_PATH"}
             assert "CARGO_NET_OFFLINE" not in self.environment or self.environment["CARGO_NET_OFFLINE"] == "true"
-            process = subprocess.Popen(argv, cwd=cwd, env=dict(clean_environment(), **self.environment), stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=os.name != "nt")
-            pipes = PipeCapture(process, stdout, stderr)
+            owned = process_ownership.start(argv, cwd=cwd, env=dict(clean_environment(), **self.environment),
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            process = owned.process
+            record["owned_pid"] = process.pid
+            pipes = None
             cause = ""
+            original_cause = ""
+            cleanup_complete = True
             stop_at = time.monotonic() + timeout
             try:
+                pipes = PipeCapture(process, stdout, stderr)
                 while True:
                     remaining = stop_at - time.monotonic()
                     if remaining <= 0:
                         cause = "timeout"
-                        raise subprocess.TimeoutExpired(argv, timeout)
+                        break
                     if pipes.overflow or pipes.failed:
                         cause = "output_limit" if pipes.overflow else "capture"
-                        raise subprocess.TimeoutExpired(argv, timeout)
-                    if out.stat().st_size + err.stat().st_size > CAPTURE_LIMIT:
-                        cause = "output_limit"
-                        raise subprocess.TimeoutExpired(argv, timeout)
+                        break
                     try:
-                        code = process.wait(timeout=min(0.2, remaining))
+                        process.wait(timeout=min(0.2, remaining))
                         if not pipes.pending():
                             break
                         pipes.join(min(0.2, remaining))
                     except subprocess.TimeoutExpired:
                         pass
-            except subprocess.TimeoutExpired:
-                if os.name == "nt":
-                    try:
-                        subprocess.run(["taskkill", "/PID", str(process.pid), "/T"],
-                                       stdout=stderr, stderr=stderr, timeout=5, check=False)
-                    except subprocess.TimeoutExpired:
-                        pass
-                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                                   stdout=stderr, stderr=stderr, timeout=15, check=False)
-                else:
-                    try:
-                        os.killpg(process.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
-                    try:
-                        process.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
-                code = process.wait(timeout=15)
+            except Exception:
+                cause = "capture"
             finally:
-                pipes.stop()
-        if out.stat().st_size + err.stat().st_size > CAPTURE_LIMIT:
-            cause = "output_limit"
-        elif pipes.failed:
-            cause = "capture"
-        record.update(exit=code, cause=cause, seconds=time.monotonic() - started)
+                original_cause = cause
+                try:
+                    # Own the group/job independently of the direct child's exit.
+                    # This also removes background descendants on normal completion.
+                    owned.terminate()
+                except Exception:
+                    cleanup_complete = False
+                finally:
+                    try:
+                        owned.close()
+                    except Exception:
+                        cleanup_complete = False
+                if pipes is not None:
+                    pipes.join(5)
+                    cleanup_complete &= not pipes.pending()
+                    pipes.stop()
+                if not cleanup_complete:
+                    cause = "capture_cleanup"
+                elif pipes is not None and pipes.overflow:
+                    cause = "output_limit"
+                elif pipes is not None and pipes.failed:
+                    cause = "capture"
+                code = process.poll()
+                record.update(exit=code, cause=cause, original_cause=original_cause,
+                              cleanup_complete=cleanup_complete, readers_joined=pipes is not None and not pipes.pending(),
+                              seconds=time.monotonic() - started)
         assert not cause and code == expected
         return out.read_bytes()
 

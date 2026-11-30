@@ -4,6 +4,7 @@ on:
     paths:
       - .github/workflows/core-three-platform.yml
       - kit/ci/three_platform.py
+      - kit/ci/process_ownership.py
       - kit/ci/test_three_platform.py
       - kit/ci/production_profile.py
       - kit/ci/test_production_profile.py
