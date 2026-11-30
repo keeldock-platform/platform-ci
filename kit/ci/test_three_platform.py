@@ -76,6 +76,39 @@ class QualificationTests(unittest.TestCase):
             subject.remove_tree(tree)
             self.assertFalse(tree.exists())
 
+    def test_source_mode_refuses_branch_pr_or_debug_before_access(self):
+        base = {"VALIDATION_MODE": "source", "GITHUB_REPOSITORY": "keeldock-platform/platform-ci",
+                "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/experiment",
+                "GITHUB_REF_TYPE": "branch", "GITHUB_RUN_ATTEMPT": "1"}
+        for update in ({}, {"GITHUB_EVENT_NAME": "pull_request"}, {"RUNNER_DEBUG": "1"}):
+            with patch.dict(os.environ, dict(base, **update), clear=True):
+                with self.assertRaises(AssertionError), patch.object(subject, "SourceLease") as acquisition:
+                    subject.execute()
+                acquisition.assert_not_called()
+
+    def test_output_budget_and_timeout_remain_failures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            capture = subject.Capture(root / "capture")
+            with patch.object(subject, "CAPTURE_LIMIT", 1024):
+                with self.assertRaises(AssertionError):
+                    capture.run([sys.executable, "-c", "print('x' * 2048)"], root)
+            self.assertEqual(capture.records[-1]["cause"], "output_limit")
+            with self.assertRaises(AssertionError):
+                capture.run([sys.executable, "-c", "import time; time.sleep(30)"], root, timeout=0.1)
+            self.assertEqual(capture.records[-1]["cause"], "timeout")
+
+    def test_launch_failure_does_not_block_subsequent_capture_or_sealing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            capture = subject.Capture(root / "capture")
+            with self.assertRaises(OSError):
+                capture.run([str(root / "absent-executable")], root)
+            self.assertEqual(capture.records[0]["cause"], "launch")
+            self.assertIsNone(capture.records[0]["exit"])
+            self.assertIn(b"next", capture.run([sys.executable, "-c", "print('next')"], root))
+            self.assertEqual(capture.records[1]["exit"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

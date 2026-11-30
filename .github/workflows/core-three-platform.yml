@@ -1,0 +1,140 @@
+name: core-three-platform-validation
+on:
+  push:
+    paths:
+      - .github/workflows/core-three-platform.yml
+      - kit/ci/three_platform.py
+      - kit/ci/test_three_platform.py
+      - kit/ci/production_profile.py
+      - kit/ci/test_production_profile.py
+      - kit/ci/trusted_acquisition.go
+      - ci/diag-age-recipient.txt
+      - ci/three-platform-node-lock.json
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [synthetic, source]
+        default: synthetic
+        description: Source requires reviewed main-only bindings
+      source_sha:
+        type: string
+        description: Full approved source commit
+      base_sha:
+        type: string
+        description: Full admitted base commit
+permissions: {}
+concurrency:
+  group: three-platform-${{ inputs.mode || 'synthetic' }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'synthetic' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        runner: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions: {}
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin https://github.com/keeldock-platform/platform-ci.git 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
+      - name: Set up fixed Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - name: Set up fixed public helper toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Qualify synthetic capture and execution
+        id: qualify
+        shell: bash
+        run: python -B kit/ci/three_platform.py
+      - name: Upload exact sealed diagnostics
+        if: ${{ always() && steps.qualify.outputs.sealed == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/three-platform/upload/diagnostics.age
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  core:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' }}
+    environment: source-read-core
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        runner: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions: {}
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin https://github.com/keeldock-platform/platform-ci.git 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
+      - name: Set up fixed Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - name: Set up fixed public helper toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Run reviewed main-only private pack
+        id: execute
+        shell: bash
+        env:
+          VALIDATION_MODE: source
+          SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
+          SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          REVIEWED_CONTROL_SHA: ${{ vars.CORE_THREE_PLATFORM_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.CORE_THREE_PLATFORM_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.CORE_THREE_PLATFORM_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.CORE_THREE_PLATFORM_SOURCE_MAP_SHA256 }}
+          REVIEWED_ACTOR: ${{ vars.CORE_THREE_PLATFORM_ACTOR }}
+        run: python -B kit/ci/three_platform.py
+      - name: Upload exact sealed failure diagnostics
+        if: ${{ failure() && steps.execute.outputs.sealed == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: core-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/three-platform/upload/diagnostics.age
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

@@ -20,21 +20,24 @@ import tarfile
 import time
 import urllib.request
 import zipfile
+import production_profile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "kit/confinement"))
 import log_canary
 
 RECIPIENT = "age1sd0qlq7jsjng2rcvjzq8nzpaaft2v3edfhuw96p9rly56w793e8s6anq45"
+KIT_SHA = "0d5b59ec236ac00aff2f173657adaa1e3c73ceb7"
 AGE = {
     ("Linux", "x86_64"): ("linux-amd64.tar.gz", "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"),
     ("Darwin", "arm64"): ("darwin-arm64.tar.gz", "e2020b073c44f692685a24d6abc378817eb81ffaaf49fd0531ef8565f767f2f5"),
     ("Darwin", "x86_64"): ("darwin-amd64.tar.gz", "1d1e4bc66e1427edad7739ae7616157de0e79db8b6d2a1497d7d9925fb06a539"),
     ("Windows", "AMD64"): ("windows-amd64.zip", "f48d8f8f9ebe903ab5027ed067652f2cc1db94bc206976430133b905dcd8e8c7"),
 }
-STAGES = ("helpers", "acquisition", "toolchains", "capture", "root-format", "root-check", "root-clippy", "root-test",
+STAGES = ("helpers", "trusted-wrapper", "acquisition", "toolchains", "capture", "root-format", "root-check", "root-clippy", "root-test",
           "runtime-format", "runtime-check", "runtime-clippy", "runtime-test", "node-install",
           "kit-typecheck", "kit-test", "host-typecheck", "host-test", "shell-typecheck", "shell-test")
+CAPTURE_LIMIT = 16 * 1024 * 1024
 
 
 def clean_environment():
@@ -47,7 +50,7 @@ def clean_environment():
                "WindowsSDKVersion", "UCRTVersion", "UniversalCRTSdkDir", "LIB", "LIBPATH", "INCLUDE")
     env = {key: os.environ[key] for key in allowed if key in os.environ}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
-               GIT_OPTIONAL_LOCKS="0", CARGO_BUILD_JOBS="2", CI="true")
+               GIT_OPTIONAL_LOCKS="0", CARGO_BUILD_JOBS="2", CI="true", CGO_ENABLED="0", GOTOOLCHAIN="local")
     return env
 
 
@@ -56,8 +59,11 @@ class Capture:
         self.directory = directory
         directory.mkdir(mode=0o700)
         self.records = []
+        self.deadline = time.monotonic() + 105 * 60
 
     def run(self, argv, cwd, expected=0, timeout=120):
+        timeout = min(timeout, self.deadline - time.monotonic())
+        assert timeout > 0
         index = len(self.records)
         started = time.monotonic()
         # Resolve Windows .cmd launchers through the executable, with no shell=True.
@@ -66,23 +72,50 @@ class Capture:
             argv = [str(node), str(node.parent / "node_modules/npm/bin/npm-cli.js")] + argv[1:]
         out = self.directory / (str(index) + ".stdout")
         err = self.directory / (str(index) + ".stderr")
+        record = dict(argv=argv, cwd=str(cwd), exit=None, cause="launch", seconds=0)
+        self.records.append(record)
         with out.open("xb") as stdout, err.open("xb") as stderr:
             process = subprocess.Popen(argv, cwd=cwd, env=clean_environment(), stdin=subprocess.DEVNULL,
                                        stdout=stdout, stderr=stderr, start_new_session=os.name != "nt")
+            cause = ""
+            stop_at = time.monotonic() + timeout
             try:
-                code = process.wait(timeout=timeout)
+                while True:
+                    remaining = stop_at - time.monotonic()
+                    if remaining <= 0:
+                        cause = "timeout"
+                        raise subprocess.TimeoutExpired(argv, timeout)
+                    if out.stat().st_size + err.stat().st_size > CAPTURE_LIMIT:
+                        cause = "output_limit"
+                        raise subprocess.TimeoutExpired(argv, timeout)
+                    try:
+                        code = process.wait(timeout=min(0.2, remaining))
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
             except subprocess.TimeoutExpired:
                 if os.name == "nt":
+                    try:
+                        subprocess.run(["taskkill", "/PID", str(process.pid), "/T"],
+                                       stdout=stderr, stderr=stderr, timeout=5, check=False)
+                    except subprocess.TimeoutExpired:
+                        pass
                     subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
                                    stdout=stderr, stderr=stderr, timeout=15, check=False)
                 else:
-                    os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=15)
-                code = -999
-        self.records.append(dict(argv=argv, cwd=str(cwd), exit=code,
-                                 seconds=time.monotonic() - started))
-        assert out.stat().st_size + err.stat().st_size <= 16 * 1024 * 1024
-        assert code == expected
+                    try:
+                        os.killpg(process.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid, signal.SIGKILL)
+                code = process.wait(timeout=15)
+        if out.stat().st_size + err.stat().st_size > CAPTURE_LIMIT:
+            cause = "output_limit"
+        record.update(exit=code, cause=cause, seconds=time.monotonic() - started)
+        assert not cause and code == expected
         return out.read_bytes()
 
 
@@ -96,6 +129,73 @@ def remove_tree(path):
         os.chmod(filename, stat.S_IREAD | stat.S_IWRITE)
         function(filename)
     shutil.rmtree(path, onerror=writable)
+
+
+def prepare_bridge(capture, directory):
+    assert capture.run(["go", "version"], directory).startswith(b"go version go1.27.4 ")
+    kit = directory / "public-kit"
+    kit.mkdir()
+    capture.run(["git", "init", "--quiet"], kit)
+    capture.run(["git", "remote", "add", "origin", "https://github.com/keeldock-platform/ci-kit.git"], kit)
+    capture.run(["git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin", KIT_SHA], kit)
+    capture.run(["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"], kit)
+    assert capture.run(["git", "rev-parse", "HEAD"], kit).decode().strip() == KIT_SHA
+    target = kit / "cmd/three-platform-acquire/main.go"
+    target.parent.mkdir()
+    shutil.copyfile(ROOT / "kit/ci/trusted_acquisition.go", target)
+    capture.run(["go", "mod", "verify"], kit, timeout=600)
+    capture.run(["go", "test", "./internal/acquire", "./internal/process"], kit, timeout=600)
+    binary = directory / ("trusted-acquisition.exe" if os.name == "nt" else "trusted-acquisition")
+    capture.run(["go", "build", "-trimpath", "-mod=readonly", "-o", str(binary), "./cmd/three-platform-acquire"], kit, timeout=600)
+    capture.run([str(binary)], directory, expected=1)  # native refusal without main authority
+    return kit, binary
+
+
+class SourceLease:
+    def __init__(self, capture, directory, authority):
+        self.capture, self.directory, self.authority = capture, directory, authority
+        self.process = None
+        self.streams = []
+
+    def acquire(self):
+        kit, binary = self.directory / "public-kit", self.directory / ("trusted-acquisition.exe" if os.name == "nt" else "trusted-acquisition")
+        env = clean_environment()
+        env.update(self.authority, ACQUISITION_STATE=str(self.directory), TRUSTED_KIT_ROOT=str(kit))
+        self.streams = [(self.capture.directory / ("lease." + suffix)).open("xb") for suffix in ("stdout", "stderr")]
+        self.process = subprocess.Popen([str(binary)], env=env, stdin=subprocess.PIPE,
+                                        stdout=self.streams[0], stderr=self.streams[1], start_new_session=os.name != "nt")
+        self.authority.clear()
+        env.clear()
+        deadline = time.monotonic() + 600
+        ready = self.directory / "acquired.json"
+        while not ready.exists():
+            assert self.process.poll() is None and time.monotonic() < deadline
+            time.sleep(0.1)
+        data = json.loads(ready.read_text())
+        root = Path(data["root"])
+        assert root.is_dir() and not root.is_symlink() and root.is_relative_to(self.directory / "owned-source")
+        assert data["sha"] == os.environ["SOURCE_SHA"]
+        return root
+
+    def close(self):
+        if self.process is None:
+            return
+        if self.process.stdin:
+            try:
+                self.process.stdin.close()
+            except BrokenPipeError:
+                pass
+        try:
+            assert self.process.wait(timeout=30) == 0
+        finally:
+            if self.process.poll() is None:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/PID", str(self.process.pid), "/T", "/F"], stdout=self.streams[1], stderr=self.streams[1], timeout=15, check=False)
+                else:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                self.process.wait(timeout=15)
+            for stream in self.streams:
+                stream.close()
 
 
 def fixture(path, canary):
@@ -153,6 +253,7 @@ def install_age(directory):
 
 def seal(capture, directory, recipient, binding):
     assert recipient == RECIPIENT
+    capture.deadline = time.monotonic() + 120  # sealing reserve after the work deadline
     upload = directory / "upload"
     upload.mkdir(mode=0o700)  # preexisting upload path refuses
     output = upload / "diagnostics.age"
@@ -161,24 +262,42 @@ def seal(capture, directory, recipient, binding):
     write(capture.directory / "manifest.json", json.dumps(dict(binding=binding, commands=capture.records)))
     archive = directory / "diagnostics.tar"
     with tarfile.open(archive, "w") as bundle:
-        for path in sorted(capture.directory.iterdir()):
-            assert path.is_file() and not path.is_symlink()
-            bundle.add(path, arcname=path.name)
+        members = sorted(capture.directory.rglob("*"))
+        assert len(members) <= 4096 and sum(p.stat().st_size for p in members if p.is_file()) <= 128 * 1024 * 1024
+        for path in members:
+            assert not path.is_symlink()
+            if path.is_file():
+                bundle.add(path, arcname=str(path.relative_to(capture.directory)))
     capture.run([str(age), "--encrypt", "--recipient", recipient, "--output", str(pending), str(archive)], directory)
-    assert pending.is_file() and pending.read_bytes().startswith(b"age-encryption.org/v1\n")
+    with pending.open("rb") as envelope:
+        assert pending.is_file() and envelope.read(32).startswith(b"age-encryption.org/v1\n")
     pending.rename(output)
     archive.unlink()
     return output
 
 
 def execute():
-    assert os.environ.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch")
+    source_mode = os.environ.get("VALIDATION_MODE", "synthetic") == "source"
+    assert os.environ.get("VALIDATION_MODE", "synthetic") in ("source", "synthetic")
+    assert os.environ.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch", "pull_request")
     assert os.environ.get("GITHUB_REPOSITORY") == "keeldock-platform/platform-ci"
-    assert os.environ.get("GITHUB_REF") == "refs/heads/Moh-Bakr/exp-core-three-platform-1130"
-    assert os.environ.get("RUNNER_DEBUG", "0") != "1"
-    assert os.environ.get("ACTIONS_STEP_DEBUG", "false").lower() != "true"
-    assert os.environ.get("ACTIONS_RUNNER_DEBUG", "false").lower() != "true"
-    assert not any(os.environ.get(key) for key in ("SOURCE_READ_01", "SOURCE_READER_TOKEN"))
+    assert os.environ.get("GITHUB_REF", "").startswith(("refs/heads/", "refs/pull/"))
+    for key in ("RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "ACTIONS_RUNNER_DEBUG"):
+        assert os.environ.get(key, "").strip().lower() in ("", "0", "false")
+    if source_mode:
+        assert os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        assert os.environ.get("GITHUB_REF") == "refs/heads/main" and os.environ.get("GITHUB_REF_TYPE") == "branch"
+        assert os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
+        assert os.environ.get("REVIEWED_ACTOR") and os.environ.get("GITHUB_ACTOR") == os.environ.get("GITHUB_TRIGGERING_ACTOR") == os.environ.get("REVIEWED_ACTOR")
+        for selected, reviewed in (("GITHUB_SHA", "REVIEWED_CONTROL_SHA"), ("SOURCE_SHA", "REVIEWED_SOURCE_SHA"), ("BASE_SHA", "REVIEWED_BASE_SHA")):
+            assert re.fullmatch(r"[a-f0-9]{40}", os.environ.get(selected, "")) and os.environ[selected] == os.environ.get(reviewed)
+        assert re.fullmatch(r"[a-f0-9]{64}", os.environ.get("REVIEWED_SOURCE_MAP_SHA256", ""))
+        assert os.environ.get("SOURCE_READ_01") and os.environ.get("SOURCE_MAP")
+    else:
+        assert not any(os.environ.get(key) for key in ("SOURCE_READ_01", "SOURCE_MAP", "SOURCE_READER_TOKEN"))
+    authority = {key: os.environ.get(key, "") for key in ("GITHUB_REPOSITORY", "GITHUB_EVENT_NAME", "GITHUB_REF", "GITHUB_WORKFLOW_REF", "GITHUB_SHA", "REVIEWED_CONTROL_SHA", "SOURCE_SHA", "BASE_SHA", "REVIEWED_SOURCE_SHA", "REVIEWED_BASE_SHA", "REVIEWED_SOURCE_MAP_SHA256")}
+    for key in ("SOURCE_READ_01", "SOURCE_MAP"):
+        authority[key] = os.environ.pop(key, "")
     recipient = (ROOT / "ci/diag-age-recipient.txt").read_text().strip()
     assert recipient == RECIPIENT
     directory = Path(os.environ["RUNNER_TEMP"]) / "three-platform"
@@ -187,6 +306,7 @@ def execute():
     canary = hashlib.sha256(("three-platform:" + os.environ["GITHUB_RUN_ID"] + ":" + os.environ["RUNNER_OS"]).encode()).hexdigest()
     write(directory / "canary-config.json", json.dumps(log_canary.compute_config(canary)))
     project = directory / "project"
+    lease = SourceLease(capture, directory, authority) if source_mode else None
     states = {}
 
     def stage(name, action):
@@ -209,8 +329,17 @@ def execute():
         acquire(capture, seed, project, sha)
         remove_tree(seed)
 
-    stage("helpers", lambda: capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_three_platform.py")], directory))
-    stage("acquisition", acquisition)
+    stage("helpers", lambda: (capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_three_platform.py")], directory), capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_production_profile.py")], directory)))
+    stage("trusted-wrapper", lambda: prepare_bridge(capture, directory))
+    if source_mode:
+        try:
+            project = lease.acquire()
+            states["acquisition"] = "PASS"
+        except Exception:
+            states["acquisition"] = "FAIL"
+        print("QUAL acquisition " + states["acquisition"], flush=True)
+    else:
+        stage("acquisition", acquisition)
 
     def toolchains():
         assert capture.run(["node", "--version"], directory).strip() == b"v24.22.1"
@@ -226,20 +355,34 @@ def execute():
             assert canary.encode() in (capture.directory / (str(first) + "." + suffix)).read_bytes()
         assert (capture.directory / (str(first) + ".stderr")).read_bytes().count(canary.encode()) == 2
 
-    stage("capture", probe)
+    if source_mode:
+        stage("capture", lambda: capture.run([sys.executable, "-c", "print('capture')"], directory))
+    else:
+        stage("capture", probe)
     for scope in ("root", "runtime"):
         cwd = project if scope == "root" else project / "runtime"
         for verb, args in (("format", ["fmt", "--all", "--check"]),
                            ("check", ["check", "--workspace", "--all-targets", "--locked"]),
                            ("clippy", ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]),
                            ("test", ["test", "--workspace", "--locked"])):
-            stage(scope + "-" + verb, lambda cwd=cwd, args=args: capture.run(["cargo", "+1.99.1"] + args, cwd, timeout=300))
-    stage("node-install", lambda: capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project, timeout=300))
-    for scope in ("kit", "host", "shell"):
-        stage(scope + "-typecheck", lambda scope=scope: capture.run(["node", "node_modules/typescript/bin/tsc", "--noEmit", scope + "/index.ts"], project))
-        stage(scope + "-test", lambda scope=scope: capture.run(["node", "--test", scope + "/test.mjs"], project))
+            stage(scope + "-" + verb, lambda cwd=cwd, args=args, verb=verb: (production_profile.rust_nonzero(capture.run(["cargo", "+1.99.1"] + args, cwd, timeout=1800)) if verb == "test" else capture.run(["cargo", "+1.99.1"] + args, cwd, timeout=1800)))
+    stage("node-install", lambda: capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project, timeout=600))
+    if source_mode:
+        stage("runtime-node-install", lambda: capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project / "runtime", timeout=600))
+        scopes = {}
+        stage("node-profile", lambda: scopes.update(production_profile.node_checks(capture, project, stage)))
+        if os.name == "nt":
+            stage("windows-profile", lambda: production_profile.windows_checks(capture, project, stage))
+        elif platform.system() == "Linux" and "host" in scopes:
+            stage("browser-profile", lambda: production_profile.browser_check(capture, project, scopes["host"], stage))
+        stage("reports", lambda: production_profile.collect_reports(capture, project, scopes))
+        stage("source-close", lease.close)
+    else:
+        for scope in ("kit", "host", "shell"):
+            stage(scope + "-typecheck", lambda scope=scope: capture.run(["node", "node_modules/typescript/bin/tsc", "--noEmit", scope + "/index.ts"], project))
+            stage(scope + "-test", lambda scope=scope: capture.run(["node", "--test", scope + "/test.mjs"], project))
     binding = {key: os.environ.get(key) for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "RUNNER_OS")}
-    binding.update(mode="synthetic", stages=states)
+    binding.update(mode="source" if source_mode else "synthetic", source_sha=os.environ.get("SOURCE_SHA", ""), base_sha=os.environ.get("BASE_SHA", ""), kit_sha=KIT_SHA, source_map_sha256=os.environ.get("REVIEWED_SOURCE_MAP_SHA256", ""), workflow_ref=os.environ.get("GITHUB_WORKFLOW_REF", ""), repository=os.environ.get("GITHUB_REPOSITORY", ""), stages=states)
     sealed = False
     try:
         seal(capture, directory, recipient, binding)
@@ -251,13 +394,15 @@ def execute():
         print("QUAL seal FAIL", flush=True)
     finally:
         try:
-            remove_tree(project)
-            remove_tree(capture.directory)
+            if not source_mode:
+                remove_tree(project)
+            if sealed:
+                remove_tree(capture.directory)
             print("QUAL cleanup PASS", flush=True)
         except Exception:
             print("QUAL cleanup FAIL", flush=True)
             sealed = False
-    return 0 if sealed and len(states) == len(STAGES) and all(value == "PASS" for value in states.values()) else 1
+    return 0 if sealed and set(STAGES) <= set(states) and all(value == "PASS" for value in states.values()) else 1
 
 
 if __name__ == "__main__":

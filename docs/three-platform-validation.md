@@ -1,0 +1,52 @@
+# Three-platform validation
+
+`core-three-platform.yml` has separate credential-free synthetic and main-only
+source jobs. Pushes run only synthetic fixtures. Manual source dispatch requires
+`mode=source`, full source/base SHAs, an exact main branch ref and the
+`source-read-core` environment. No source dispatch is authorized by synthetic green.
+
+Independent security review and owner approval precede merge. The owner must set
+these environment variables after merge, using the reviewed final identities:
+
+- `CORE_THREE_PLATFORM_CONTROL_SHA`: merged public control commit.
+- `CORE_THREE_PLATFORM_SOURCE_SHA`: approved private candidate commit.
+- `CORE_THREE_PLATFORM_BASE_SHA`: current admitted branch commit.
+- `CORE_THREE_PLATFORM_SOURCE_MAP_SHA256`: SHA-256 of the exact secret map bytes.
+- `CORE_THREE_PLATFORM_ACTOR`: approved actor and triggering actor.
+
+Existing environment secrets `SOURCE_MAP` and `SOURCE_READ_01` are received only
+by the source execution step. Keep the environment's exact-main branch policy.
+The credential selects one repository with Contents read and Metadata read only;
+the security design calls for 30-day expiry. Never copy token values into source,
+arguments, public logs or reports.
+
+The source-free bridge compiles inside the immutable CI kit module, directly
+using its maintained acquisition API, source-map parser, credential protocol,
+repository identity verifier and current signer/revocation verifier. It refuses
+compositions: this run is exactly one source. The bridge retains ownership of the
+checkout until stdin closes, then calls the maintained checkout cleanup. All
+Git/process output remains captured. Source credentials are removed from the
+parent environment before any helper/project child is started and are passed
+only to the acquisition bridge. This is output hygiene, not hostile-code isolation.
+
+Root/runtime Rust use the fixed toolchain, locked workspaces and native tests.
+Node installs are locked with lifecycle scripts disabled. The private package
+manifests select the requested three UI scopes without publishing their paths.
+Full unit suites run with two workers and must report nonzero executed tests.
+Windows additionally discovers and runs the required lease and snapshot-hold
+native cases with nonzero result checks. Linux runs the browser qualification
+profile when present. An incomplete profile or missing genuine assets/approved
+origin fails; no origin, Wasm loader or substitute evidence is fabricated.
+
+Every command retains both streams locally; fixed stages publish PASS/FAIL.
+Age seals the bounded capture inventory to `ci/diag-age-recipient.txt` with
+run/attempt/control/source/base/kit binding. Source diagnostics upload only on
+failure, through the successful-seal output and exact fixed ciphertext path,
+with one-day retention. Successful source runs seal locally and dispose their
+captures with the runner. Synthetic artifacts include an intentional captured
+failure and are ciphertext-only on both successful and failed qualification runs.
+
+The workflow's real-source path has not been dispatched before merge. Synthetic
+fixtures establish native helper/build/capture behavior; they do not admit any
+private candidate or prove product coverage, production token scope or provider
+debug/cancellation confidentiality.
