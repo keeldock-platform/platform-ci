@@ -10,6 +10,7 @@ on:
       - kit/ci/linux_qualification.py
       - kit/ci/test_linux_qualification.py
       - kit/ci/trusted_acquisition.go
+      - kit/ci/trusted_acquisition_test.go
       - ci/diag-age-recipient.txt
       - ci/three-platform-node-lock.json
   workflow_dispatch:

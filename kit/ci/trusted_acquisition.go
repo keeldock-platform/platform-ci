@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,53 +23,124 @@ import (
 
 const kitSHA = "0d5b59ec236ac00aff2f173657adaa1e3c73ceb7"
 
-func run() error {
-	if len(os.Args) == 2 {
-		if os.Args[1] == "get" {
-			return acquire.ServeCredential(os.Stdin, os.Stdout, os.Getenv)
-		}
-		if os.Args[1] == "store" || os.Args[1] == "erase" {
-			return nil
-		}
-		return acquire.ErrRefused
+// These fixed codes are printed only into the parent's already redirected stderr.
+// Dynamic errors and input values must never be interpolated into that message.
+type refusal struct {
+	code  string
+	cause error
+}
+
+func (r *refusal) Error() string { return r.code }
+func (r *refusal) Unwrap() error { return r.cause }
+func failed(code string, cause error) error {
+	if cause == nil {
+		cause = acquire.ErrRefused
 	}
-	if len(os.Args) != 1 || os.Getenv("GITHUB_REPOSITORY") != "keeldock-platform/platform-ci" || os.Getenv("GITHUB_EVENT_NAME") != "workflow_dispatch" || os.Getenv("GITHUB_REF") != "refs/heads/main" || os.Getenv("GITHUB_WORKFLOW_REF") != "keeldock-platform/platform-ci/.github/workflows/core-three-platform.yml@refs/heads/main" || os.Getenv("GITHUB_SHA") != os.Getenv("REVIEWED_CONTROL_SHA") || os.Getenv("SOURCE_SHA") != os.Getenv("REVIEWED_SOURCE_SHA") || os.Getenv("BASE_SHA") != os.Getenv("REVIEWED_BASE_SHA") {
-		return acquire.ErrRefused
+	return &refusal{code, cause}
+}
+func diagnostic(err error) string {
+	var r *refusal
+	if errors.As(err, &r) {
+		return "FAIL " + r.code
 	}
-	raw := []byte(os.Getenv("SOURCE_MAP"))
+	return "FAIL INTERNAL"
+}
+
+func admission(get func(string) string) (acquire.SourceMap, string, string, error) {
+	var empty acquire.SourceMap
+	for _, guard := range []struct{ key, want, code string }{
+		{"GITHUB_REPOSITORY", "keeldock-platform/platform-ci", "REPOSITORY"},
+		{"GITHUB_EVENT_NAME", "workflow_dispatch", "EVENT"},
+		{"GITHUB_REF", "refs/heads/main", "REF"},
+		{"GITHUB_WORKFLOW_REF", "keeldock-platform/platform-ci/.github/workflows/core-three-platform.yml@refs/heads/main", "WORKFLOW_REF"},
+		{"GITHUB_SHA", get("REVIEWED_CONTROL_SHA"), "CONTROL_SHA"},
+		{"SOURCE_SHA", get("REVIEWED_SOURCE_SHA"), "SOURCE_SHA"},
+		{"BASE_SHA", get("REVIEWED_BASE_SHA"), "BASE_SHA"},
+	} {
+		if get(guard.key) != guard.want {
+			return empty, "", "", failed(guard.code, nil)
+		}
+	}
+	raw := []byte(get("SOURCE_MAP"))
 	digest := sha256.Sum256(raw)
-	if hex.EncodeToString(digest[:]) != os.Getenv("REVIEWED_SOURCE_MAP_SHA256") {
-		return acquire.ErrRefused
+	if hex.EncodeToString(digest[:]) != get("REVIEWED_SOURCE_MAP_SHA256") {
+		return empty, "", "", failed("MAP_DIGEST", nil)
 	}
 	sourceMap, err := acquire.ParseMap(raw, "core")
-	if err != nil || len(sourceMap.Sources) != 1 {
-		return acquire.ErrRefused
+	if err != nil {
+		return empty, "", "", failed("MAP_PARSE", err)
 	}
-	state := os.Getenv("ACQUISITION_STATE")
-	kit := os.Getenv("TRUSTED_KIT_ROOT")
-	if !filepath.IsAbs(state) || !filepath.IsAbs(kit) {
-		return acquire.ErrRefused
+	if len(sourceMap.Sources) != 1 {
+		return empty, "", "", failed("MAP_SOURCE_COUNT", nil)
+	}
+	state, kit := get("ACQUISITION_STATE"), get("TRUSTED_KIT_ROOT")
+	if !filepath.IsAbs(state) {
+		return empty, "", "", failed("STATE_PATH", nil)
+	}
+	if !filepath.IsAbs(kit) {
+		return empty, "", "", failed("KIT_PATH", nil)
+	}
+	return sourceMap, state, kit, nil
+}
+
+func acquisitionError(err, callbackError error) error {
+	if err == nil {
+		return nil
+	}
+	// Acquire intentionally reduces callback failures to ErrRefused. Preserve the
+	// callback's reason and original cause without changing its admission decision.
+	if callbackError != nil {
+		return errors.Join(callbackError, err)
+	}
+	return failed("ACQUIRE", err)
+}
+
+func run() error {
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "get":
+			if err := acquire.ServeCredential(os.Stdin, os.Stdout, os.Getenv); err != nil {
+				return failed("HELPER_CREDENTIALS", err)
+			}
+			return nil
+		case "store", "erase":
+			return nil
+		default:
+			return failed("HELPER_OPERATION", nil)
+		}
+	}
+	if len(os.Args) != 1 {
+		return failed("ARGUMENTS", nil)
+	}
+	sourceMap, state, kit, err := admission(os.Getenv)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 110*time.Minute)
 	defer cancel()
 	sink := filepath.Join(state, "capture", "trusted-acquisition")
-	if process.MakePrivateDir(sink) != nil {
-		return acquire.ErrRefused
+	if err := process.MakePrivateDir(sink); err != nil {
+		return failed("CAPTURE_CREATE", err)
 	}
 	ctx = process.WithCaptureSink(ctx, sink)
 	git, err := exec.LookPath("git")
 	if err != nil {
-		return err
+		return failed("GIT_RESOLVE", err)
 	}
 	helper, err := os.Executable()
 	if err != nil {
-		return err
+		return failed("SELF_RESOLVE", err)
+	}
+	var callbackError error
+	callbackFailed := func(code string, err error) error {
+		callbackError = failed(code, err)
+		return callbackError
 	}
 	request := acquire.Request{Map: sourceMap, RootSHA: os.Getenv("SOURCE_SHA"), BaseSHA: os.Getenv("BASE_SHA"), Workspace: filepath.Join(state, "owned-source"), Git: git, CredentialHelper: helper}
 	request.VerifyRepository = func(ctx context.Context, s acquire.Source) error {
 		client, err := provider.New(os.Getenv(s.SecretSlot), 30*time.Second, nil)
 		if err != nil {
-			return err
+			return callbackFailed("REPOSITORY_CLIENT", err)
 		}
 		var metadata struct {
 			ID       int64  `json:"id"`
@@ -78,23 +150,26 @@ func run() error {
 		status, err := client.Request(ctx, "GET", "repos/"+s.Owner+"/"+s.Repository, nil, &metadata)
 		if err != nil || status != 200 || metadata.ID != s.RepositoryID || metadata.FullName != s.Owner+"/"+s.Repository || metadata.Fork {
 			process.RetainAttempt(ctx, process.Spec{Argv: []string{"github-api", "repository-identity"}, Root: state, Cwd: "."}, fmt.Errorf("repository identity refused: HTTP %d", status))
-			return acquire.ErrRefused
+			return callbackFailed("REPOSITORY_IDENTITY", err)
 		}
 		return nil
 	}
 	request.VerifySignatures = func(ctx context.Context, root, sha, base string) error {
-		return provider.VerifySignaturesWithAuthority(ctx, root, sha, base, provider.SignerAuthority{KitRoot: kit, KitSHA: kitSHA})
+		if err := provider.VerifySignaturesWithAuthority(ctx, root, sha, base, provider.SignerAuthority{KitRoot: kit, KitSHA: kitSHA}); err != nil {
+			return callbackFailed("SIGNATURE_POLICY", err)
+		}
+		return nil
 	}
 	request.ReadComposition = func(ctx context.Context, root string) ([]acquire.LockedSource, error) {
 		cfg, err := config.Load(root, "")
 		if err != nil || cfg.Concern != "core" || cfg.KitAPI != 1 || cfg.CompositionLock != "" {
-			return nil, acquire.ErrRefused
+			return nil, callbackFailed("COMPOSITION_POLICY", err)
 		}
 		return nil, nil
 	}
 	checkout, err := acquire.Acquire(ctx, request)
 	if err != nil {
-		return err
+		return acquisitionError(err, callbackError)
 	}
 	defer checkout.Close()
 	_ = os.Unsetenv("SOURCE_READ_01")
@@ -105,21 +180,21 @@ func run() error {
 	}{checkout.Sources[sourceMap.Root], request.RootSHA}
 	data, err := json.Marshal(ready)
 	if err != nil {
-		return err
+		return failed("READY_ENCODE", err)
 	}
 	file, err := process.CreatePrivateFile(filepath.Join(state, "acquired.pending"))
 	if err != nil {
-		return err
+		return failed("READY_CREATE", err)
 	}
 	if _, err = file.Write(data); err != nil {
 		file.Close()
-		return err
+		return failed("READY_WRITE", err)
 	}
 	if err = file.Close(); err != nil {
-		return err
+		return failed("READY_CLOSE", err)
 	}
 	if err = os.Rename(filepath.Join(state, "acquired.pending"), filepath.Join(state, "acquired.json")); err != nil {
-		return err
+		return failed("READY_RENAME", err)
 	}
 	done := make(chan error, 1)
 	go func() { _, err := io.Copy(io.Discard, os.Stdin); done <- err }()
@@ -130,14 +205,17 @@ func run() error {
 	}
 	closeErr := checkout.Close()
 	if err != nil {
-		return err
+		return failed("LEASE_WAIT", err)
 	}
-	return closeErr
+	if closeErr != nil {
+		return failed("CHECKOUT_CLEANUP", closeErr)
+	}
+	return nil
 }
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "FAIL")
+		fmt.Fprintln(os.Stderr, diagnostic(err))
 		os.Exit(1)
 	}
 }

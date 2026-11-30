@@ -29,6 +29,25 @@ Git/process output remains captured. Source credentials are removed from the
 parent environment before any helper/project child is started and are passed
 only to the acquisition bridge. This is output hygiene, not hostile-code isolation.
 
+Bridge stderr contains fixed refusal codes only inside redirected, sealed capture.
+Admission codes distinguish repository/event/ref/workflow identity, the three SHA
+bindings, map digest/parse/source count and state/kit paths. Later codes identify
+capture/tool setup, repository client/identity, signature policy, composition,
+acquisition, ready-file publication and lease cleanup. Raw dynamic errors and
+environment values are never interpolated into the bridge's stderr message.
+Callback codes survive the maintained acquisition API's generic refusal return;
+its original failure remains wrapped, and admission decisions are unchanged.
+`SIGNATURE_POLICY` identifies the maintained verifier callback as a whole; its
+internal policy errors remain generic. Inspect retained Git attempts in the sealed
+`trusted-acquisition` directory to narrow a failure within that verifier.
+
+The bridge's credential-free exit-1 invocation during helper preparation is an
+intentional negative control, labeled `bridge-negative-control` in the manifest.
+It is separate from the actual `trusted-acquisition-lease` record, which names its
+`lease.stdout`/`lease.stderr` streams and records exit and elapsed time. A short
+negative-control duration cannot establish the duration or phase of the lease.
+Only fixed stage PASS/FAIL labels remain public; reason codes are not printed there.
+
 The pinned acquisition test uses three POSIX-only absolute fixture paths. A
 digest-checked test-only portability correction replaces those paths with
 `filepath.Join` before running the complete acquisition/process tests. Every

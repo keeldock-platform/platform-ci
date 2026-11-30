@@ -148,19 +148,23 @@ def prepare_bridge(capture, directory):
     target = kit / "cmd/three-platform-acquire/main.go"
     target.parent.mkdir()
     shutil.copyfile(ROOT / "kit/ci/trusted_acquisition.go", target)
+    shutil.copyfile(ROOT / "kit/ci/trusted_acquisition_test.go", target.with_name("main_test.go"))
     capture.run(["go", "mod", "verify"], kit, timeout=600)
     fixture = kit / "internal/acquire/acquire_test.go"
     original = fixture.read_bytes()
     fixture.write_bytes(portable_acquisition_fixture(original))
     try:
-        capture.run(["go", "test", "./internal/acquire", "./internal/process"], kit, timeout=600)
+        capture.run(["go", "test", "./internal/acquire", "./internal/process", "./cmd/three-platform-acquire"], kit, timeout=600)
     finally:
         fixture.write_bytes(original)
     assert hashlib.sha256(fixture.read_bytes()).hexdigest() == ACQUISITION_TEST_SHA256
     capture.run(["git", "diff", "--exit-code", "--", "internal/acquire/acquire_test.go"], kit)
     binary = directory / ("trusted-acquisition.exe" if os.name == "nt" else "trusted-acquisition")
     capture.run(["go", "build", "-trimpath", "-mod=readonly", "-o", str(binary), "./cmd/three-platform-acquire"], kit, timeout=600)
-    capture.run([str(binary)], directory, expected=1)  # native refusal without main authority
+    refusal_index = len(capture.records)
+    capture.run([str(binary)], directory, expected=1)  # intentional negative control, not the lease
+    capture.records[refusal_index]["purpose"] = "bridge-negative-control"
+    assert (capture.directory / (str(refusal_index) + ".stderr")).read_bytes() == b"FAIL REPOSITORY\n"
     return kit, binary
 
 
@@ -179,20 +183,35 @@ class SourceLease:
         self.capture, self.directory, self.authority = capture, directory, authority
         self.process = None
         self.streams = []
+        self.record = None
 
     def acquire(self):
         kit, binary = self.directory / "public-kit", self.directory / ("trusted-acquisition.exe" if os.name == "nt" else "trusted-acquisition")
         env = clean_environment()
         env.update(self.authority, ACQUISITION_STATE=str(self.directory), TRUSTED_KIT_ROOT=str(kit))
         self.streams = [(self.capture.directory / ("lease." + suffix)).open("xb") for suffix in ("stdout", "stderr")]
-        self.process = subprocess.Popen([str(binary)], env=env, stdin=subprocess.PIPE,
-                                        stdout=self.streams[0], stderr=self.streams[1], start_new_session=os.name != "nt")
-        self.authority.clear()
-        env.clear()
+        self.started = time.monotonic()
+        self.record = dict(argv=[str(binary)], cwd=str(Path.cwd()), exit=None, cause="launch", seconds=0,
+                           purpose="trusted-acquisition-lease", stdout="lease.stdout", stderr="lease.stderr")
+        self.capture.records.append(self.record)
+        try:
+            self.process = subprocess.Popen([str(binary)], env=env, stdin=subprocess.PIPE,
+                                            stdout=self.streams[0], stderr=self.streams[1], start_new_session=os.name != "nt")
+        except Exception:
+            self.record["seconds"] = time.monotonic() - self.started
+            for stream in self.streams:
+                stream.close()
+            raise
+        finally:
+            self.authority.clear()
+            env.clear()
+        self.record["cause"] = ""
         deadline = time.monotonic() + 600
         ready = self.directory / "acquired.json"
         while not ready.exists():
-            assert self.process.poll() is None and time.monotonic() < deadline
+            code = self.process.poll()
+            self.record.update(exit=code, seconds=time.monotonic() - self.started)
+            assert code is None and time.monotonic() < deadline
             time.sleep(0.1)
         data = json.loads(ready.read_text())
         root = Path(data["root"])
@@ -217,8 +236,20 @@ class SourceLease:
                 else:
                     os.killpg(self.process.pid, signal.SIGKILL)
                 self.process.wait(timeout=15)
+            if self.record["exit"] is None:
+                self.record.update(exit=self.process.returncode, seconds=time.monotonic() - self.started)
             for stream in self.streams:
                 stream.close()
+
+
+def take_authority(environment):
+    authority = {key: environment.get(key, "") for key in (
+        "GITHUB_REPOSITORY", "GITHUB_EVENT_NAME", "GITHUB_REF", "GITHUB_WORKFLOW_REF", "GITHUB_SHA",
+        "REVIEWED_CONTROL_SHA", "SOURCE_SHA", "BASE_SHA", "REVIEWED_SOURCE_SHA", "REVIEWED_BASE_SHA",
+        "REVIEWED_SOURCE_MAP_SHA256")}
+    for key in ("SOURCE_READ_01", "SOURCE_MAP"):
+        authority[key] = environment.pop(key, "")
+    return authority
 
 
 def fixture(path, canary):
@@ -317,9 +348,7 @@ def execute():
         assert os.environ.get("SOURCE_READ_01") and os.environ.get("SOURCE_MAP")
     else:
         assert not any(os.environ.get(key) for key in ("SOURCE_READ_01", "SOURCE_MAP", "SOURCE_READER_TOKEN"))
-    authority = {key: os.environ.get(key, "") for key in ("GITHUB_REPOSITORY", "GITHUB_EVENT_NAME", "GITHUB_REF", "GITHUB_WORKFLOW_REF", "GITHUB_SHA", "REVIEWED_CONTROL_SHA", "SOURCE_SHA", "BASE_SHA", "REVIEWED_SOURCE_SHA", "REVIEWED_BASE_SHA", "REVIEWED_SOURCE_MAP_SHA256")}
-    for key in ("SOURCE_READ_01", "SOURCE_MAP"):
-        authority[key] = os.environ.pop(key, "")
+    authority = take_authority(os.environ)
     recipient = (ROOT / "ci/diag-age-recipient.txt").read_text().strip()
     assert recipient == RECIPIENT
     directory = Path(os.environ["RUNNER_TEMP"]) / "three-platform"
