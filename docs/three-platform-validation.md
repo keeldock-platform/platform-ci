@@ -55,6 +55,15 @@ assertion remains enabled. The original test bytes are restored and checked
 before building the bridge; no maintained acquisition implementation is patched.
 Retire this correction when a reviewed kit revision fixes its fixtures upstream.
 
+Helper preparation also runs the maintained verifier package tests. On Windows,
+a throwaway signed two-commit fixture exercises the exact pinned signature policy,
+approved Git/SSH paths and ACL checks with both default and dedicated temporary
+roots. A fresh bounded report must bind the expected kit commit and pass every
+fixed check; details and retained Git attempts stay in sealed capture. The signing
+key, fixture source and test-only probe are removed before helper completion.
+The kit's regression covers inherited Windows servicing-authority ACEs alongside
+negative cases for unrelated service and user mutation grants.
+
 Root/runtime Rust use the fixed toolchain, locked workspaces and native tests.
 Node installs are locked with lifecycle scripts disabled. The private package
 manifests select the requested three UI scopes without publishing their paths.

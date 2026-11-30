@@ -91,9 +91,6 @@ workflows:
     '.github/workflows/windows-source-admission.yml':
         - 'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-    '.github/workflows/windows-verifier-preflight.yml':
-        - 'actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
-        - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
 dependencies:
     'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6':
         ref: 'v4.2.2'

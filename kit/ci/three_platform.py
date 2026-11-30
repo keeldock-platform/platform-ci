@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "kit/confinement"))
 import log_canary
 
 RECIPIENT = "age1sd0qlq7jsjng2rcvjzq8nzpaaft2v3edfhuw96p9rly56w793e8s6anq45"
-KIT_SHA = "0d5b59ec236ac00aff2f173657adaa1e3c73ceb7"
+KIT_SHA = "74082a40d28da8c66c3ff7fd05d6d87c99b417cb"
 AGE = {
     ("Linux", "x86_64"): ("linux-amd64.tar.gz", "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"),
     ("Darwin", "arm64"): ("darwin-arm64.tar.gz", "e2020b073c44f692685a24d6abc378817eb81ffaaf49fd0531ef8565f767f2f5"),
@@ -222,7 +222,7 @@ def prepare_bridge(capture, directory):
     original = fixture.read_bytes()
     fixture.write_bytes(portable_acquisition_fixture(original))
     try:
-        capture.run(["go", "test", "./internal/acquire", "./internal/process", "./cmd/three-platform-acquire"], kit, timeout=600)
+        capture.run(["go", "test", "./internal/acquire", "./internal/process", "./internal/github", "./cmd/three-platform-acquire"], kit, timeout=600)
     finally:
         fixture.write_bytes(original)
     assert hashlib.sha256(fixture.read_bytes()).hexdigest() == ACQUISITION_TEST_SHA256
@@ -233,6 +233,10 @@ def prepare_bridge(capture, directory):
     capture.run([str(binary)], directory, expected=1)  # intentional negative control, not the lease
     capture.records[refusal_index]["purpose"] = "bridge-negative-control"
     assert (capture.directory / (str(refusal_index) + ".stderr")).read_bytes() == b"FAIL REPOSITORY\n"
+    if os.name == "nt":
+        import windows_verifier_preflight
+        capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_windows_verifier_preflight.py")], directory)
+        windows_verifier_preflight.qualify(capture, directory, kit, KIT_SHA, remove_tree)
     return kit, binary
 
 

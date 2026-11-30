@@ -19,8 +19,11 @@ import (
 
 	"github.com/keeldock-platform/ci-kit/internal/config"
 	"github.com/keeldock-platform/ci-kit/internal/process"
+	"github.com/keeldock-platform/ci-kit/internal/protocol"
 	"golang.org/x/sys/windows"
 )
+
+var preflightKitSHA = flag.String("platform-preflight-kit-sha", "", "exact independently pinned kit commit")
 
 var preflightState = flag.String("platform-preflight-state", "", "owned synthetic preflight directory")
 
@@ -34,7 +37,10 @@ func TestPlatformVerifierPreflight(t *testing.T) {
 		t.Fatal(err)
 	}
 	kit = filepath.Clean(filepath.Join(kit, "../.."))
-	const pin = "0d5b59ec236ac00aff2f173657adaa1e3c73ceb7"
+	pin := *preflightKitSHA
+	if !protocol.SHA(pin) {
+		t.Fatal("exact kit commit required")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	sink := filepath.Join(state, "capture/preflight-retained")
