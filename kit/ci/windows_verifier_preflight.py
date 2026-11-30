@@ -18,21 +18,26 @@ def public_statuses(details, kit_sha):
 
 
 def qualify(capture, state, kit, kit_sha, remove_tree):
-    target = kit / "internal/github/platform_preflight_windows_test.go"
-    assert not target.exists()
+    assets = (("verifier_windows_test.go", "platform_preflight_windows_test.go"),
+              ("signature_parts_test.go", "platform_signature_parts_test.go"),
+              ("ssh_diagnostics_windows_test.go", "platform_ssh_diagnostics_windows_test.go"))
+    targets = [kit / "internal/github" / destination for source, destination in assets]
+    assert all(not target.exists() for target in targets)
     try:
         report = capture.directory / "preflight-details.json"
         assert not report.exists() and not report.is_symlink()
-        shutil.copyfile(Path(__file__).parent / "verifier_probe/verifier_windows_test.go", target)
+        for (source, unused_destination), target in zip(assets, targets):
+            shutil.copyfile(Path(__file__).parent / "verifier_probe" / source, target)
         capture.run(["go", "test", "-count=1", "-timeout=9m", "./internal/github",
-                     "-run", "^TestPlatformVerifierPreflight$", "-args",
+                     "-run", "^(TestPlatformVerifierPreflight|TestPreflightSignatureParts)$", "-args",
                      "-platform-preflight-state=" + str(state),
                      "-platform-preflight-kit-sha=" + kit_sha], kit, timeout=570)
         assert report.is_file() and not report.is_symlink() and report.stat().st_size <= 2 * 1024 * 1024
         statuses = public_statuses(json.loads(report.read_text()))
         assert all(result for unused_name, result in statuses)
     finally:
-        target.unlink(missing_ok=True)
+        for target in targets:
+            target.unlink(missing_ok=True)
         # The signing key and synthetic source never enter the capture archive.
         for name in ("private-key", "private-fixture"):
             path = state / name
