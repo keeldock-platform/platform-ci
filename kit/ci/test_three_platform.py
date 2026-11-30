@@ -109,6 +109,10 @@ class QualificationTests(unittest.TestCase):
             self.assertIn(b"next", capture.run([sys.executable, "-c", "print('next')"], root))
             self.assertEqual(capture.records[1]["exit"], 0)
 
+    def test_unreviewed_acquisition_fixture_cannot_be_rewritten(self):
+        with self.assertRaises(AssertionError):
+            subject.portable_acquisition_fixture(b"unreviewed upstream test")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,6 +29,13 @@ Git/process output remains captured. Source credentials are removed from the
 parent environment before any helper/project child is started and are passed
 only to the acquisition bridge. This is output hygiene, not hostile-code isolation.
 
+The pinned acquisition test uses three POSIX-only absolute fixture paths. A
+digest-checked test-only portability correction replaces those paths with
+`filepath.Join` before running the complete acquisition/process tests. Every
+assertion remains enabled. The original test bytes are restored and checked
+before building the bridge; no maintained acquisition implementation is patched.
+Retire this correction when a reviewed kit revision fixes its fixtures upstream.
+
 Root/runtime Rust use the fixed toolchain, locked workspaces and native tests.
 Node installs are locked with lifecycle scripts disabled. The private package
 manifests select the requested three UI scopes without publishing their paths.

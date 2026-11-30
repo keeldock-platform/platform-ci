@@ -38,6 +38,7 @@ STAGES = ("helpers", "trusted-wrapper", "acquisition", "toolchains", "capture", 
           "runtime-format", "runtime-check", "runtime-clippy", "runtime-test", "node-install",
           "kit-typecheck", "kit-test", "host-typecheck", "host-test", "shell-typecheck", "shell-test")
 CAPTURE_LIMIT = 16 * 1024 * 1024
+ACQUISITION_TEST_SHA256 = "d9a8760c9469a76ecfe449dd74ca836f18cf6d4e9dd1d3abd81c54f5f1dd61ea"
 
 
 def clean_environment():
@@ -144,11 +145,29 @@ def prepare_bridge(capture, directory):
     target.parent.mkdir()
     shutil.copyfile(ROOT / "kit/ci/trusted_acquisition.go", target)
     capture.run(["go", "mod", "verify"], kit, timeout=600)
-    capture.run(["go", "test", "./internal/acquire", "./internal/process"], kit, timeout=600)
+    fixture = kit / "internal/acquire/acquire_test.go"
+    original = fixture.read_bytes()
+    fixture.write_bytes(portable_acquisition_fixture(original))
+    try:
+        capture.run(["go", "test", "./internal/acquire", "./internal/process"], kit, timeout=600)
+    finally:
+        fixture.write_bytes(original)
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == ACQUISITION_TEST_SHA256
+    capture.run(["git", "diff", "--exit-code", "--", "internal/acquire/acquire_test.go"], kit)
     binary = directory / ("trusted-acquisition.exe" if os.name == "nt" else "trusted-acquisition")
     capture.run(["go", "build", "-trimpath", "-mod=readonly", "-o", str(binary), "./cmd/three-platform-acquire"], kit, timeout=600)
     capture.run([str(binary)], directory, expected=1)  # native refusal without main authority
     return kit, binary
+
+
+def portable_acquisition_fixture(payload):
+    # The pinned test's three POSIX root paths refuse before the intended Windows
+    # callback. Correct only fixture path construction, retaining every assertion.
+    assert hashlib.sha256(payload).hexdigest() == ACQUISITION_TEST_SHA256
+    before = b'Git: "/trusted/git", CredentialHelper: "/trusted/helper"'
+    after = b'Git: filepath.Join(root, "trusted-git"), CredentialHelper: filepath.Join(root, "trusted-helper")'
+    assert payload.count(before) == 3
+    return payload.replace(before, after)
 
 
 class SourceLease:
