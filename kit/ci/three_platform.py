@@ -24,6 +24,8 @@ import zipfile
 import production_profile
 import linux_qualification
 import process_ownership
+from diagnostic import execution as diagnostic_execution
+from diagnostic import selection as diagnostic_selection
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "kit/confinement"))
@@ -404,88 +406,14 @@ def seal(capture, directory, recipient, binding):
     return output
 
 
-def execute():
-    source_mode = os.environ.get("VALIDATION_MODE", "synthetic") == "source"
-    assert os.environ.get("VALIDATION_MODE", "synthetic") in ("source", "synthetic")
-    assert os.environ.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch", "pull_request")
-    assert os.environ.get("GITHUB_REPOSITORY") == "keeldock-platform/platform-ci"
-    assert os.environ.get("GITHUB_REF", "").startswith(("refs/heads/", "refs/pull/"))
-    for key in ("RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "ACTIONS_RUNNER_DEBUG"):
-        assert os.environ.get(key, "").strip().lower() in ("", "0", "false")
-    if source_mode:
-        assert os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-        assert os.environ.get("GITHUB_REF") == "refs/heads/main" and os.environ.get("GITHUB_REF_TYPE") == "branch"
-        assert os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
-        assert os.environ.get("REVIEWED_ACTOR") and os.environ.get("GITHUB_ACTOR") == os.environ.get("GITHUB_TRIGGERING_ACTOR") == os.environ.get("REVIEWED_ACTOR")
-        for selected, reviewed in (("GITHUB_SHA", "REVIEWED_CONTROL_SHA"), ("SOURCE_SHA", "REVIEWED_SOURCE_SHA"), ("BASE_SHA", "REVIEWED_BASE_SHA")):
-            assert re.fullmatch(r"[a-f0-9]{40}", os.environ.get(selected, "")) and os.environ[selected] == os.environ.get(reviewed)
-        assert re.fullmatch(r"[a-f0-9]{64}", os.environ.get("REVIEWED_SOURCE_MAP_SHA256", ""))
-        assert os.environ.get("SOURCE_READ_01") and os.environ.get("SOURCE_MAP")
-    else:
-        assert not any(os.environ.get(key) for key in ("SOURCE_READ_01", "SOURCE_MAP", "SOURCE_READER_TOKEN"))
-    authority = take_authority(os.environ)
-    recipient = (ROOT / "ci/diag-age-recipient.txt").read_text().strip()
-    assert recipient == RECIPIENT
-    directory = Path(os.environ["RUNNER_TEMP"]) / "three-platform"
-    if platform.system() == "Linux":
-        linux_qualification.require_provision(directory, os.environ)
-    else:
-        directory.mkdir(mode=0o700)
-    capture = Capture(directory / "capture")
-    if platform.system() == "Linux":
-        shutil.copytree(directory / "provision-capture", capture.directory / "public-provision")
-    canary = hashlib.sha256(("three-platform:" + os.environ["GITHUB_RUN_ID"] + ":" + os.environ["RUNNER_OS"]).encode()).hexdigest()
-    write(directory / "canary-config.json", json.dumps(log_canary.compute_config(canary)))
-    project = directory / "project"
-    lease = SourceLease(capture, directory, authority) if source_mode else None
-    states = {}
+def helper_checks(capture, directory):
+    for name in ("test_three_platform.py", "test_production_profile.py",
+                 "test_linux_qualification.py", "test_diagnostic.py"):
+        capture.run([sys.executable, "-B", str(ROOT / "kit/ci" / name)], directory)
 
-    def stage(name, action):
-        try:
-            action()
-            states[name] = "PASS"
-        except Exception:
-            states[name] = "FAIL"
-        print("QUAL " + name + " " + states[name], flush=True)
 
-    def acquisition():
-        seed = directory / "seed"
-        seed.mkdir()
-        fixture(seed, canary)
-        capture.run(["git", "init", "--quiet"], seed)
-        capture.run(["git", "add", "."], seed)
-        capture.run(["git", "-c", "user.name=qualification", "-c", "user.email=qualification@example.invalid",
-                     "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "fixture"], seed)
-        sha = capture.run(["git", "rev-parse", "HEAD"], seed).decode().strip()
-        acquire(capture, seed, project, sha)
-        remove_tree(seed)
-
-    stage("helpers", lambda: (capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_three_platform.py")], directory), capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_production_profile.py")], directory), capture.run([sys.executable, "-B", str(ROOT / "kit/ci/test_linux_qualification.py")], directory)))
-    stage("trusted-wrapper", lambda: prepare_bridge(capture, directory))
-    if source_mode:
-        try:
-            project = lease.acquire()
-            states["acquisition"] = "PASS"
-        except Exception:
-            states["acquisition"] = "FAIL"
-        print("QUAL acquisition " + states["acquisition"], flush=True)
-    else:
-        stage("acquisition", acquisition)
-
-    def toolchains():
-        assert capture.run(["node", "--version"], directory).strip() == b"v24.22.1"
-        capture.run(["rustup", "toolchain", "install", "1.99.1", "--profile", "minimal", "--component", "rustfmt,clippy"], directory, timeout=600)
-        assert b"1.99.1" in capture.run(["cargo", "+1.99.1", "--version"], directory)
-
-    stage("toolchains", toolchains)
-
-    def probe():
-        first = len(capture.records)
-        capture.run([sys.executable, "probe.py"], project, expected=7)
-        for suffix in ("stdout", "stderr"):
-            assert canary.encode() in (capture.directory / (str(first) + "." + suffix)).read_bytes()
-        assert (capture.directory / (str(first) + ".stderr")).read_bytes().count(canary.encode()) == 2
-
+def full_pipeline(capture, project, stage, context):
+    source_mode, directory, probe = context["source_mode"], context["directory"], context["probe"]
     if source_mode:
         if platform.system() == "Linux":
             stage("linux-inputs", lambda: linux_qualification.configure_source(capture, directory, os.environ))
@@ -513,13 +441,115 @@ def execute():
         elif platform.system() == "Linux" and "host" in scopes:
             stage("browser-profile", lambda: production_profile.browser_check(capture, project, scopes["host"], stage))
         stage("reports", lambda: production_profile.collect_reports(capture, project, scopes))
-        stage("source-close", lease.close)
     else:
         for scope in ("kit", "host", "shell"):
             stage(scope + "-typecheck", lambda scope=scope: capture.run(["node", "node_modules/typescript/bin/tsc", "--noEmit", scope + "/index.ts"], project))
             stage(scope + "-test", lambda scope=scope: capture.run(["node", "--test", scope + "/test.mjs"], project))
+
+
+def execute():
+    selection = diagnostic_selection.from_environment(os.environ)
+    targeted = bool(selection["targets"])
+    source_mode = os.environ.get("VALIDATION_MODE", "synthetic") == "source"
+    assert os.environ.get("VALIDATION_MODE", "synthetic") in ("source", "synthetic")
+    assert os.environ.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch", "pull_request")
+    assert os.environ.get("GITHUB_REPOSITORY") == "keeldock-platform/platform-ci"
+    assert os.environ.get("GITHUB_REF", "").startswith(("refs/heads/", "refs/pull/"))
+    for key in ("RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "ACTIONS_RUNNER_DEBUG"):
+        assert os.environ.get(key, "").strip().lower() in ("", "0", "false")
+    if source_mode:
+        assert os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        assert os.environ.get("GITHUB_REF") == "refs/heads/main" and os.environ.get("GITHUB_REF_TYPE") == "branch"
+        assert os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
+        assert os.environ.get("REVIEWED_ACTOR") and os.environ.get("GITHUB_ACTOR") == os.environ.get("GITHUB_TRIGGERING_ACTOR") == os.environ.get("REVIEWED_ACTOR")
+        for selected, reviewed in (("GITHUB_SHA", "REVIEWED_CONTROL_SHA"), ("SOURCE_SHA", "REVIEWED_SOURCE_SHA"), ("BASE_SHA", "REVIEWED_BASE_SHA")):
+            assert re.fullmatch(r"[a-f0-9]{40}", os.environ.get(selected, "")) and os.environ[selected] == os.environ.get(reviewed)
+        assert re.fullmatch(r"[a-f0-9]{64}", os.environ.get("REVIEWED_SOURCE_MAP_SHA256", ""))
+        assert os.environ.get("SOURCE_READ_01") and os.environ.get("SOURCE_MAP")
+    else:
+        assert not any(os.environ.get(key) for key in ("SOURCE_READ_01", "SOURCE_MAP", "SOURCE_READER_TOKEN"))
+    diagnostic_selection.summary(selection, os.environ)
+    authority = take_authority(os.environ)
+    recipient = (ROOT / "ci/diag-age-recipient.txt").read_text().strip()
+    assert recipient == RECIPIENT
+    directory = Path(os.environ["RUNNER_TEMP"]) / "three-platform"
+    if platform.system() == "Linux" and not targeted:
+        linux_qualification.require_provision(directory, os.environ)
+    else:
+        directory.mkdir(mode=0o700)
+    capture = Capture(directory / "capture")
+    if platform.system() == "Linux" and not targeted:
+        shutil.copytree(directory / "provision-capture", capture.directory / "public-provision")
+    canary = hashlib.sha256(("three-platform:" + os.environ["GITHUB_RUN_ID"] + ":" + os.environ["RUNNER_OS"]).encode()).hexdigest()
+    write(directory / "canary-config.json", json.dumps(log_canary.compute_config(canary)))
+    project = directory / "project"
+    lease = SourceLease(capture, directory, authority) if source_mode else None
+    states = {}
+
+    def stage(name, action):
+        try:
+            action()
+            states[name] = "PASS"
+        except Exception:
+            states[name] = "FAIL"
+        print("QUAL " + name + " " + states[name], flush=True)
+
+    def acquisition():
+        seed = directory / "seed"
+        seed.mkdir()
+        fixture(seed, canary)
+        capture.run(["git", "init", "--quiet"], seed)
+        capture.run(["git", "add", "."], seed)
+        capture.run(["git", "-c", "user.name=qualification", "-c", "user.email=qualification@example.invalid",
+                     "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "fixture"], seed)
+        sha = capture.run(["git", "rev-parse", "HEAD"], seed).decode().strip()
+        acquire(capture, seed, project, sha)
+        remove_tree(seed)
+
+    stage("helpers", lambda: helper_checks(capture, directory))
+    stage("trusted-wrapper", lambda: prepare_bridge(capture, directory))
+    if source_mode:
+        try:
+            if targeted:
+                assert all(states[key] == "PASS" for key in
+                           ("helpers", "trusted-wrapper"))
+            project = lease.acquire()
+            states["acquisition"] = "PASS"
+        except Exception:
+            states["acquisition"] = "FAIL"
+        print("QUAL acquisition " + states["acquisition"], flush=True)
+    else:
+        stage("acquisition", acquisition)
+
+    def toolchains():
+        if targeted:
+            diagnostic_execution.prepare(capture, directory)
+            return
+        assert capture.run(["node", "--version"], directory).strip() == b"v24.22.1"
+        capture.run(["rustup", "toolchain", "install", "1.99.1", "--profile", "minimal", "--component", "rustfmt,clippy"], directory, timeout=600)
+        assert b"1.99.1" in capture.run(["cargo", "+1.99.1", "--version"], directory)
+
+    stage("toolchains", toolchains)
+
+    def probe():
+        first = len(capture.records)
+        capture.run([sys.executable, "probe.py"], project, expected=7)
+        for suffix in ("stdout", "stderr"):
+            assert canary.encode() in (capture.directory / (str(first) + "." + suffix)).read_bytes()
+        assert (capture.directory / (str(first) + ".stderr")).read_bytes().count(canary.encode()) == 2
+
+    if targeted:
+        if all(states.get(key) == "PASS" for key in
+               ("helpers", "trusted-wrapper", "acquisition", "toolchains")):
+            diagnostic_execution.run(capture, project, selection, stage)
+    else:
+        full_pipeline(capture, project, stage, dict(
+            source_mode=source_mode, directory=directory, probe=probe))
+    if source_mode:
+        stage("source-close", lease.close)
     binding = {key: os.environ.get(key) for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "RUNNER_OS")}
     binding.update(mode="source" if source_mode else "synthetic", source_sha=os.environ.get("SOURCE_SHA", ""), base_sha=os.environ.get("BASE_SHA", ""), kit_sha=KIT_SHA, source_map_sha256=os.environ.get("REVIEWED_SOURCE_MAP_SHA256", ""), workflow_ref=os.environ.get("GITHUB_WORKFLOW_REF", ""), repository=os.environ.get("GITHUB_REPOSITORY", ""), stages=states)
+    binding.update(selection)
     sealed = False
     try:
         seal(capture, directory, recipient, binding)
@@ -539,10 +569,13 @@ def execute():
         except Exception:
             print("QUAL cleanup FAIL", flush=True)
             sealed = False
-    return 0 if sealed and set(STAGES) <= set(states) and all(value == "PASS" for value in states.values()) else 1
+    required = diagnostic_execution.required_stages(selection) if targeted else set(STAGES)
+    return 0 if sealed and required <= set(states) and all(
+        value == "PASS" for value in states.values()) else 1
 
 
 def provision_linux():
+    selection = diagnostic_selection.from_environment(os.environ)
     assert platform.system() == "Linux"
     assert not any(os.environ.get(key) for key in ("SOURCE_READ_01", "SOURCE_MAP", "SOURCE_READER_TOKEN"))
     directory = Path(os.environ["RUNNER_TEMP"]) / "three-platform"
@@ -557,6 +590,7 @@ def provision_linux():
         try:
             binding = {key: os.environ.get(key) for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "RUNNER_OS")}
             binding.update(mode="public-provision", source_acquisition="not-run", kit_sha=KIT_SHA)
+            binding.update(selection)
             seal(capture, directory, RECIPIENT, binding)
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 output.write("sealed=true\n")

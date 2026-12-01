@@ -5,6 +5,56 @@ source jobs. Pushes run only synthetic fixtures. Manual source dispatch requires
 `mode=source`, full source/base SHAs, an exact main branch ref and the
 `source-read-core` environment. No source dispatch is authorized by synthetic green.
 
+Manual `mode=source` dispatch also accepts two optional inputs on every platform:
+
+- `platforms`: `all` (default), or comma-separated `linux`, `windows`, `macos` in any
+  order, with no duplicates or spaces. Only selected runners enter the source matrix.
+- `tests`: empty (default), or up to ten comma-separated `workspace:crate` targets.
+  Workspace is `root` or `runtime`; a target may end with ` --lib` or
+  ` --test name`. For example: `runtime:keeldock-service-store`,
+  `runtime:keeldock-host-core --test root_lease_windows`, or `root:keeldock-host-api`.
+  Crates use 1–64 lowercase ASCII letters, digits, underscores or hyphens, beginning
+  with a letter or digit. Test names use 1–64 lowercase ASCII letters, digits or
+  underscores. Separators and option spaces must match these examples exactly.
+
+The credential-free `source-selection` job validates both inputs before publishing
+the runner matrix. The trusted Python wrapper validates them again before acquiring
+source. It constructs argument lists and never evaluates shell text. Invalid inputs
+fail closed with fixed public refusal labels. Parser, workflow inventory and execution
+regressions live in `kit/ci/test_diagnostic.py`.
+
+With `tests` set, the source path acquires and verifies source as usual, installs the
+fixed native Rust toolchain, then runs only the selected tests as
+`cargo +1.99.1 test --locked --no-fail-fast -p crate [--lib | --test name]` in the
+selected workspace. Node setup and npm installs, fmt/check/clippy, browser provisioning
+and all UI/browser stages are skipped. Linux retains the fixed native desktop link
+prerequisites; it does not install wasm-bindgen, wasm32 std or Playwright. Captured test
+output must report nonzero passing tests, and any failing target fails the job.
+Targets after an ordinary test failure still run; failed acquisition or trusted-helper
+preparation blocks target execution. Source authority and lease cleanup are unchanged.
+
+Any selected tests or fewer than three platforms make the run **DIAGNOSTIC**. Source
+job names and job summaries say so; the encrypted manifest binding records
+`scope: diagnostic`, canonical `platforms` and structured `targets` (workspace, crate,
+argument list). The default is `scope: full`, all three platforms and an empty target
+list, with the existing full pipeline and Cargo arguments unchanged. A platform-only
+subset still runs that full pipeline on its selected runners.
+
+Diagnostic success is partial feedback and must never qualify or promote a candidate;
+the official full run remains required. The branch promotion and encrypted devlane
+auditors consume their own distinct workflows and evidence, not these sealed manifests.
+There is currently no automated consumer of the three-platform encrypted manifest.
+`diagnostic.audit.require_full_manifest` provides a fail-closed scope guard for a
+decrypted manifest; it refuses diagnostic, missing-scope and inconsistent scope
+fields and is necessary, but insufficient, for admission. Any future admission
+consumer must use that guard and require `scope == full`, all three platforms,
+empty targets and every existing full-stage result; missing scope or diagnostic scope
+must refuse admission. No secret, environment, permission or approval binding changes.
+Synthetic publication observers use `diagnostic.audit.require_synthetic_job_inventory`
+to validate the three synthetic jobs and the skipped source jobs, including the new
+`Validate source scope` job. The guard also accepts the previous skipped-job inventory
+when checking historical evidence.
+
 Independent security review and owner approval precede merge. The owner must set
 these environment variables after merge, using the reviewed final identities:
 

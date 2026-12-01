@@ -1,0 +1,38 @@
+"""Evidence scope checks; these guards alone do not establish source admission."""
+
+from diagnostic.selection import RUNNERS, parse
+
+
+def require_full_manifest(manifest):
+    """Refuse partial or legacy unscoped evidence before considering full results."""
+    if type(manifest) is not dict or type(manifest.get("binding")) is not dict:
+        raise ValueError("diagnostic-manifest")
+    binding = manifest["binding"]
+    if (binding.get("mode") != "source" or binding.get("scope") != "full"
+            or binding.get("platforms") != list(RUNNERS) or binding.get("targets") != []):
+        raise ValueError("diagnostic-not-admission")
+    return binding
+
+
+def source_job_names(selection):
+    prefix = "DIAGNOSTIC core" if selection["scope"] == "diagnostic" else "core"
+    return {prefix + " (" + RUNNERS[item] + ")" for item in selection["platforms"]}
+
+
+def require_synthetic_job_inventory(jobs):
+    """Synthetic publication observers must account for skipped source selection."""
+    active = {"qualify (" + runner + ")" for runner in RUNNERS.values()}
+    names = [job.get("name") for job in jobs]
+    skipped = set(names) - active
+    # Historical runs predate the source-selection job and are still auditable.
+    source = source_job_names(parse())
+    allowed = ({"core"}, source, {"Validate source scope", "core"},
+               {"Validate source scope"} | source)
+    if (len(names) != len(set(names)) or not active <= set(names)
+            or skipped not in allowed):
+        raise ValueError("diagnostic-job-inventory")
+    for job in jobs:
+        if job["name"] in skipped:
+            if (job.get("conclusion") != "skipped" or job.get("runner_id") not in (None, 0)
+                    or job.get("steps") != []):
+                raise ValueError("diagnostic-source-job-active")

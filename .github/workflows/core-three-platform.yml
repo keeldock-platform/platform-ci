@@ -4,6 +4,8 @@ on:
     paths:
       - .github/workflows/core-three-platform.yml
       - kit/ci/three_platform.py
+      - kit/ci/diagnostic/**
+      - kit/ci/test_diagnostic.py
       - kit/ci/process_ownership.py
       - kit/ci/test_three_platform.py
       - kit/ci/windows_verifier_preflight.py
@@ -30,6 +32,14 @@ on:
       base_sha:
         type: string
         description: Full admitted base commit
+      platforms:
+        type: string
+        default: all
+        description: Source runners (all or comma-separated linux,windows,macos)
+      tests:
+        type: string
+        default: ''
+        description: Source diagnostic targets (comma-separated workspace:crate [--lib | --test name])
 permissions: {}
 concurrency:
   group: three-platform-${{ inputs.mode || 'synthetic' }}-${{ github.ref }}
@@ -89,14 +99,47 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+  source-selection:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'source' }}
+    name: Validate source scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.selection.outputs.matrix }}
+      label: ${{ steps.selection.outputs.label }}
+      targeted: ${{ steps.selection.outputs.targeted }}
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin https://github.com/keeldock-platform/platform-ci.git 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
+      - name: Validate diagnostic selection
+        id: selection
+        shell: bash
+        env:
+          VALIDATION_MODE: source
+          VALIDATION_PLATFORMS: ${{ inputs.platforms }}
+          VALIDATION_TESTS: ${{ inputs.tests }}
+        run: python -B kit/ci/diagnostic/selection.py
   core:
+    needs: source-selection
+    name: ${{ matrix.runner && format('{0} ({1})', needs.source-selection.outputs.label, matrix.runner) || 'core' }}
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' }}
     environment: source-read-core
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix:
-        runner: [ubuntu-24.04, windows-2025, macos-15]
+      matrix: ${{ fromJSON(needs.source-selection.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     permissions: {}
@@ -115,6 +158,7 @@ jobs:
           git checkout --quiet --detach FETCH_HEAD 2>/dev/null
           [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
       - name: Set up fixed Node
+        if: ${{ needs.source-selection.outputs.targeted != 'true' }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.22.1'
@@ -128,14 +172,20 @@ jobs:
           cache: false
       - name: Provision fixed Linux qualification tools
         id: linux-provision
-        if: ${{ runner.os == 'Linux' }}
+        if: ${{ runner.os == 'Linux' && needs.source-selection.outputs.targeted != 'true' }}
         shell: bash
+        env:
+          VALIDATION_MODE: source
+          VALIDATION_PLATFORMS: ${{ inputs.platforms }}
+          VALIDATION_TESTS: ${{ inputs.tests }}
         run: python -B kit/ci/three_platform.py --provision-linux
       - name: Run reviewed main-only private pack
         id: execute
         shell: bash
         env:
           VALIDATION_MODE: source
+          VALIDATION_PLATFORMS: ${{ inputs.platforms }}
+          VALIDATION_TESTS: ${{ inputs.tests }}
           SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
           SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
           SOURCE_SHA: ${{ inputs.source_sha }}
