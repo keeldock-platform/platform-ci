@@ -40,7 +40,7 @@ ALLOWED_CONTROL_SIBLINGS = frozenset((
     "macos_capability", "macos_reviewed_build", "macos_boundary_guard",
     "macos_private_validation", "macos_source_reader", "macos_network_observer",
     "macos_rust_toolchain", "macos_rules_bootstrap", "macos_feedback_producer",
-    "cargo_lock_bootstrap",
+    "cargo_lock_bootstrap", "selection",
 ))
 FEEDBACK_TREE_LABELS = {
     "core-contract": "core_contract",
@@ -392,8 +392,9 @@ def _load_control_sibling(name):
     if type(name) is not str or name not in ALLOWED_CONTROL_SIBLINGS:
         raise ImportError("control module unavailable")
     directory = Path(__file__).resolve(strict=True).parent
-    path = (directory / (name + ".py")).resolve(strict=True)
-    if path.parent != directory or not path.is_file():
+    relative = "selection/__init__.py" if name == "selection" else name + ".py"
+    path = (directory / relative).resolve(strict=True)
+    if path != directory / relative or not path.is_file():
         raise ImportError("control module unavailable")
     loaded = sys.modules.get(name)
     if loaded is not None and getattr(loaded, "__file__", None):
@@ -413,6 +414,9 @@ def _load_control_sibling(name):
         sys.modules.pop(name, None)
         raise
     return module
+
+
+_DIAGNOSTIC = _load_control_sibling("selection")
 
 
 def _valid_sha(value):
@@ -1084,18 +1088,15 @@ def _run_gates(source, environment, uid, host_toolchain, capability, rust, tools
         raise Refusal("gate_failed", "receipt")
     if not capture_failure and _validated_runtime_workspace_present(source) != include_runtime:
         raise Refusal("source_validation_failed", "source_validation")
+    diagnostic = _DIAGNOSTIC.run_macos(dict(locals(), controls=globals()))
+    if diagnostic is not None:
+        return diagnostic
     commands = _source_commands(
         source, tools, include_parser=include_parser, include_runtime=include_runtime,
     )
     _prepare_cargo_registry(source, environment, uid, capability, tools, deadline)
-    selected_gates = tuple(stage for stage, unused_argv in commands)
-    expected_gates = GATE_NAMES
-    if include_parser:
-        expected_gates += PARSER_GATE_NAMES
-    if include_runtime:
-        expected_gates += RUNTIME_GATE_NAMES
-    if not capture_failure and selected_gates != expected_gates:
-        raise Refusal("gate_failed", "receipt")
+    selected_gates = _DIAGNOSTIC.check_full_commands(
+        commands, locals(), globals())
     completed = []
     for stage, argv in commands:
         if time.monotonic() >= deadline:
@@ -2092,7 +2093,7 @@ def _run_source(request, binding, root, runner_temp, environ, controls, diff_sha
     if feedback is None:
         complete_source_run = (
             lease_record is not None and versions is not None and gates is not None
-            and tuple(gates) == GATE_NAMES
+            and (tuple(gates) == GATE_NAMES or _DIAGNOSTIC.diagnostic(gates))
         )
     else:
         complete_source_run = (
@@ -2117,6 +2118,7 @@ def _execute(arguments, environ, token_reference, lifecycle, feedback_kind=None)
         reviewed, capability, boundary, runtime, rust, rules = controls
         operation = "arguments"
         request = _parse_arguments(arguments)
+        _DIAGNOSTIC.validate_macos(environ, Refusal)
         feedback = None
         feedback_producer = None
         if feedback_kind is not None:
@@ -2184,15 +2186,7 @@ def _execute(arguments, environ, token_reference, lifecycle, feedback_kind=None)
             if len(payload) > MAX_RECEIPT_BYTES:
                 raise Refusal("capture_invalid", "receipt")
             return payload
-        record = _build_success_record(binding, request, lease_record, diff_sha256, versions, gates)
-        _validate_success_record(
-            record, binding, request, lease_record, diff_sha256, versions, gates,
-            network_captured, summary_guard_passed,
-        )
-        payload = _canonical_json(record)
-        if len(payload) > MAX_RECEIPT_BYTES - len("KD-CORE-CONTRACT ".encode("ascii")):
-            raise Refusal("capture_invalid", "receipt")
-        return payload[:-1]
+        return _DIAGNOSTIC.finish(globals(), locals())
     except Refusal as error:
         raise _FailureDiagnostics().attach(error, operation) from None
     except BaseException as error:
@@ -2294,12 +2288,12 @@ def main(arguments=None, environ=None, stdin=None, stdout=None, feedback_kind=No
         if all_pending_tokens_revoked:
             error_stream.write("KD-PRODUCER-TOKEN-REVOCATION confirmed\n")
         return 1
-    prefix = "KD-FEEDBACK-PRODUCER " if feedback_kind is not None else "KD-CORE-CONTRACT "
+    prefix, status = _DIAGNOSTIC.publication_identity(result, feedback_kind)
     output_stream.write(prefix + result.decode("ascii") + "\n")
     if (pending_tokens
             and lifecycle.get("token_revocation") == "confirmed_before_execution"):
         error_stream.write("KD-PRODUCER-TOKEN-REVOCATION confirmed\n")
-    return 0
+    return status
 
 
 if __name__ == "__main__":

@@ -1,7 +1,16 @@
 name: macos-core-contract
+run-name: ${{ (inputs.tests != '' || (inputs.platforms && inputs.platforms != 'all')) && 'DIAGNOSTIC macos-core-contract' || 'macos-core-contract' }}
 on:
   workflow_dispatch:
     inputs:
+      platforms:
+        type: string
+        default: all
+        description: all preserves this workflow's Mac arm; macos is diagnostic
+      tests:
+        type: string
+        default: ''
+        description: Anonymous private target IDs only, up to ten distinct tNN IDs
       source_sha:
         description: Reviewed source commit
         required: true
@@ -152,6 +161,8 @@ jobs:
             CI_SHA="$CI_SHA" \
             CI_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \
+            GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
             GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             ImageOS="$ImageOS" \
             ImageVersion="$ImageVersion" \
@@ -194,6 +205,8 @@ jobs:
             LC_ALL=C \
             RUNNER_TEMP="$RUNNER_TEMP" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \
+            GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
             GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             /bin/sh -c '
               exec /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 \
@@ -217,6 +230,8 @@ jobs:
             GITHUB_EVENT_NAME="$CI_EVENT_NAME" \
             GITHUB_REF="$CI_REF" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \
+            GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
             GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 -I -S -B kit/confinement/macos_public_audit.py rust-toolchain-publish \
             <"$stdout_file" >"$validated_file" 2>"$validator_stderr_file"
@@ -421,6 +436,8 @@ jobs:
             GITHUB_PATH="$GITHUB_PATH" \
             GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \
+            GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
             GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             ImageOS="$ImageOS" \
             ImageVersion="$ImageVersion" \
@@ -461,6 +478,8 @@ jobs:
             GITHUB_EVENT_NAME="$CI_EVENT_NAME" \
             GITHUB_REF="$CI_REF" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \
+            GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
             GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             REQUESTED_SOURCE_SHA="$REQUESTED_SOURCE_SHA" \
             REQUESTED_BASE_SHA="$REQUESTED_BASE_SHA" \
@@ -487,6 +506,14 @@ jobs:
             exit 1
           fi
           IFS= read -r contract_line < "$validated_file" || exit 1
+          if [[ "$contract_line" == 'KD-CORE-DIAGNOSTIC '* ]]; then
+            printf 'token_revocation=confirmed\n' >> "$GITHUB_OUTPUT"
+            /bin/rm -rf "$capture_dir"
+            trap - EXIT
+            printf '%s\n' "$contract_line" >> "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' "$contract_line"
+            exit "$driver_status"
+          fi
           if [[ "$driver_status" -eq 0 && "$contract_line" == "${contract_success_prefix}"* ]]; then
             if ! printf 'token_revocation=confirmed\n' 2>/dev/null >> "$GITHUB_OUTPUT"; then
               exit 1

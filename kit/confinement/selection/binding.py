@@ -41,6 +41,13 @@ def digest(chosen):
                                      separators=(",", ":")).encode("ascii")).hexdigest()
 
 
+def validate_map_blob(payload, refusal):
+    try:
+        return target_map.decode(payload)
+    except Exception:
+        raise refusal("bootstrap_snapshot_invalid", "bootstrap", core_check="path_mode") from None
+
+
 def commands(project, chosen, cargo):
     mapping = target_map.read(project)
     result = []

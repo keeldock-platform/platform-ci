@@ -231,12 +231,12 @@
   },
   {
     "workflow": "macos-core-contract.yml",
-    "status": "blocked",
+    "status": "supported",
     "group": "macos-contract",
-    "implementation": "macos_core_contract.py + macos_public_audit.py",
+    "implementation": "selection/macos.py + existing reviewed Mac child and publication validator",
     "identity": "CORE_CONTRACT_WORKFLOW_PATH, main-only reviewed candidate/base",
-    "needs": "Resolve inside reviewed child; extend expected operations, scope and Summary audit",
-    "risk": "Fixed full-contract public record has no diagnostic scope and cannot admit a subset",
+    "needs": "Shared selection, verified inert map, worker census and schema-2 diagnostic receipts implemented",
+    "risk": "Diagnostic publication identity is refused by the full-contract auditor; default receipts remain v1",
     "default_sha256": "1bc6cff651d67edfc3a083b10663655bbaa4ad64bc50a4b8baa470e35b8a42c5"
   },
   {

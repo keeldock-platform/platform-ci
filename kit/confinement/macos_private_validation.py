@@ -33,14 +33,16 @@ def _load_control_sibling(module_name):
     if (
         _CONTROL_DIRECTORY is None
         or type(module_name) is not str
-        or module_name not in {"macos_capability", "macos_reviewed_build", "cargo_lock_bootstrap"}
+        or module_name not in {"macos_capability", "macos_reviewed_build", "cargo_lock_bootstrap",
+                               "selection"}
     ):
         raise ImportError("control module unavailable")
-    candidate = _CONTROL_DIRECTORY / (module_name + ".py")
+    candidate = _CONTROL_DIRECTORY / (
+        "selection/__init__.py" if module_name == "selection" else module_name + ".py")
     try:
         info = candidate.lstat()
         path = candidate.resolve(strict=True)
-        if path.parent != _CONTROL_DIRECTORY or not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+        if path != candidate or not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
             raise ImportError("control module unavailable")
     except BaseException:
         raise ImportError("control module unavailable") from None
@@ -2208,6 +2210,8 @@ def _core_contract_admin_mode(path):
     }
     if path in root_files or path in known_paths or path in CORE_CONTRACT_RUST_POLICY_FILES:
         return "100644"
+    if path == "ci/diagnostic-targets.json":
+        return "100644"
     if path.startswith(RULES_DIRECTORY + "/rules/shared/") and path.endswith(".md"):
         return "100644"
     if path.startswith(RULES_DIRECTORY + "/hooks/shared/") and path.endswith(".sh"):
@@ -3278,6 +3282,10 @@ def _safe_core_contract_tree(
     for path, (mode, unused_object_id) in entries.items():
         if runtime_present and _runtime_workspace_path(path):
             continue
+        if path == "ci/diagnostic-targets.json":
+            _load_control_sibling("selection").validate_map_blob(_contract_blob(
+                repository, git_executable, repo_env, entries, path,
+                core_check="path_mode", max_bytes=65536), Refusal)
         expected_mode = _core_contract_expected_mode(path, concern=concern)
         if expected_mode is None:
             expected_mode = _core_contract_wave70_member_mode(path)

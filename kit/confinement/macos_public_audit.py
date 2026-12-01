@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1811,7 +1812,7 @@ def publish_core_contract_receipt(environ=None, stdin=None, stdout=None):
         _fail("invalid_input")
     source = sys.stdin.buffer if stdin is None else stdin
     destination = sys.stdout.buffer if stdout is None else stdout
-    maximum = MAX_CORE_CONTRACT_CAPTURE_BYTES if driver_status == "0" else MAX_CORE_CONTRACT_REFUSAL_BYTES
+    maximum = MAX_CORE_CONTRACT_CAPTURE_BYTES
     try:
         raw = source.read(maximum + 1)
         trailing = source.read(1)
@@ -1822,9 +1823,16 @@ def publish_core_contract_receipt(environ=None, stdin=None, stdout=None):
         _fail("capture_invalid")
     success_prefix = b"KD-CORE-CONTRACT "
     refusal_prefix = b"KD-CORE-CONTRACT-REFUSAL "
-    if driver_status == "0" and raw.startswith(success_prefix):
+    if raw.startswith(b"KD-CORE-DIAGNOSTIC "):
+        child = subprocess.run([sys.executable, "-I", "-S", "-B", os.path.join(
+            os.path.dirname(__file__), "selection", "publication.py")], input=raw,
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+        if child.returncode != 0 or child.stdout:
+            _fail("capture_invalid")
+    elif driver_status == "0" and raw.startswith(success_prefix):
         _core_contract_success_value(raw[len(success_prefix):-1], context, image_os, image_version)
-    elif driver_status == "1" and raw.startswith(refusal_prefix):
+    elif (driver_status == "1" and raw.startswith(refusal_prefix)
+          and len(raw) <= MAX_CORE_CONTRACT_REFUSAL_BYTES):
         _core_contract_refusal_value(raw[len(refusal_prefix):-1])
     else:
         _fail("capture_invalid")

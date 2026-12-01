@@ -70,6 +70,24 @@ requires complete workflow coverage and hashes every unchanged workflow's bytes.
 Adding a workflow or changing a deferred workflow requires a fresh classification
 and review; the hash is default-preservation evidence, not security admission.
 
+### Mac contract migration
+
+`macos-core-contract` validates the same inputs and retains its reviewed UID
+worker, offline dependency preparation, command timeout, descendant census,
+network observation, credential revocation and cleanup. Only the fixed inert
+`ci/diagnostic-targets.json` file is additionally permitted in the verified
+snapshot. Anonymous targets resolve after signature and source validation;
+commands use absolute verified manifest paths. Invalid maps stop before execution.
+
+Diagnostic receipts bind source/control/run/attempt/workflow, canonical selection,
+runner image, repository identity and reviewed diff. Their distinct
+`KD-CORE-DIAGNOSTIC` publication prefix carries only anonymous IDs and counts.
+The bounded publisher validates this receipt against the provider event and
+protected metadata in an isolated trusted child. The full-contract auditor refuses
+this identity, so selected runs cannot supply admission evidence. Default full
+commands and v1 receipts retain their previous values. This migration has only
+source-free tests, not a source-mode dispatch.
+
 ## Workflow-by-workflow assessment
 
 | Workflow | Decision | Implementation / identity allowlist | Integration needed / risk |
@@ -97,7 +115,7 @@ and review; the hash is default-preservation evidence, not security admission.
 | macos-cache-proof.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | macos-capability.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | macos-core-bootstrap.yml | not-applicable | macos_core_bootstrap.py / macos_source_reader.py + public audit; macos_public_audit source-reader configuration, fixed workflow/ref/settings | Token/lease/signature probe only; source-execution=not-run, no product test suite; Adding Cargo execution would cross an explicitly non-executing credential boundary |
-| macos-core-contract.yml | blocked | macos_core_contract.py + macos_public_audit.py; CORE_CONTRACT_WORKFLOW_PATH, main-only reviewed candidate/base | Resolve inside reviewed child; extend expected operations, scope and Summary audit; Fixed full-contract public record has no diagnostic scope and cannot admit a subset |
+| macos-core-contract.yml | supported | selection/macos.py + existing reviewed Mac child and publication validator; CORE_CONTRACT_WORKFLOW_PATH, main-only reviewed candidate/base | Shared selection, verified inert map, worker census and schema-2 diagnostic receipts implemented; Diagnostic publication identity is refused by the full-contract auditor; default receipts remain v1 |
 | macos-reviewed-build.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | macos-rules-bootstrap.yml | not-applicable | Rules-source bootstrap and credential scope probes; rules-source-read; source-reader configuration binds separate rules concern | Not a core-source execution workflow and no selectable product tests; Core target-map resolver must not be applied to the rules source concern |
 | macos-rules-reader-preflight.yml | not-applicable | Rules-source bootstrap and credential scope probes; rules-source-read; source-reader configuration binds separate rules concern | Not a core-source execution workflow and no selectable product tests; Core target-map resolver must not be applied to the rules source concern |

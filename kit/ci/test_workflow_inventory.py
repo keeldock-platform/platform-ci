@@ -36,7 +36,7 @@ class WorkflowInventoryTests(unittest.TestCase):
         validate(self.rows, self.contents)
         supported = [row["workflow"] for row in self.rows if row["status"] == "supported"]
         self.assertEqual(supported, ["core-linux-quick-return.yml", "core-three-platform.yml",
-                                     "linux-source-admission.yml"])
+                                     "linux-source-admission.yml", "macos-core-contract.yml"])
         text = self.contents["core-three-platform.yml"].decode()
         self.assertIn("default: all", text)
         self.assertIn("default: ''", text)
