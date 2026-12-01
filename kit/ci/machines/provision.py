@@ -1,6 +1,7 @@
 """Native opt-in toolchains and distribution development libraries, captured by caller."""
 
 import os
+import json
 from pathlib import Path
 import shutil
 import urllib.request
@@ -54,6 +55,11 @@ def prepare(capture, directory, machine):
                  "--component", "rustfmt,clippy"], directory, timeout=900)
     assert b"1.99.1" in capture.run(["cargo", "+1.99.1", "--version"], directory)
     assert capture.run(["node", "--version"], directory).strip() == b"v24.22.1"
+    if machine == "ios":
+        info = json.loads(capture.run(["brew", "info", "--json=v2", "xcodegen"], directory))
+        assert info["formulae"][0]["versions"]["stable"] == "2.49.0"
+        capture.run(["brew", "install", "xcodegen"], directory, timeout=600)
+        assert capture.run(["xcodegen", "--version"], directory).strip() == b"Version: 2.49.0"
     if machine in ("ios", "android"):
         target = "aarch64-apple-ios-sim" if machine == "ios" else "x86_64-linux-android"
         capture.run(["rustup", "target", "add", target, "--toolchain", "1.99.1"], directory,

@@ -8,6 +8,7 @@ import sys
 
 from diagnostic import execution as diagnostic_execution
 import production_profile
+from machines import fixture
 
 
 def guarded(capture, project, selection, states, context):
@@ -75,6 +76,7 @@ def desktop_smoke(capture, project, source_mode, context):
     else:
         app = context["directory"] / "desktop-fixture"
         shutil.copytree(context["root"] / "kit/devlane/fixtures/desktop-tauri-smoke", app)
+        fixture.windows_icon(app)
         npm(capture, app)
         capture.run(["npm", "run", "build"], app, timeout=600)
         capture.run(["cargo", "+1.99.1", "build", "--locked"], app / "src-tauri",

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import sys
 import time
@@ -11,7 +12,8 @@ import time
 
 def command(argv, cwd, env, timeout=600):
     query = (argv[0] == "xcrun" and any(item in argv for item in ("list", "create"))
-             or argv[0] == "adb" and "shell" in argv)
+             or argv[0] == "adb" and "shell" in argv
+             or Path(argv[0]).name in ("aapt", "aapt2") and "badging" in argv)
     result = subprocess.run(argv, cwd=cwd, env=env, check=True, timeout=timeout,
                             stdout=subprocess.PIPE if query else None)
     if query:
@@ -101,7 +103,7 @@ def android(app, env):
           timeout=1800)
     apks = list((app / "src-tauri/gen/android/app/build/outputs/apk").rglob("*.apk"))
     assert len(apks) == 1
-    bundle = json.loads((app / "src-tauri/tauri.conf.json").read_text())["identifier"]
+    bundle, activity = android_identity(apks[0], app, env)
     emulator = subprocess.Popen(["emulator", "-avd", "ci", "-no-window", "-no-audio",
                                  "-no-snapshot", "-gpu", "swiftshader_indirect", "-accel", "on"],
                                 cwd=app, env=env)
@@ -112,7 +114,9 @@ def android(app, env):
             assert time.monotonic() < deadline and emulator.poll() is None
             time.sleep(2)
         command(["adb", "install", "-r", str(apks[0])], app, env)
-        command(["adb", "shell", "monkey", "-p", bundle, "1"], app, env)
+        launched = command(["adb", "shell", "am", "start", "-W", "-n", bundle + "/" + activity],
+                           app, env)
+        assert b"Status: ok" in launched
         time.sleep(5)
         assert command(["adb", "shell", "pidof", bundle], app, env).strip()
     finally:
@@ -122,6 +126,16 @@ def android(app, env):
         except subprocess.TimeoutExpired:
             emulator.kill()
             emulator.wait(timeout=5)
+
+
+def android_identity(apk, app, env):
+    tools = sorted((Path(env["ANDROID_HOME"]) / "build-tools").glob("*/aapt"))
+    assert tools
+    badging = command([str(tools[-1]), "dump", "badging", str(apk)], app, env).decode("utf-8")
+    package = re.search(r"(?m)^package: name='([A-Za-z0-9_.]+)'", badging)
+    activity = re.search(r"(?m)^launchable-activity: name='([A-Za-z0-9_.]+)'", badging)
+    assert package and activity
+    return package[1], activity[1]
 
 
 def main(options):

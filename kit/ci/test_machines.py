@@ -12,12 +12,40 @@ import unittest
 from unittest.mock import Mock, patch
 
 from diagnostic import audit, selection
-from machines import catalog, execution, mobile_driver, provision
+from machines import catalog, execution, fixture, mobile_driver, provision
 import three_platform as wrapper
 import test_diagnostic as diagnostic_tests
 
 
 class MachineTests(unittest.TestCase):
+    def test_generated_windows_icon_is_a_small_synthetic_resource(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app = Path(temporary)
+            fixture.windows_icon(app)
+            payload = (app / "src-tauri/icons/icon.ico").read_bytes()
+            self.assertEqual(payload[:6], b"\x00\x00\x01\x00\x01\x00")
+            self.assertEqual(payload[6:8], bytes((16, 16)))
+            self.assertLess(len(payload), 2048)
+
+    def test_android_identity_comes_from_apk_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tool = root / "build-tools/35.0.0/aapt"
+            tool.parent.mkdir(parents=True)
+            tool.touch()
+            badging = (b"package: name='org.fixture.desktop_tauri_smoke' versionCode='1'\n"
+                       b"launchable-activity: name='org.fixture.MainActivity' label=''\n")
+            with patch.object(mobile_driver, "command", return_value=badging) as command:
+                package, activity = mobile_driver.android_identity(
+                    root / "fixture.apk", root, {"ANDROID_HOME": str(root)})
+            self.assertEqual(package, "org.fixture.desktop_tauri_smoke")
+            self.assertEqual(activity, "org.fixture.MainActivity")
+            self.assertEqual(command.call_args.args[0][1:3], ["dump", "badging"])
+            with patch.object(mobile_driver, "command", return_value=b"malformed"):
+                with self.assertRaises(AssertionError):
+                    mobile_driver.android_identity(root / "fixture.apk", root,
+                                                   {"ANDROID_HOME": str(root)})
+
     def test_every_machine_with_and_without_target_ids(self):
         for machine, runner in catalog.EXTRA.items():
             for targets in ("", "t01,t07"):
