@@ -18,26 +18,48 @@ import test_diagnostic as diagnostic_tests
 
 
 class MachineTests(unittest.TestCase):
-    def test_android_checks_acceleration_before_any_mobile_execution(self):
+    def test_android_installs_emulator_before_checking_acceleration_and_source_execution(self):
+        env = {"ANDROID_HOME": "/sdk"}
+        options = dict(app="fixture", machine="android", synthetic=False)
+        with patch.object(mobile_driver, "environment", return_value=env), \
+                patch.object(mobile_driver, "command") as command:
+            mobile_driver.main(options)
+        commands = [call.args[0] for call in command.call_args_list]
+        self.assertEqual([Path(argv[0]).name for argv in commands],
+                         ["sdkmanager", "emulator", "avdmanager", "bash"])
+        self.assertEqual(commands[0][1], "emulator")
+        self.assertEqual(commands[1], ["emulator", "-accel-check"])
+        self.assertEqual(env["MOBILE_ANDROID_AVD"], "ci")
+
+    def test_android_acceleration_failure_blocks_source_and_synthetic_execution(self):
         options = dict(app="fixture", machine="android", sdk="sdk", java="java")
+        environment = {"ANDROID_HOME": "/sdk"}
         for synthetic in (False, True):
             with self.subTest(synthetic=synthetic), \
-                    patch.object(mobile_driver, "environment", return_value={}), \
-                    patch.object(mobile_driver, "prepare_device") as prepare, \
-                    patch.object(mobile_driver, "android") as android, \
-                    patch.object(mobile_driver, "command") as command:
-                command.side_effect = subprocess.CalledProcessError(1, "emulator")
+                    patch.object(mobile_driver, "environment", return_value=environment), \
+                    patch.object(mobile_driver, "command") as command, \
+                    patch.object(mobile_driver, "tauri") as tauri:
+                command.side_effect = [b"", subprocess.CalledProcessError(1, "emulator")]
                 with self.assertRaises(subprocess.CalledProcessError):
                     mobile_driver.main(dict(options, synthetic=synthetic))
-                command.assert_called_once_with(["emulator", "-accel-check"], Path("fixture"), {})
-                prepare.assert_not_called()
-                android.assert_not_called()
-                command.side_effect = None
-                command.reset_mock()
-                mobile_driver.main(dict(options, synthetic=synthetic))
-                self.assertEqual(command.call_args_list[0].args[0], ["emulator", "-accel-check"])
-                self.assertEqual(android.call_count, int(synthetic))
-                self.assertEqual(prepare.call_count, int(not synthetic))
+                commands = [call.args[0] for call in command.call_args_list]
+                self.assertEqual([Path(argv[0]).name for argv in commands],
+                                 ["sdkmanager", "emulator"])
+                self.assertEqual(commands[-1], ["emulator", "-accel-check"])
+                tauri.assert_not_called()
+
+    def test_synthetic_android_uses_the_same_checked_device_preparation_before_build(self):
+        app = Path("fixture")
+        env = {"ANDROID_HOME": "/sdk"}
+        with patch.object(mobile_driver, "prepare_device") as prepare, \
+                patch.object(mobile_driver, "command"), \
+                patch.object(mobile_driver, "tauri") as tauri:
+            def build(*args):
+                prepare.assert_called_once_with(app, env, "android")
+                raise RuntimeError("build-started")
+            tauri.side_effect = build
+            with self.assertRaisesRegex(RuntimeError, "build-started"):
+                mobile_driver.android(app, env)
 
     def test_generated_windows_icon_is_a_small_synthetic_resource(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -8,6 +8,8 @@ import shutil
 RUST = "1.99.1"
 BINDGEN = "0.2.130"
 PLAYWRIGHT = "1.65.1"
+# Hosted regional mirrors can still be transferring packages after ten minutes.
+APT_INSTALL_TIMEOUT = 1500
 TAURI_APT_PACKAGES = (
     "libwebkit2gtk-4.1-dev", "libgtk-3-dev", "libayatana-appindicator3-dev", "librsvg2-dev",
     "libsoup-3.0-dev", "libjavascriptcoregtk-4.1-dev", "build-essential", "pkg-config",
@@ -46,7 +48,8 @@ def provision(capture, state, control_root, environment):
     assert capture.run(["node", "--version"], state).strip() == b"v24.22.1"
     capture.run(["sudo", "-n", "apt-get", "update"], state, timeout=300)
     capture.run(["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
-                 "--no-install-recommends", *TAURI_APT_PACKAGES], state, timeout=600)
+                 "--no-install-recommends", *TAURI_APT_PACKAGES], state,
+                timeout=APT_INSTALL_TIMEOUT)
     capture.run(["pkg-config", "--exists", "glib-2.0", "gtk+-3.0", "webkit2gtk-4.1",
                  "javascriptcoregtk-4.1", "libsoup-3.0"], state)
     capture.run(["rustup", "toolchain", "install", RUST, "--profile", "minimal", "--component", "rustfmt,clippy"], state, timeout=600)

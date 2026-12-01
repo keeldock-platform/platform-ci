@@ -46,6 +46,7 @@ def prepare_device(app, env, machine):
         manager = Path(env["ANDROID_HOME"]) / "cmdline-tools/latest/bin"
         image = "system-images;android-35;google_apis;x86_64"
         command([str(manager / "sdkmanager"), "emulator", image], app, env)
+        command(["emulator", "-accel-check"], app, env)
         command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", "ci",
                  "--package", image, "--device", "pixel_6"], app, env)
         env["MOBILE_ANDROID_AVD"] = "ci"
@@ -100,12 +101,7 @@ def ios(app, env):
 
 
 def android(app, env):
-    sdk = Path(env["ANDROID_HOME"])
-    manager = sdk / "cmdline-tools/latest/bin"
-    image = "system-images;android-35;google_apis;x86_64"
-    command([str(manager / "sdkmanager"), "emulator", image], app, env)
-    command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", "ci",
-             "--package", image, "--device", "pixel_6"], app, env)
+    prepare_device(app, env, "android")
     tauri(app, ["android", "init", "--ci"], env)
     gradle = app / "src-tauri/gen/android/app/build.gradle.kts"
     assert gradle.is_file()
@@ -158,8 +154,6 @@ def main(options):
     app, machine = Path(options["app"]), options["machine"]
     assert machine in ("ios", "android")
     env = environment(options)
-    if machine == "android":
-        command(["emulator", "-accel-check"], app, env)
     if options["synthetic"]:
         (ios if machine == "ios" else android)(app, env)
     else:

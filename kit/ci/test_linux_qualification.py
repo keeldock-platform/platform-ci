@@ -15,11 +15,14 @@ def environment():
 
 
 class CaptureStub:
-    def __init__(self, fail_fetch=False):
+    def __init__(self, fail_fetch=False, apt_seconds=0):
         self.environment, self.commands, self.fail_fetch = {}, [], fail_fetch
+        self.apt_seconds = apt_seconds
 
     def run(self, argv, cwd, timeout=120):
         self.commands.append((argv, dict(self.environment)))
+        if "--no-install-recommends" in argv and timeout < self.apt_seconds:
+            raise TimeoutError("fixture mirror transfer exceeded command budget")
         if self.fail_fetch and "fetch" in argv:
             raise AssertionError("fixture download failed")
         if argv == ["node", "--version"]:
@@ -30,6 +33,29 @@ class CaptureStub:
 
 
 class LinuxQualificationTests(unittest.TestCase):
+    def test_slow_mirror_transfer_beyond_old_bound_completes_all_provisioning(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            control = root / "control"
+            (control / "ci").mkdir(parents=True)
+            (control / "ci/three-platform-node-lock.json").write_text("{}")
+            subject.provision(CaptureStub(apt_seconds=700), root, control, environment())
+            self.assertEqual(subject.require_provision(root, environment()),
+                             subject.tool_paths(root))
+
+    def test_apt_timeout_never_writes_a_provision_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            control = root / "control"
+            (control / "ci").mkdir(parents=True)
+            (control / "ci/three-platform-node-lock.json").write_text("{}")
+            capture = CaptureStub(apt_seconds=subject.APT_INSTALL_TIMEOUT + 1)
+            with self.assertRaises(TimeoutError):
+                subject.provision(capture, root, control, environment())
+            self.assertFalse((root / "linux-provision.receipt").exists())
+            with self.assertRaises(AssertionError):
+                subject.require_provision(root, environment())
+
     def test_receipt_binds_current_run_and_refuses_stale_or_malformed(self):
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary)
