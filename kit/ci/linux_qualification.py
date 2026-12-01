@@ -55,7 +55,7 @@ def provision(capture, state, control_root, environment):
     try:
         capture.environment.update(CARGO_HOME=str(paths["cargo"]))
         capture.run(["cargo", "+" + RUST, "install", "wasm-bindgen-cli", "--version", BINDGEN,
-                     "--locked", "--root", str(paths["bindgen"])], state, timeout=900)
+                     "--locked", "--root", str(paths["bindgen"])], state, timeout=1500)
     finally:
         capture.environment = dict(before)
     assert capture.run([str(paths["bindgen"] / "bin/wasm-bindgen"), "--version"], state).strip() == ("wasm-bindgen " + BINDGEN).encode()
@@ -65,7 +65,7 @@ def provision(capture, state, control_root, environment):
     try:
         capture.environment.update(PLAYWRIGHT_BROWSERS_PATH=str(paths["browsers"]))
         capture.run(["node", str(paths["node"] / "node_modules/@playwright/test/cli.js"), "install",
-                     "--with-deps", "chromium", "firefox", "webkit"], state, timeout=600)
+                     "--with-deps", "chromium", "firefox", "webkit"], state, timeout=1200)
     finally:
         capture.environment = dict(before)
     with (state / "linux-provision.receipt").open("xb") as output:

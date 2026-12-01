@@ -133,7 +133,7 @@ jobs:
           useradd --create-home --uid 1001 --shell /bin/bash ci
           install -d -m 0755 /etc/sudoers.d
           grep -Eq '^[#@]includedir /etc/sudoers.d' /etc/sudoers || echo '@includedir /etc/sudoers.d' >> /etc/sudoers
-          echo 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci
+          printf 'root ALL=(ALL:ALL) NOPASSWD:ALL\nci ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/ci
           chmod 0440 /etc/sudoers.d/ci
       - name: Fetch exact public control
         shell: bash
@@ -299,7 +299,7 @@ jobs:
           useradd --create-home --uid 1001 --shell /bin/bash ci
           install -d -m 0755 /etc/sudoers.d
           grep -Eq '^[#@]includedir /etc/sudoers.d' /etc/sudoers || echo '@includedir /etc/sudoers.d' >> /etc/sudoers
-          echo 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci
+          printf 'root ALL=(ALL:ALL) NOPASSWD:ALL\nci ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/ci
           chmod 0440 /etc/sudoers.d/ci
       - name: Fetch exact public control
         shell: bash
