@@ -31,7 +31,7 @@ class LiteralContainerTests(unittest.TestCase):
             self.assertEqual(record["resolved_date"], "2026-12-01")
             self.assertRegex(image, r"^[a-z/]+@sha256:[a-f0-9]{64}$")
             for prefix, owner, anchor in (("core", "source-selection", "core_steps"),
-                                           ("synthetic", "opt-in-selection", "synthetic_steps")):
+                                           ("synthetic", "synthetic-selection", "synthetic_steps")):
                 block = jobs[prefix + "-" + machine]
                 self.assertIn("    container:\n      image: " + image + "\n", block)
                 self.assertIn("      options: --init\n", block)
@@ -39,6 +39,11 @@ class LiteralContainerTests(unittest.TestCase):
                 self.assertIn("    runs-on: ubuntu-24.04\n", block)
                 self.assertIn("    permissions: {}\n", block)
                 self.assertIn("      VALIDATION_MACHINE: " + machine + "\n", block)
+                self.assertIn("    timeout-minutes: " + str(
+                    catalog.TIMEOUTS[machine][prefix == "synthetic"]) + "\n", block)
+                if prefix == "core":  # label follows scope: DIAGNOSTIC only for partial runs
+                    self.assertIn("    name: ${{ needs.source-selection.outputs.label }} ("
+                                  + machine + ")\n", block)
                 self.assertIn("needs." + owner + ".outputs." + machine + " == 'true'", block)
                 self.assertIn("    steps: *" + anchor + "\n", block)
                 if prefix == "core":
@@ -46,30 +51,48 @@ class LiteralContainerTests(unittest.TestCase):
                     for guard in ("inputs.mode == 'source'", "github.ref == 'refs/heads/main'",
                                   "github.ref_type == 'branch'"):
                         self.assertIn(guard, block)
-        for job, anchor in (("core", "core_steps"), ("opt-in-qualify", "synthetic_steps")):
+        for job, anchor in (("core", "core_steps"), ("synthetic-qualify", "synthetic_steps")):
             self.assertNotIn("    container:", jobs[job])
             self.assertIn("    steps: &" + anchor, jobs[job])
             self.assertIn("outputs.native == 'true'", jobs[job])
             self.assertNotIn("matrix.container", jobs[job])
             steps = jobs[job].split("    steps: &" + anchor, 1)[1]
             self.assertNotIn("matrix.machine", steps)
+        for job, anchor in (("core-macos", "core_steps"), ("synthetic-macos", "synthetic_steps")):
+            self.assertIn("    steps: *" + anchor + "\n", jobs[job])
+            self.assertIn("      max-parallel: 1\n", jobs[job])
+            self.assertIn("outputs.macos == 'true'", jobs[job])
+            self.assertNotIn("    container:", jobs[job])
+        for job in ("core", "core-macos"):
+            self.assertIn("timeout-minutes: ${{ matrix.source_timeout }}", jobs[job])
+        for job in ("synthetic-qualify", "synthetic-macos"):
+            self.assertIn("timeout-minutes: ${{ matrix.synthetic_timeout }}", jobs[job])
 
-    def test_distributions_leave_the_native_matrix_without_changing_other_identities(self):
-        for value in ("all", "arch", "fedora,opensuse", "linux,arch", "ios,debian,windows"):
+    def test_native_macos_and_container_machines_partition_every_selection(self):
+        for value in ("all", "arch", "fedora,opensuse", "linux,arch", "ios,debian,windows",
+                      "linux,windows,macos", "macos"):
             chosen = selection.parse(value)
-            matrix = catalog.native_matrix(chosen["platforms"])
-            self.assertNotIn("arch", {row["machine"] for row in matrix.get("include", [])})
-            expected = [item for item in chosen["platforms"] if item not in catalog.CONTAINERS]
-            self.assertEqual(catalog.has_native(chosen["platforms"]), bool(expected))
-            if expected:
-                original = selection.matrix(chosen)
-                if "include" in original:
-                    self.assertEqual(matrix["include"], [row for row in original["include"]
-                        if row["machine"] not in catalog.CONTAINERS])
-                else:
-                    self.assertEqual(matrix, original)
-            else:
-                self.assertEqual(matrix, {"runner": ["ubuntu-24.04"]})
+            native = catalog.native_matrix(chosen["platforms"])["include"]
+            mac = catalog.macos_matrix(chosen["platforms"])["include"]
+            expected = catalog.rows(chosen["platforms"])
+            ids = lambda rows: [row.get("machine") or row["runner"] for row in rows]
+            if catalog.has_native(chosen["platforms"]):
+                self.assertEqual(ids(native), ids([
+                    row for row in expected if not catalog.is_macos(row)
+                    and row.get("machine") not in catalog.CONTAINERS]))
+            if catalog.has_macos(chosen["platforms"]):
+                self.assertEqual(ids(mac), ids([row for row in expected if catalog.is_macos(row)]))
+            names = ids(native if catalog.has_native(chosen["platforms"]) else []) + ids(
+                mac if catalog.has_macos(chosen["platforms"]) else []) + [
+                item for item in chosen["platforms"] if item in catalog.CONTAINERS]
+            self.assertEqual(sorted(names), sorted(catalog.job_identities(chosen["platforms"])))
+            self.assertFalse({"fedora", "arch", "debian", "opensuse"} & set(
+                ids(native) + ids(mac)))
+            for row in native + mac:
+                self.assertFalse(catalog.is_macos(row) and row in native)
+            if not catalog.has_native(chosen["platforms"]):
+                self.assertEqual(native, [dict(runner="ubuntu-24.04", source_timeout=1,
+                                               synthetic_timeout=1)])
 
     def test_published_routes_are_source_free_fixed_flags_for_every_distribution(self):
         for platforms in ("all", "arch", "linux,arch", "fedora,debian,opensuse,android"):
@@ -84,6 +107,12 @@ class LiteralContainerTests(unittest.TestCase):
                     chosen = selection.parse(platforms, targets)
                     self.assertEqual(json.loads(output["matrix"]),
                                      catalog.native_matrix(chosen["platforms"]))
+                    self.assertEqual(json.loads(output["macos_matrix"]),
+                                     catalog.macos_matrix(chosen["platforms"]))
+                    self.assertEqual(output["macos"],
+                                     "true" if catalog.has_macos(chosen["platforms"]) else "false")
+                    self.assertEqual(output["full"],
+                                     "true" if chosen["scope"] == "full" else "false")
                     self.assertEqual(output["native"],
                                      "true" if catalog.has_native(chosen["platforms"]) else "false")
                     for machine in catalog.CONTAINERS:

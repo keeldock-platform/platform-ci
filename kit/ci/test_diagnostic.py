@@ -28,11 +28,28 @@ def render_provider_surfaces(env):
 
 
 class SelectionTests(unittest.TestCase):
-    def test_default_matrix_is_the_existing_order(self):
-        self.assertEqual(selection.matrix(selection.parse()), {"runner": [
-            "ubuntu-24.04", "windows-2025", "macos-15"]})
-        self.assertEqual(selection.parse()["scope"], "full")
-        self.assertEqual(selection.parse()["targets"], [])
+    def test_default_selects_every_machine_in_canonical_order(self):
+        chosen = selection.parse()
+        self.assertEqual(chosen["platforms"], [
+            "linux", "windows", "macos", "windows-arm", "linux-arm", "macos-intel",
+            "fedora", "arch", "debian", "opensuse", "ios", "android"])
+        self.assertEqual([row["runner"] for row in selection.matrix(chosen)["include"]], [
+            "ubuntu-24.04", "windows-2025", "macos-15", "windows-11-arm", "ubuntu-24.04-arm",
+            "macos-15-intel", "ubuntu-24.04", "ubuntu-24.04", "ubuntu-24.04", "ubuntu-24.04",
+            "macos-15", "ubuntu-24.04"])
+        self.assertEqual(chosen["scope"], "full")
+        self.assertEqual(chosen["targets"], [])
+        self.assertEqual(selection.parse(",".join(reversed(chosen["platforms"]))), chosen)
+
+    def test_original_three_machines_are_a_diagnostic_run(self):
+        for order in itertools.permutations(selection.RUNNERS):
+            chosen = selection.parse(",".join(order))
+            self.assertEqual(chosen["platforms"], list(selection.RUNNERS))
+            self.assertEqual(chosen["scope"], "diagnostic")
+            self.assertEqual([row["runner"] for row in selection.matrix(chosen)["include"]],
+                             ["ubuntu-24.04", "windows-2025", "macos-15"])
+            with self.assertRaises(ValueError):
+                audit.require_full_manifest({"binding": dict(chosen, mode="source")})
 
     def test_every_platform_subset_and_order(self):
         for size in range(1, 4):
@@ -41,9 +58,9 @@ class SelectionTests(unittest.TestCase):
                     result = selection.parse(",".join(subset))
                     expected = [key for key in selection.RUNNERS if key in subset]
                     self.assertEqual(result["platforms"], expected)
-                    self.assertEqual(selection.matrix(result)["runner"],
+                    self.assertEqual([row["runner"] for row in selection.matrix(result)["include"]],
                                      [selection.RUNNERS[key] for key in expected])
-                    self.assertEqual(result["scope"], "diagnostic" if size < 3 else "full")
+                    self.assertEqual(result["scope"], "diagnostic")
 
     def test_only_fixed_platform_names(self):
         for value in ("", "All", "all,linux", "linux,linux", "ubuntu-24.04", "../linux",
@@ -79,7 +96,10 @@ class SelectionTests(unittest.TestCase):
                    "GITHUB_STEP_SUMMARY": str(root / "summary")}
             selection.publish(env)
             published = (root / "output").read_text()
-            self.assertIn('matrix={"runner":["windows-2025"]}', published)
+            self.assertIn('matrix={"include":[{"runner":"windows-2025","source_timeout":120,'
+                          '"synthetic_timeout":30}]}', published)
+            self.assertIn("full=false", published)
+            self.assertIn("macos=false", published)
             self.assertIn("label=DIAGNOSTIC core", published)
             self.assertIn("targeted=true", published)
             self.assertIn("DIAGNOSTIC", (root / "summary").read_text())
@@ -103,7 +123,10 @@ class SelectionTests(unittest.TestCase):
 
 class SourceExecutionTests(unittest.TestCase):
     def execute_source(self, root, tests="", platforms="all", options=None):
-        options = options or {}
+        options = dict(options or {})
+        if platforms == "all":
+            options["environment"] = dict({"VALIDATION_MACHINE": "macos"},
+                                          **options.get("environment", {}))
         project = root / "source"
         (project / "runtime").mkdir(parents=True)
         (project / "ci").mkdir()
@@ -219,7 +242,7 @@ class SourceExecutionTests(unittest.TestCase):
     def test_failed_acquisition_blocks_targeted_project_commands(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(target_map, "read") as read:
             status, calls, binding = self.execute_source(
-                Path(temporary), "t01", options={"failed_acquisition": True})
+                Path(temporary), "t01", "windows", {"failed_acquisition": True})
             read.assert_not_called()
         self.assertEqual(status, 1)
         self.assertFalse(any(argv[:3] == ["cargo", "+1.99.1", "test"] for argv, cwd in calls))
@@ -346,20 +369,22 @@ class WorkflowTests(unittest.TestCase):
         text = (wrapper.ROOT / ".github/workflows/core-three-platform.yml").read_text()
         jobs = text.split("\njobs:\n", 1)[1]
         self.assertEqual(re.findall(r"^  ([a-z-]+):$", jobs, re.MULTILINE),
-                         ["qualify", "source-selection", "core", "opt-in-selection",
-                          "opt-in-qualify", "core-fedora", "core-arch", "core-debian", "core-opensuse",
-                          "synthetic-fedora", "synthetic-arch", "synthetic-debian",
-                          "synthetic-opensuse"])
+                         ["source-selection", "core", "core-macos", "synthetic-selection",
+                          "synthetic-qualify", "synthetic-macos", "core-fedora", "core-arch",
+                          "core-debian", "core-opensuse", "synthetic-fedora", "synthetic-arch",
+                          "synthetic-debian", "synthetic-opensuse", "admission"])
         self.assertIn("matrix: ${{ fromJSON(needs.source-selection.outputs.matrix) }}", jobs)
+        self.assertIn("matrix: ${{ fromJSON(needs.source-selection.outputs.macos_matrix) }}", jobs)
         self.assertIn("needs: source-selection", jobs)
         self.assertNotRegex(text, r"run:.*\$\{\{.*inputs\.")
-        self.assertEqual(text.count("environment: source-read-core"), 5)
+        self.assertEqual(text.count("environment: source-read-core"), 6)
         self.assertIn("needs.source-selection.outputs.label, matrix.machine || matrix.runner)", jobs)
 
     def test_admission_guard_refuses_diagnostics_or_missing_scope(self):
         full = dict(selection.parse(), mode="source")
         self.assertEqual(audit.require_full_manifest({"binding": full}), full)
         for binding in (dict(selection.parse("windows"), mode="source"),
+                        dict(selection.parse("linux,windows,macos"), mode="source"),
                         dict(selection.parse(tests="t01"), mode="source"),
                         {key: value for key, value in full.items() if key != "scope"},
                         dict(full, targets=[{"workspace": "root", "crate": "a", "args": []}]),
@@ -368,18 +393,17 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(binding=binding), self.assertRaises(ValueError):
                 audit.require_full_manifest({"binding": binding})
 
-    def test_synthetic_auditor_accounts_for_new_skipped_job(self):
-        jobs = [{"name": "qualify (" + runner + ")"} for runner in selection.RUNNERS.values()]
-        skipped = [{"name": name, "conclusion": "skipped", "runner_id": 0, "steps": []}
-                   for name in ("Validate source scope", "core")]
-        audit.require_synthetic_job_inventory(jobs + skipped)
-        audit.require_synthetic_job_inventory(jobs + skipped[1:])
-        unevaluated = dict(skipped[1], name=audit.SKIPPED_CORE_NAME)
-        audit.require_synthetic_job_inventory(jobs + [skipped[0], unevaluated])
-        for invalid in (jobs, jobs + skipped + [{"name": "surprise"}],
-                        jobs + [dict(skipped[0], conclusion="success"), skipped[1]],
-                        jobs + [skipped[0], dict(unevaluated, conclusion="success")],
-                        jobs + skipped + [skipped[0]], jobs[1:] + skipped):
+    def test_synthetic_auditor_accounts_for_every_active_and_skipped_job(self):
+        active, skipped = audit.synthetic_job_names(selection.parse())
+        jobs = [{"name": name} for name in active]
+        skipped_jobs = [{"name": name, "conclusion": "skipped", "runner_id": 0, "steps": []}
+                        for name in skipped]
+        audit.require_synthetic_job_inventory(jobs + skipped_jobs)
+        self.assertEqual(len(active), 13)
+        for invalid in (jobs, jobs + skipped_jobs + [{"name": "surprise"}],
+                        jobs + skipped_jobs[1:], jobs[1:] + skipped_jobs,
+                        jobs + skipped_jobs + [skipped_jobs[0]],
+                        jobs + [dict(skipped_jobs[0], conclusion="success")] + skipped_jobs[1:]):
             with self.subTest(jobs=invalid), self.assertRaises(ValueError):
                 audit.require_synthetic_job_inventory(invalid)
 

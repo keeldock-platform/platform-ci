@@ -7,8 +7,8 @@ import shutil
 import sys
 
 from diagnostic import execution as diagnostic_execution
-import production_profile
-from machines import fixture
+from machines import fixture, pipeline
+from machines.pipeline import npm
 
 
 def guarded(capture, project, selection, states, context):
@@ -30,28 +30,6 @@ def mobile_project(project, machine):
     return app
 
 
-def desktop(capture, project, stage):
-    for scope, cwd in (("root", project), ("runtime", project / "runtime")):
-        for verb, args in (("format", ["fmt", "--all", "--check"]),
-                           ("check", ["check", "--workspace", "--all-targets", "--locked"]),
-                           ("clippy", ["clippy", "--workspace", "--all-targets", "--locked",
-                                       "--", "-D", "warnings"]),
-                           ("test", ["test", "--workspace", "--locked", "--no-fail-fast"])):
-            stage(scope + "-" + verb,
-                  lambda cwd=cwd, args=args, verb=verb: native(capture, cwd, args, verb))
-
-
-def native(capture, cwd, args, verb):
-    result = capture.run(["cargo", "+1.99.1", *args], cwd, timeout=1800)
-    if verb == "test":
-        production_profile.rust_nonzero(result)
-
-
-def npm(capture, project):
-    capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project,
-                timeout=600)
-
-
 def run(capture, project, selection, stage, context):
     machine, source_mode = context["machine"], context["source_mode"]
     if source_mode and selection["target_ids"]:
@@ -59,16 +37,19 @@ def run(capture, project, selection, stage, context):
         if context["states"].get("diagnostic-targets") != "PASS":
             return
     elif machine not in ("ios", "android"):
-        desktop(capture, project, stage)
+        pipeline.desktop(capture, project, stage, context)
     if machine in ("ios", "android"):
         mobile(capture, project, machine, stage, context)
     else:
-        stage("desktop-smoke", lambda: desktop_smoke(capture, project, source_mode, context))
+        installed = not selection["target_ids"]
+        stage("desktop-smoke",
+              lambda: desktop_smoke(capture, project, source_mode, context, installed))
 
 
-def desktop_smoke(capture, project, source_mode, context):
+def desktop_smoke(capture, project, source_mode, context, installed=False):
     if source_mode:
-        npm(capture, project / "runtime")
+        if not installed:
+            npm(capture, project / "runtime")
         app = project / "runtime/apps/test-shell-desktop"
         capture.run(["npm", "run", "build"], app / "web", timeout=600)
         capture.run(["cargo", "+1.99.1", "build", "--locked", "--manifest-path",
@@ -126,6 +107,5 @@ def required(selection, machine, source_mode):
     else:
         stages.add("desktop-smoke")
         if not selection["target_ids"]:
-            stages |= {scope + "-" + verb for scope in ("root", "runtime")
-                       for verb in ("format", "check", "clippy", "test")}
+            stages |= pipeline.stages(source_mode, machine)
     return stages

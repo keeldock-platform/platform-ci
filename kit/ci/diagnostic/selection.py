@@ -9,8 +9,8 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from machines.catalog import (DEFAULTS, EXTRA, CONTAINERS, has_native, native_matrix,
-                              matrix as machine_matrix)
+from machines.catalog import (DEFAULTS, EXTRA, FULL, CONTAINERS, has_macos, has_native,
+                              is_full, macos_matrix, native_matrix, matrix as machine_matrix)
 
 RUNNERS = DEFAULTS
 TARGET_ID = re.compile(r"t[0-9]{2}")
@@ -20,11 +20,11 @@ def parse(platforms="all", tests=""):
     """Accept platforms and at most ten distinct anonymous target IDs; never private names."""
     if not isinstance(platforms, str) or len(platforms) > 160:
         raise ValueError("diagnostic-platforms")
-    chosen = list(RUNNERS) if platforms == "all" else platforms.split(",")
+    chosen = list(FULL) if platforms == "all" else platforms.split(",")
     if (not chosen or len(chosen) != len(set(chosen))
             or any(item not in (RUNNERS | EXTRA) for item in chosen)):
         raise ValueError("diagnostic-platforms")
-    chosen = [item for item in (RUNNERS | EXTRA) if item in chosen]
+    chosen = [item for item in FULL if item in chosen]
     if not isinstance(tests, str) or len(tests) > 39:
         raise ValueError("diagnostic-targets")
     parts = tests.split(",") if tests else []
@@ -32,7 +32,7 @@ def parse(platforms="all", tests=""):
         raise ValueError("diagnostic-targets")
     if any(TARGET_ID.fullmatch(part) is None for part in parts):
         raise ValueError("diagnostic-targets")
-    return {"scope": "diagnostic" if parts or chosen != list(RUNNERS) else "full",
+    return {"scope": "full" if is_full(chosen) and not parts else "diagnostic",
             "platforms": chosen, "target_ids": parts, "targets": []}
 
 
@@ -70,9 +70,12 @@ def publish(environment):
     label = "DIAGNOSTIC core" if selection["scope"] == "diagnostic" else "core"
     with open(environment["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write("matrix=" + json.dumps(native_matrix(selection["platforms"]), separators=(",", ":")) + "\n")
+        output.write("macos_matrix=" + json.dumps(macos_matrix(selection["platforms"]), separators=(",", ":")) + "\n")
         output.write("label=" + label + "\n")
+        output.write("full=" + ("true" if selection["scope"] == "full" else "false") + "\n")
         output.write("targeted=" + ("true" if selection["target_ids"] else "false") + "\n")
         output.write("native=" + ("true" if has_native(selection["platforms"]) else "false") + "\n")
+        output.write("macos=" + ("true" if has_macos(selection["platforms"]) else "false") + "\n")
         for machine in CONTAINERS:
             output.write(machine + "=" + ("true" if machine in selection["platforms"] else "false")
                          + "\n")

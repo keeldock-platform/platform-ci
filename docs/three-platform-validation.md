@@ -59,13 +59,15 @@ output must report nonzero passing tests, and any failing target fails the job.
 Targets after an ordinary test failure still run; failed acquisition or trusted-helper
 preparation blocks target execution. Source authority and lease cleanup are unchanged.
 
-Any selected tests or fewer than three platforms make the run **DIAGNOSTIC**. Source
+Any selected tests or fewer than all twelve machines make the run **DIAGNOSTIC**. Source
 job names and job summaries say so; the encrypted manifest binding records
 `scope: diagnostic`, canonical `platforms`, anonymous `target_ids` and resolved
 structured `targets` (workspace, crate,
-argument list). The default is `scope: full`, all three platforms and an empty target
-list, with the existing full pipeline and Cargo arguments unchanged. A platform-only
-subset still runs that full pipeline on its selected runners.
+argument list). The default is `scope: full`, all twelve machines (see "Default run:
+all twelve machines") and an empty target list. A platform-only subset, including the
+explicit `linux,windows,macos` value, still runs each selected machine's full pipeline
+but is DIAGNOSTIC and never admits. The binding also records the anonymous `machine`
+identifier of the job that produced it.
 
 Diagnostic success is partial feedback and must never qualify or promote a candidate;
 the official full run remains required. The branch promotion and encrypted devlane
@@ -74,15 +76,16 @@ There is currently no automated consumer of the three-platform encrypted manifes
 `diagnostic.audit.require_full_manifest` provides a fail-closed scope guard for a
 decrypted manifest; it refuses diagnostic, missing-scope and inconsistent scope
 fields and is necessary, but insufficient, for admission. Any future admission
-consumer must use that guard and require `scope == full`, all three platforms,
+consumer must use that guard (and `require_full_admission`, which requires exactly one
+fully passing manifest per machine) and require `scope == full`, all twelve machines,
 empty target IDs/targets and every existing full-stage result; missing scope or diagnostic scope
 must refuse admission. No secret, environment, permission or approval binding changes.
 Synthetic publication observers use `diagnostic.audit.require_synthetic_job_inventory`
-to validate the three synthetic jobs and the skipped source jobs, including the new
-`Validate source scope` job. The guard also accepts the previous skipped-job inventory
-when checking historical evidence. GitHub returns the source job's unevaluated name
-expression when its dependency is skipped; only that exact reviewed expression is
-accepted, and only with a skipped conclusion, no runner and no steps.
+to validate exactly the active synthetic jobs for the selection and every skipped job
+(source selection, the source machine jobs, the admission roll-up and unselected
+synthetic jobs). GitHub returns a skipped matrix job's unevaluated name expression;
+only the exact reviewed expressions are accepted, and only with a skipped conclusion,
+no runner and no steps. Historical pre-twelve-machine inventories are no longer accepted.
 
 The dispatch-input trust boundary is public anonymous IDs → trusted Python parser →
 verified private map → captured Cargo argv. Source credentials still reach only the
@@ -232,13 +235,48 @@ fixtures establish native helper/build/capture behavior; they do not admit any
 private candidate or prove product coverage, production token scope or provider
 debug/cancellation confidentiality.
 
-## Opt-in machines
+## Default run: all twelve machines
 
-`platforms=all` still selects exactly `ubuntu-24.04`, `windows-2025`, `macos-15`,
-in that order, through the unchanged full pipeline. New machines are diagnostic
-feedback only, even when selected alongside the original three. Full admission
-refuses their manifests. The input accepts comma-separated distinct names; no
-whitespace, runner labels, image names or shell syntax is accepted.
+`platforms=all` (and the no-input default, including automatic synthetic push runs)
+selects **all twelve machines**, in this canonical order: `linux` (ubuntu-24.04),
+`windows` (windows-2025), `macos` (macos-15), then the nine machines below. A full
+default source run counts for admission **only when all twelve pass**: every machine
+job must succeed and the `admission (all machines)` roll-up job (which runs only for a
+validated full scope and fails unless every machine group succeeded) must be green.
+The explicit value `linux,windows,macos` still works as a three-machine DIAGNOSTIC run
+(it no longer admits), as does every other subset or any run with `tests` set. The
+input accepts comma-separated distinct names; no whitespace, runner labels, image names
+or shell syntax is accepted.
+
+Every machine runs the real acquired source through the same verified acquisition and
+the same stages as the original three: capture probe, locked Rust format/check/clippy/
+test for the root and runtime workspaces, locked Node installs, Node typecheck and tests
+for the three UI scopes, test-report collection and (Windows machines) the lease and
+snapshot-hold native cases. The original Linux machine alone additionally runs the
+Playwright browser qualification profile with its offline Cargo and provisioning
+receipt; Linux ARM and the four distributions do not claim that profile. The desktop
+machines also build the desktop smoke app. The two mobile machines run the acquired
+`scripts/mobile-ci.sh ios|android` instead of the desktop stages.
+
+`BASE_SHA` must equal core main's tip at dispatch time, and `SOURCE_SHA` must descend
+from it: the trusted acquisition refuses any other pair on every machine with the
+generic `FAIL ACQUIRE`. Update `CORE_THREE_PLATFORM_BASE_SHA` and the other reviewed
+variables after every core main advance and before dispatching.
+
+A missing `scripts/mobile-ci.sh` in the acquired source is a typed failure of the
+`mobile-<platform>-ci-script-required` stage (never a skip), so the full default run
+cannot admit until the source contains the script (it arrives with the next core PR).
+
+macOS capacity is limited: the three macOS-hosted machines (macos, macos-intel, ios)
+run in a dedicated matrix job with `max-parallel: 1`, so they queue behind each other
+instead of competing for the five concurrent macOS slots the Free plan allows;
+GitHub holds a job for up to 24 hours waiting for a runner. Each job's timeout (in
+`machines/catalog.py`, with its derivation) is at least 2.5x the longest measured run
+for that machine class and applies to execution only, not queue time. Runs never cancel
+each other: the concurrency group is unique per run attempt with
+`cancel-in-progress: false` (GitHub's default `queue: single` would cancel a pending run
+in a shared group). If GitHub reports that a macOS job was not acquired by a runner,
+re-run only the failed jobs.
 
 | Value | Standard hosted runner | Container provenance tag |
 | --- | --- | --- |
@@ -253,15 +291,17 @@ whitespace, runner labels, image names or shell syntax is accepted.
 | android | ubuntu-24.04 | — |
 
 GitHub's [standard hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
-was checked on 2026-12-01: these labels are available and free for public
-repositories, including Intel macOS. No larger runner or paid machine is used.
+was checked on 2026-12-01: its public-repository table lists every label used here
+(ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm, macos-15, macos-15-intel)
+and the [limits page](https://docs.github.com/en/actions/reference/limits) states that use of
+the standard runners is free and unlimited on public repositories (Free plan: 20 concurrent
+jobs, 5 concurrent macOS jobs). No larger runner or paid machine is used.
 Distribution tags are provenance for the pinned OCI index digests, resolved on
 2026-12-01; execution uses literal immutable image references. Periodic reviewed
 refreshes must resolve the same upstream release channels again. GTK3, WebKitGTK 4.1, Soup3, OpenSSL,
 link/build tools and pkg-config discovery are required on every Linux arm.
-All arms require Rust 1.99.1 and Node 24.22.1. Desktop arms run locked core
-workspace checks/tests plus a desktop build smoke; they do not claim the default
-Linux browser qualification profile on other distributions.
+All arms require Rust 1.99.1 and Node 24.22.1. Desktop machines run the full default pipeline described above plus a desktop build
+smoke; they do not claim the Linux browser qualification profile on other distributions.
 
 `tests` remains empty or up to ten distinct anonymous `tNN` IDs. Every source
 machine supports the same private-map resolution after verified acquisition.
@@ -292,12 +332,11 @@ All source outputs remain fixed stage labels and ciphertext-only diagnostics.
 
 
 Machine inventory auditors derive names from the same matrix rows used by the
-workflow (`matrix.machine || matrix.runner`), including default machines mixed
-with opt-in machines. The complete default-platform list in any ordering is
-canonical `all` for selection and routing; it remains full scope only with empty
-target IDs. Any extra machine or nonempty target-ID list remains diagnostic.
-The workflow's finite routing spellings are regression-checked against the shared
-strict parser; they do not replace Python input validation.
+workflow (`matrix.machine || matrix.runner`). The complete twelve-machine list in
+any ordering is canonical `all`; it is full scope only with empty target IDs. Any
+subset or nonempty target-ID list is diagnostic. A single synthetic selection job
+routes push, default and subset runs through one set of jobs, so there is no
+separate default path to drift from the strict parser.
 
 
 The four distribution containers run as explicit jobs with literal digest-pinned
@@ -306,7 +345,8 @@ respectively the original trusted step sequences through YAML anchors; acquisiti
 credential removal, capture and age encryption have one implementation. Validated
 selection outputs enable only the selected fixed jobs, while the native matrix
 excludes those distributions. An empty native selection skips that job entirely.
-The default three-machine matrix and full pipeline remain unchanged.
+The original three machines' `full_pipeline` function is unchanged (its SHA-256 is
+pinned in test_machines.py).
 
 Resolved from the official Docker Hub namespaces via registry-1.docker.io on
 2026-12-01; OCI index bodies were checked against Docker-Content-Digest. Each index

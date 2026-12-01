@@ -96,7 +96,7 @@
     "group": "verified-core",
     "implementation": "kit/ci/three_platform.py + trusted_acquisition.go",
     "identity": "Exact core-three-platform workflow on main; source-read-core bindings",
-    "needs": "Shared selection and private map; native matrix plus explicit digest-pinned distribution jobs with shared trusted steps",
+    "needs": "Shared selection and private map; default run selects all twelve machines (native, serial macOS and digest-pinned distribution jobs sharing trusted steps) and admits only through the all-machines roll-up",
     "risk": "Source execution and mobile product smoke require separate authorised evidence",
     "default_sha256": null
   },

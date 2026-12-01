@@ -54,8 +54,11 @@ class MachineTests(unittest.TestCase):
                     self.assertEqual(result["scope"], "diagnostic")
                     self.assertEqual(result["target_ids"], targets.split(",") if targets else [])
                     row = selection.matrix(result)["include"][0]
+                    source, synthetic = catalog.TIMEOUTS[machine]
                     self.assertEqual(row, dict(machine=machine, runner=runner,
-                                               container=catalog.container(machine)))
+                                               container=catalog.container(machine),
+                                               source_timeout=source,
+                                               synthetic_timeout=synthetic))
                     self.assertEqual(catalog.selected(result, {"VALIDATION_MACHINE": machine}),
                                      machine)
                     with self.assertRaises(ValueError):
@@ -68,8 +71,9 @@ class MachineTests(unittest.TestCase):
             self.assertEqual(container["env"]["HOME"], "/root")
             self.assertIn("/usr/bin", container["env"]["PATH"].split(":"))
 
-    def test_strict_refusals_and_all_excludes_extras(self):
-        self.assertEqual(selection.parse()["platforms"], list(catalog.DEFAULTS))
+    def test_strict_refusals_and_all_includes_every_machine(self):
+        self.assertEqual(selection.parse()["platforms"], list(catalog.FULL))
+        self.assertEqual(len(catalog.FULL), 12)
         for value in ("all,arch", "arch,arch", "Arch", "arch ", "arch;id", "ios\n",
                       "android,$(id)", "fedora:latest", "linux-arm,", "x" * 161):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -78,7 +82,15 @@ class MachineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 catalog.selected(selection.parse(machine), {})
             with self.assertRaises(ValueError):
-                catalog.selected(selection.parse(), {"VALIDATION_MACHINE": machine})
+                catalog.selected(selection.parse("linux"), {"VALIDATION_MACHINE": machine})
+            # Every job of the default run names its machine; an unnamed job refuses.
+            with self.assertRaises(ValueError):
+                catalog.selected(selection.parse(), {})
+            self.assertEqual(catalog.selected(selection.parse(),
+                                              {"VALIDATION_MACHINE": machine}), machine)
+        for machine in catalog.DEFAULTS:
+            self.assertEqual(catalog.selected(selection.parse(),
+                                              {"VALIDATION_MACHINE": machine}), "")
 
     def test_synthetic_selection_reads_event_and_refuses_private_targets(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -194,24 +206,26 @@ class MachineTests(unittest.TestCase):
     def test_machine_inventory_refuses_missing_duplicate_or_active_source(self):
         for machine in catalog.EXTRA:
             chosen = selection.parse(machine)
-            skipped = [dict(name=name, conclusion="skipped", runner_id=0, steps=[])
-                       for name in ("qualify", "Validate source scope", audit.SKIPPED_CORE_NAME)]
-            active = [dict(name="synthetic (" + machine + ")"),
-                      dict(name="Validate synthetic scope")]
-            audit.require_synthetic_job_inventory(active + skipped, chosen)
-            for bad in (active + skipped[1:], active + skipped + [active[0]],
-                        active + [dict(skipped[0], conclusion="success"), *skipped[1:]]):
+            active, skipped = audit.synthetic_job_names(chosen)
+            self.assertIn("synthetic (" + machine + ")", active)
+            jobs = [dict(name=name) for name in active]
+            skipped_jobs = [dict(name=name, conclusion="skipped", runner_id=0, steps=[])
+                            for name in sorted(skipped)]
+            audit.require_synthetic_job_inventory(jobs + skipped_jobs, chosen)
+            for bad in (jobs + skipped_jobs[1:], jobs + skipped_jobs + [jobs[0]],
+                        jobs + [dict(skipped_jobs[0], conclusion="success")] + skipped_jobs[1:]):
                 with self.assertRaises(ValueError):
                     audit.require_synthetic_job_inventory(bad, chosen)
 
-    def test_default_pipeline_bytes_and_workflow_boundaries(self):
+    def test_default_pipeline_bytes_are_unchanged_for_the_original_three(self):
         text = (wrapper.ROOT / "kit/ci/three_platform.py").read_text()
         node = next(node for node in ast.parse(text).body
                     if isinstance(node, ast.FunctionDef) and node.name == "full_pipeline")
         digest = hashlib.sha256(ast.get_source_segment(text, node).encode()).hexdigest()
         self.assertEqual(digest, "a7b519a8030702ab93d8a3bfa452e351c4dd1ac4acb53e6c2326d06008544b8a")
         workflow = (wrapper.ROOT / ".github/workflows/core-three-platform.yml").read_text()
-        self.assertIn("runner: [ubuntu-24.04, windows-2025, macos-15]", workflow)
+        self.assertNotIn("runner: [ubuntu-24.04, windows-2025, macos-15]", workflow)
+        self.assertIn("matrix: ${{ fromJSON(needs.synthetic-selection.outputs.matrix) }}", workflow)
         self.assertNotIn("container: ${{ matrix.container }}", workflow)
         self.assertIn("sudo -n chmod a+rw /dev/kvm", workflow)
         self.assertNotIn("VALIDATION_TESTS:", workflow)

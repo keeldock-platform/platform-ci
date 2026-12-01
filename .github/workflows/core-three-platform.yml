@@ -10,6 +10,7 @@ on:
       - kit/ci/test_machines.py
       - kit/ci/test_matrix_identity.py
       - kit/ci/test_container_jobs.py
+      - kit/ci/test_default_all.py
       - kit/ci/process_ownership.py
       - kit/ci/test_three_platform.py
       - kit/ci/windows_verifier_preflight.py
@@ -39,72 +40,17 @@ on:
       platforms:
         type: string
         default: all
-        description: Machines (all preserves linux,windows,macos; see CI documentation)
+        description: Machines (all selects every machine and is the only admitting value; see CI documentation)
       tests:
         type: string
         default: ''
         description: Anonymous private target IDs only (comma-separated t01,t07; maximum ten)
 permissions: {}
 concurrency:
-  group: >-
-    three-platform-${{ inputs.mode || 'synthetic' }}-${{ github.ref }}${{
-      inputs.platforms && !contains(fromJSON('["all","linux,windows,macos","linux,macos,windows","windows,linux,macos","windows,macos,linux","macos,linux,windows","macos,windows,linux"]'), inputs.platforms) && '-opt-in' || '' }}
+  # One group per run: runs queue for runners but never cancel or replace each other.
+  group: three-platform-${{ github.run_id }}-${{ github.run_attempt }}
   cancel-in-progress: false
 jobs:
-  qualify:
-    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.mode == 'synthetic' && contains(fromJSON('["all","linux,windows,macos","linux,macos,windows","windows,linux,macos","windows,macos,linux","macos,linux,windows","macos,windows,linux"]'), inputs.platforms)) }}
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        runner: [ubuntu-24.04, windows-2025, macos-15]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    permissions: {}
-    steps:
-      - name: Fetch exact public control
-        shell: bash
-        env:
-          CONTROL_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]]
-          git init -q . 2>/dev/null
-          git config core.autocrlf false 2>/dev/null
-          git remote add origin https://github.com/keeldock-platform/platform-ci.git 2>/dev/null
-          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA" 2>/dev/null
-          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
-          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
-      - name: Set up fixed Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: '24.22.1'
-          check-latest: false
-          package-manager-cache: false
-      - name: Set up fixed public helper toolchain
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version: '1.27.4'
-          check-latest: false
-          cache: false
-      - name: Provision fixed Linux qualification tools
-        id: linux-provision
-        if: ${{ runner.os == 'Linux' }}
-        shell: bash
-        run: python -B kit/ci/three_platform.py --provision-linux
-      - name: Qualify synthetic capture and execution
-        id: qualify
-        shell: bash
-        run: python -B kit/ci/three_platform.py
-      - name: Upload exact sealed diagnostics
-        if: ${{ always() && (steps.qualify.outputs.sealed == 'true' || steps.linux-provision.outputs.sealed == 'true') }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: synthetic-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/three-platform/upload/diagnostics.age
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
   source-selection:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'source' }}
     name: Validate source scope
@@ -113,6 +59,9 @@ jobs:
     permissions: {}
     outputs:
       matrix: ${{ steps.selection.outputs.matrix }}
+      macos_matrix: ${{ steps.selection.outputs.macos_matrix }}
+      full: ${{ steps.selection.outputs.full }}
+      macos: ${{ steps.selection.outputs.macos }}
       label: ${{ steps.selection.outputs.label }}
       targeted: ${{ steps.selection.outputs.targeted }}
       native: ${{ steps.selection.outputs.native }}
@@ -149,10 +98,10 @@ jobs:
     environment: source-read-core
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 8
       matrix: ${{ fromJSON(needs.source-selection.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.source_timeout }}
     permissions: {}
     env:
       VALIDATION_MACHINE: ${{ matrix.machine }}
@@ -242,14 +191,35 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-  opt-in-selection:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'synthetic' && !contains(fromJSON('["all","linux,windows,macos","linux,macos,windows","windows,linux,macos","windows,macos,linux","macos,linux,windows","macos,windows,linux"]'), inputs.platforms) }}
+  core-macos:
+    needs: source-selection
+    name: >-
+      ${{ format('{0} ({1})', needs.source-selection.outputs.label,
+          matrix.machine || matrix.runner || 'macos') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' && needs.source-selection.outputs.macos == 'true' }}
+    environment: source-read-core
+    strategy:
+      fail-fast: false
+      # Scarce macOS capacity: one hosted macOS job at a time; the rest queue, none fail for it.
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.source-selection.outputs.macos_matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.source_timeout }}
+    permissions: {}
+    env:
+      VALIDATION_MACHINE: ${{ matrix.machine }}
+    steps: *core_steps
+  synthetic-selection:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'synthetic' }}
     name: Validate synthetic scope
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     outputs:
       matrix: ${{ steps.selection.outputs.matrix }}
+      macos_matrix: ${{ steps.selection.outputs.macos_matrix }}
+      full: ${{ steps.selection.outputs.full }}
+      macos: ${{ steps.selection.outputs.macos }}
       label: ${{ steps.selection.outputs.label }}
       targeted: ${{ steps.selection.outputs.targeted }}
       native: ${{ steps.selection.outputs.native }}
@@ -277,16 +247,16 @@ jobs:
         env:
           VALIDATION_MODE: synthetic
         run: python -B kit/ci/diagnostic/selection.py
-  opt-in-qualify:
-    needs: opt-in-selection
+  synthetic-qualify:
+    needs: synthetic-selection
     name: synthetic (${{ matrix.machine || matrix.runner }})
-    if: ${{ needs.opt-in-selection.outputs.native == 'true' }}
+    if: ${{ needs.synthetic-selection.outputs.native == 'true' }}
     strategy:
       fail-fast: false
-      max-parallel: 3
-      matrix: ${{ fromJSON(needs.opt-in-selection.outputs.matrix) }}
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.synthetic-selection.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.synthetic_timeout }}
     permissions: {}
     env:
       VALIDATION_MACHINE: ${{ matrix.machine }}
@@ -362,9 +332,23 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+  synthetic-macos:
+    needs: synthetic-selection
+    name: synthetic (${{ matrix.machine || matrix.runner || 'macos' }})
+    if: ${{ needs.synthetic-selection.outputs.macos == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.synthetic-selection.outputs.macos_matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.synthetic_timeout }}
+    permissions: {}
+    env:
+      VALIDATION_MACHINE: ${{ matrix.machine }}
+    steps: *synthetic_steps
   core-fedora:
     needs: source-selection
-    name: DIAGNOSTIC core (fedora)
+    name: ${{ needs.source-selection.outputs.label }} (fedora)
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' && needs.source-selection.outputs.fedora == 'true' }}
     environment: source-read-core
     runs-on: ubuntu-24.04
@@ -374,14 +358,14 @@ jobs:
       env:
         HOME: /root
         PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-    timeout-minutes: 120
+    timeout-minutes: 75
     permissions: {}
     env:
       VALIDATION_MACHINE: fedora
     steps: *core_steps
   core-arch:
     needs: source-selection
-    name: DIAGNOSTIC core (arch)
+    name: ${{ needs.source-selection.outputs.label }} (arch)
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' && needs.source-selection.outputs.arch == 'true' }}
     environment: source-read-core
     runs-on: ubuntu-24.04
@@ -391,14 +375,14 @@ jobs:
       env:
         HOME: /root
         PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-    timeout-minutes: 120
+    timeout-minutes: 75
     permissions: {}
     env:
       VALIDATION_MACHINE: arch
     steps: *core_steps
   core-debian:
     needs: source-selection
-    name: DIAGNOSTIC core (debian)
+    name: ${{ needs.source-selection.outputs.label }} (debian)
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' && needs.source-selection.outputs.debian == 'true' }}
     environment: source-read-core
     runs-on: ubuntu-24.04
@@ -408,14 +392,14 @@ jobs:
       env:
         HOME: /root
         PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-    timeout-minutes: 120
+    timeout-minutes: 75
     permissions: {}
     env:
       VALIDATION_MACHINE: debian
     steps: *core_steps
   core-opensuse:
     needs: source-selection
-    name: DIAGNOSTIC core (opensuse)
+    name: ${{ needs.source-selection.outputs.label }} (opensuse)
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' && needs.source-selection.outputs.opensuse == 'true' }}
     environment: source-read-core
     runs-on: ubuntu-24.04
@@ -425,15 +409,15 @@ jobs:
       env:
         HOME: /root
         PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-    timeout-minutes: 120
+    timeout-minutes: 75
     permissions: {}
     env:
       VALIDATION_MACHINE: opensuse
     steps: *core_steps
   synthetic-fedora:
-    needs: opt-in-selection
+    needs: synthetic-selection
     name: synthetic (fedora)
-    if: ${{ needs.opt-in-selection.outputs.fedora == 'true' }}
+    if: ${{ needs.synthetic-selection.outputs.fedora == 'true' }}
     runs-on: ubuntu-24.04
     container:
       image: fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
@@ -441,15 +425,15 @@ jobs:
       env:
         HOME: /root
         PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-    timeout-minutes: 120
+    timeout-minutes: 30
     permissions: {}
     env:
       VALIDATION_MACHINE: fedora
     steps: *synthetic_steps
   synthetic-arch:
-    needs: opt-in-selection
+    needs: synthetic-selection
     name: synthetic (arch)
-    if: ${{ needs.opt-in-selection.outputs.arch == 'true' }}
+    if: ${{ needs.synthetic-selection.outputs.arch == 'true' }}
     runs-on: ubuntu-24.04
     container:
       image: archlinux@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7
@@ -457,15 +441,15 @@ jobs:
       env:
         HOME: /root
         PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-    timeout-minutes: 120
+    timeout-minutes: 30
     permissions: {}
     env:
       VALIDATION_MACHINE: arch
     steps: *synthetic_steps
   synthetic-debian:
-    needs: opt-in-selection
+    needs: synthetic-selection
     name: synthetic (debian)
-    if: ${{ needs.opt-in-selection.outputs.debian == 'true' }}
+    if: ${{ needs.synthetic-selection.outputs.debian == 'true' }}
     runs-on: ubuntu-24.04
     container:
       image: debian@sha256:a32b8984739287d78c4783b0825bdaaad187d157b16a98e0c0c5e5f2675d81fa
@@ -473,15 +457,15 @@ jobs:
       env:
         HOME: /root
         PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-    timeout-minutes: 120
+    timeout-minutes: 30
     permissions: {}
     env:
       VALIDATION_MACHINE: debian
     steps: *synthetic_steps
   synthetic-opensuse:
-    needs: opt-in-selection
+    needs: synthetic-selection
     name: synthetic (opensuse)
-    if: ${{ needs.opt-in-selection.outputs.opensuse == 'true' }}
+    if: ${{ needs.synthetic-selection.outputs.opensuse == 'true' }}
     runs-on: ubuntu-24.04
     container:
       image: opensuse/tumbleweed@sha256:670eaf470b0e85b7bd7f9d45689b11b024c669a20f131be69aa14b8c5bbccd0f
@@ -489,8 +473,34 @@ jobs:
       env:
         HOME: /root
         PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-    timeout-minutes: 120
+    timeout-minutes: 30
     permissions: {}
     env:
       VALIDATION_MACHINE: opensuse
     steps: *synthetic_steps
+  admission:
+    needs: [source-selection, core, core-macos, core-fedora, core-arch, core-debian, core-opensuse]
+    name: admission (all machines)
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'source' && needs.source-selection.outputs.full == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin https://github.com/keeldock-platform/platform-ci.git 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
+      - name: Require all machines to pass
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python -B kit/ci/diagnostic/admission.py

@@ -1,4 +1,8 @@
-"""Public, fixed machine identities; default admission remains the original three."""
+"""Public, fixed machine identities; the default run admits all twelve machines.
+
+DEFAULTS is the original three-machine set. An explicit selection of exactly that set
+(or any other subset) is a DIAGNOSTIC run; only the complete FULL list admits.
+"""
 
 DEFAULTS = {"linux": "ubuntu-24.04", "windows": "windows-2025", "macos": "macos-15"}
 EXTRA = {
@@ -11,6 +15,16 @@ EXTRA = {
     "opensuse": "ubuntu-24.04",
     "ios": "macos-15",
     "android": "ubuntu-24.04",
+}
+FULL = tuple(DEFAULTS | EXTRA)
+# Minutes per job, sized at >= 2.5x the longest measured run for that machine class
+# (measured 2026-12-01: Linux 21, Windows 47, macOS 29 source; hosted synthetic 3-8) and
+# far below GitHub's six-hour hosted limit. macOS jobs queue; timeouts never count queue time.
+TIMEOUTS = {
+    "linux": (60, 30), "windows": (120, 30), "macos": (90, 30),
+    "windows-arm": (120, 30), "linux-arm": (60, 30), "macos-intel": (90, 30),
+    "fedora": (75, 30), "arch": (75, 30), "debian": (75, 30), "opensuse": (75, 30),
+    "ios": (90, 45), "android": (90, 45),
 }
 CONTAINERS = {
     'fedora': (
@@ -31,38 +45,69 @@ def container(machine):
         "HOME": "/root", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"})
 
 
+def is_full(platforms):
+    """Only the complete machine list admits; every other selection is diagnostic."""
+    return list(platforms) == list(FULL)
+
+
+def rows(platforms):
+    """One row per selected machine; original three-only subsets keep runner-only identities."""
+    legacy = all(item in DEFAULTS for item in platforms)
+    result = []
+    for item in platforms:
+        source, synthetic = TIMEOUTS[item]
+        row = dict(runner=(DEFAULTS | EXTRA)[item], source_timeout=source,
+                   synthetic_timeout=synthetic)
+        if not legacy:
+            row.update(machine=item, container=container(item))
+        result.append(row)
+    return result
+
+
 def matrix(platforms):
-    if all(item in DEFAULTS for item in platforms):
-        return {"runner": [DEFAULTS[item] for item in platforms]}
-    return {"include": [dict(runner=(DEFAULTS | EXTRA)[item], machine=item,
-                             container=container(item)) for item in platforms]}
+    return {"include": rows(platforms)}
+
+
+def is_macos(row):
+    return row["runner"].startswith("macos-")
+
+
+def _group(platforms, wanted):
+    chosen = [row for row in rows(platforms)
+              if (row.get("machine") or "") not in CONTAINERS and is_macos(row) == wanted]
+    # A skipped matrix job still receives a well-formed, fixed matrix.
+    return {"include": chosen or [dict(runner=DEFAULTS["linux"], source_timeout=1,
+                                        synthetic_timeout=1)]}
 
 
 def native_matrix(platforms):
-    """Filter literal-container jobs out without changing remaining matrix identities."""
-    value = matrix(platforms)
-    if "runner" in value:
-        return value
-    rows = [row for row in value["include"] if row["machine"] not in CONTAINERS]
-    # A skipped matrix job still receives a well-formed, fixed matrix.
-    return {"include": rows} if rows else {"runner": [DEFAULTS["linux"]]}
+    """Non-macOS hosted machines; literal-container jobs are filtered out unchanged."""
+    return _group(platforms, False)
+
+
+def macos_matrix(platforms):
+    """macOS-hosted machines run in their own serial job so scarce capacity queues."""
+    return _group(platforms, True)
 
 
 def has_native(platforms):
-    return any(item not in CONTAINERS for item in platforms)
+    return any(item not in CONTAINERS and not is_macos(row)
+               for item, row in zip(platforms, rows(platforms)))
+
+
+def has_macos(platforms):
+    return any(is_macos(row) for row in rows(platforms))
 
 
 def job_identities(platforms):
     """Match the workflow's matrix.machine || matrix.runner expression exactly."""
-    value = matrix(platforms)
-    rows = value.get("include", [{"runner": runner} for runner in value.get("runner", [])])
-    return {row.get("machine") or row["runner"] for row in rows}
+    return {row.get("machine") or row["runner"] for row in rows(platforms)}
 
 
 def selected(selection, environment):
     machine = environment.get("VALIDATION_MACHINE", "")
     if machine:
-        if machine not in (DEFAULTS | EXTRA) or machine not in selection["platforms"]:
+        if machine not in FULL or machine not in selection["platforms"]:
             raise ValueError("machine-selection")
         if machine in EXTRA:
             return machine

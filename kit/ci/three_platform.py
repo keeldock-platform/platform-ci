@@ -457,10 +457,10 @@ def full_pipeline(capture, project, stage, context):
 
 def execute():
     selection = diagnostic_selection.from_environment(os.environ)
-    machine = catalog.selected(selection, os.environ)
     targeted = bool(selection["target_ids"])
     source_mode = os.environ.get("VALIDATION_MODE", "synthetic") == "source"
     machine_environment.validate(source_mode)
+    machine = catalog.selected(selection, os.environ)
     diagnostic_selection.summary(selection, os.environ)
     authority = take_authority(os.environ)
     recipient = (ROOT / "ci/diag-age-recipient.txt").read_text().strip()
@@ -536,7 +536,8 @@ def execute():
 
     if machine:
         machine_execution.guarded(capture, project, selection, states, dict(
-            machine=machine, source_mode=source_mode, directory=directory, root=ROOT, stage=stage))
+            machine=machine, source_mode=source_mode, directory=directory, root=ROOT, stage=stage,
+            probe=probe))
     elif targeted:
         if all(states.get(key) == "PASS" for key in
                ("helpers", "trusted-wrapper", "acquisition", "toolchains")):
@@ -549,6 +550,7 @@ def execute():
     binding = {key: os.environ.get(key) for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "RUNNER_OS")}
     binding.update(mode="source" if source_mode else "synthetic", source_sha=os.environ.get("SOURCE_SHA", ""), base_sha=os.environ.get("BASE_SHA", ""), kit_sha=KIT_SHA, source_map_sha256=os.environ.get("REVIEWED_SOURCE_MAP_SHA256", ""), workflow_ref=os.environ.get("GITHUB_WORKFLOW_REF", ""), repository=os.environ.get("GITHUB_REPOSITORY", ""), stages=states)
     binding.update(selection)
+    binding["machine"] = os.environ.get("VALIDATION_MACHINE", "")
     sealed = False
     try:
         seal(capture, directory, recipient, binding)
