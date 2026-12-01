@@ -61,6 +61,8 @@ def clean_environment():
                "VCINSTALLDIR", "VSINSTALLDIR", "VCToolsInstallDir", "WindowsSdkDir",
                "WindowsSDKVersion", "UCRTVersion", "UniversalCRTSdkDir", "LIB", "LIBPATH", "INCLUDE")
     env = {key: os.environ[key] for key in allowed if key in os.environ}
+    if os.environ.get("VALIDATION_MACHINE") == "ios":
+        env.update({key: os.environ[key] for key in ("USER", "LOGNAME") if key in os.environ})
     if os.name == "nt":
         # Match the kit's approved native tool layout; no ambient config roots.
         env.update(SYSTEMROOT=r"C:\Windows", WINDIR=r"C:\Windows", PROGRAMDATA=r"C:\ProgramData")

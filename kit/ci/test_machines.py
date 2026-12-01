@@ -166,6 +166,16 @@ class MachineTests(unittest.TestCase):
             self.assertEqual(env["RUSTUP_TOOLCHAIN"], "1.99.1")
             self.assertNotIn("SOURCE_READ_01", env)
 
+    def test_only_ios_preserves_nonsecret_user_identity_for_xcodegen(self):
+        for machine in ("ios", "android", "", "macos-intel"):
+            with patch.dict(os.environ, dict(VALIDATION_MACHINE=machine, USER="runner",
+                            LOGNAME="runner", HOME="/Users/runner", SOURCE_READ_01="private")):
+                environment = wrapper.clean_environment()
+            self.assertEqual(environment.get("USER"), "runner" if machine == "ios" else None)
+            self.assertEqual(environment.get("LOGNAME"), "runner" if machine == "ios" else None)
+            self.assertEqual(environment["HOME"], "/Users/runner")
+            self.assertNotIn("SOURCE_READ_01", environment)
+
     def test_distributions_install_and_verify_link_dependencies(self):
         for machine in catalog.CONTAINERS:
             capture = Mock()
