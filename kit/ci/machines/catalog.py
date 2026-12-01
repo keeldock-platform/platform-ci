@@ -18,11 +18,18 @@ CONTAINERS = {
 }
 
 
+def container(machine):
+    if machine not in CONTAINERS:
+        return ""
+    return dict(image=CONTAINERS[machine], options="--init", env={
+        "HOME": "/root", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"})
+
+
 def matrix(platforms):
     if all(item in DEFAULTS for item in platforms):
         return {"runner": [DEFAULTS[item] for item in platforms]}
     return {"include": [dict(runner=(DEFAULTS | EXTRA)[item], machine=item,
-                             container=CONTAINERS.get(item, "")) for item in platforms]}
+                             container=container(item)) for item in platforms]}
 
 
 def selected(selection, environment):

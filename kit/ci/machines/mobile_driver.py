@@ -36,9 +36,9 @@ def environment(options):
 
 
 def tauri(app, arguments, env, timeout=600):
-    cli = app / "node_modules/@tauri-apps/cli/tauri.js"
-    assert cli.is_file()
-    return command(["node", str(cli), *arguments], app, env, timeout=timeout)
+    package = json.loads((app / "package.json").read_text())
+    assert package["scripts"]["tauri"] == "tauri"
+    return command(["npm", "run", "tauri", "--", *arguments], app, env, timeout=timeout)
 
 
 def prepare_device(app, env, machine):
@@ -69,9 +69,17 @@ def prepare_device(app, env, machine):
 
 
 def ios(app, env):
-    tauri(app, ["ios", "init", "--ci"], env)
-    tauri(app, ["ios", "build", "--debug", "--target", "aarch64-sim", "--ci", "--",
-                "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO"], env, timeout=1800)
+    command(["xcode-select", "-p"], app, env)
+    command(["xcodebuild", "-version"], app, env)
+    try:
+        tauri(app, ["ios", "init", "--ci"], env)
+    except subprocess.CalledProcessError:
+        spec = app / "src-tauri/gen/apple/project.yml"
+        assert spec.is_file()
+        command(["xcodegen", "generate", "--spec", str(spec)], spec.parent, env)
+        raise
+    tauri(app, ["ios", "build", "--debug", "--no-sign", "--target", "aarch64-sim", "--ci",
+                "--", "--locked"], env, timeout=1800)
     data = json.loads(command(["xcrun", "simctl", "list", "devices", "available", "-j"],
                               app, env))
     device = next(device["udid"] for key, devices in data["devices"].items()
@@ -99,6 +107,14 @@ def android(app, env):
     command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", "ci",
              "--package", image, "--device", "pixel_6"], app, env)
     tauri(app, ["android", "init", "--ci"], env)
+    gradle = app / "src-tauri/gen/android/app/build.gradle.kts"
+    assert gradle.is_file()
+    with gradle.open("a") as output:
+        output.write('\nandroid { defaultConfig { ndk { abiFilters.clear(); '
+                     'abiFilters.add("x86_64") } } }\n')
+    properties = app / "src-tauri/gen/android/gradle.properties"
+    with properties.open("a") as output:
+        output.write("\nabiList=x86_64\narchList=x86_64\ntargetList=x86_64\n")
     tauri(app, ["android", "build", "--debug", "--target", "x86_64", "--apk", "--ci"], env,
           timeout=1800)
     apks = list((app / "src-tauri/gen/android/app/build/outputs/apk").rglob("*.apk"))

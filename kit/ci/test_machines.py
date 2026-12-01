@@ -55,11 +55,18 @@ class MachineTests(unittest.TestCase):
                     self.assertEqual(result["target_ids"], targets.split(",") if targets else [])
                     row = selection.matrix(result)["include"][0]
                     self.assertEqual(row, dict(machine=machine, runner=runner,
-                                               container=catalog.CONTAINERS.get(machine, "")))
+                                               container=catalog.container(machine)))
                     self.assertEqual(catalog.selected(result, {"VALIDATION_MACHINE": machine}),
                                      machine)
                     with self.assertRaises(ValueError):
                         audit.require_full_manifest({"binding": dict(result, mode="source")})
+
+    def test_distribution_containers_have_a_reaper_and_consistent_root_environment(self):
+        for machine in catalog.CONTAINERS:
+            container = catalog.container(machine)
+            self.assertEqual(container["options"], "--init")
+            self.assertEqual(container["env"]["HOME"], "/root")
+            self.assertIn("/usr/bin", container["env"]["PATH"].split(":"))
 
     def test_strict_refusals_and_all_excludes_extras(self):
         self.assertEqual(selection.parse()["platforms"], list(catalog.DEFAULTS))

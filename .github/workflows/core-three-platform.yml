@@ -155,15 +155,18 @@ jobs:
         run: |
           set -euo pipefail
           if command -v dnf >/dev/null; then
-            dnf install -y python3 git curl tar gzip xz findutils which openssh-clients
+            dnf install -y bash python3 git curl tar gzip xz findutils which openssh-clients
           elif command -v pacman >/dev/null; then
-            pacman -Syu --noconfirm --needed python git curl tar gzip xz findutils which openssh
+            pacman -Syu --noconfirm --needed bash python git curl tar gzip xz findutils which openssh
           elif command -v zypper >/dev/null; then
-            zypper --non-interactive install python3 git curl tar gzip xz findutils which openssh
+            zypper --non-interactive install bash python3 git curl tar gzip xz findutils which openssh
           else
             apt-get update
-            apt-get install -y python3 git curl ca-certificates tar gzip xz-utils openssh-client
+            apt-get install -y bash python3 git curl ca-certificates tar gzip xz-utils openssh-client
           fi
+          export HOME=/root
+          printf 'HOME=/root\n' >> "$GITHUB_ENV"
+          printf 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' >> "$GITHUB_ENV"
           ln -sf "$(command -v python3)" /usr/local/bin/python
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Fetch exact public control
@@ -281,15 +284,18 @@ jobs:
         run: |
           set -euo pipefail
           if command -v dnf >/dev/null; then
-            dnf install -y python3 git curl tar gzip xz findutils which openssh-clients
+            dnf install -y bash python3 git curl tar gzip xz findutils which openssh-clients
           elif command -v pacman >/dev/null; then
-            pacman -Syu --noconfirm --needed python git curl tar gzip xz findutils which openssh
+            pacman -Syu --noconfirm --needed bash python git curl tar gzip xz findutils which openssh
           elif command -v zypper >/dev/null; then
-            zypper --non-interactive install python3 git curl tar gzip xz findutils which openssh
+            zypper --non-interactive install bash python3 git curl tar gzip xz findutils which openssh
           else
             apt-get update
-            apt-get install -y python3 git curl ca-certificates tar gzip xz-utils openssh-client
+            apt-get install -y bash python3 git curl ca-certificates tar gzip xz-utils openssh-client
           fi
+          export HOME=/root
+          printf 'HOME=/root\n' >> "$GITHUB_ENV"
+          printf 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' >> "$GITHUB_ENV"
           ln -sf "$(command -v python3)" /usr/local/bin/python
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Fetch exact public control
