@@ -133,7 +133,9 @@ jobs:
         run: python -B kit/ci/diagnostic/selection.py
   core:
     needs: source-selection
-    name: ${{ matrix.runner && format('{0} ({1})', needs.source-selection.outputs.label, matrix.runner) || 'core' }}
+    name: >-
+      ${{ matrix.runner && format('{0} ({1})',
+          needs.source-selection.outputs.label, matrix.runner) || 'core' }}
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' }}
     environment: source-read-core
     strategy:
