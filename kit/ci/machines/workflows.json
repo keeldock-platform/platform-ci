@@ -67,7 +67,7 @@
     "identity": "Core reusable caller identity or public main/untrusted; protected read environments",
     "needs": "No selectable product test suite: scans committed dependency inputs only",
     "risk": "Unit-test IDs cannot substitute for dependency security checks",
-    "default_sha256": "bcb5b7639f9da16809d277afc13ebb2962a547753180b9a9f25bcb1a14d0174d"
+    "default_sha256": "486fc62fe4c374cf44604e3787003adb8bfd29b20f51b88e45f43331159408d2"
   },
   {
     "workflow": "core-linux-quick-return.yml",
@@ -108,7 +108,7 @@
     "identity": "Existing fixed workflow/caller guards; no private source acquisition",
     "needs": "No private product tests to select; existing public fixture proof remains unchanged",
     "risk": "Synthetic green never establishes private-source coverage",
-    "default_sha256": "66657210c34c3d6ca76b7f224fc9e82b06e68fcea92c21934895e638d7ac70af"
+    "default_sha256": "6aac90c90bd7d1684c6b8492c36b35493cc705e2ba303bd88fd435f143c3d4a3"
   },
   {
     "workflow": "development-feedback-smoke.yml",
@@ -128,7 +128,7 @@
     "identity": "devlane-encrypted main; authenticated bundle binds platform/profile/control",
     "needs": "Producer-created AAD/inner-schema revision and reviewed source projection containing the private target map",
     "risk": "Public selection cannot override the authenticated platform/profile or fixed candidate/baseline source projection",
-    "default_sha256": "04c4118b9ed0bae7f7a367e278f376b4d09625afe2eefb91af9ba95d2f561fc4"
+    "default_sha256": "5a57e4b7e445ff0f0698b4890bae7c0744fbedf3fcd815dec1f259b0262fc6a4"
   },
   {
     "workflow": "devlane-synthetic.yml",

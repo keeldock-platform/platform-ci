@@ -191,6 +191,23 @@ Ubuntu also installs the fixed apt package names in the
 GTK3, Soup3, JavaScriptCore and pkg-config development dependencies for desktop
 workspace checks. A pkg-config check verifies GLib/GTK/WebKit/Soup/JSC discovery
 before provisioning is admitted. Apt output stays captured and sealed.
+
+Default matrix apt jobs use five file retries and 20-second HTTP/HTTPS connection
+and idle timeouts, including Debian bootstrap. Ubuntu regional archive URIs are
+replaced with the official archive; one bounded fallback uses the official US
+archive. Debian, Ubuntu ports/security sources, signed-by keys and release pockets
+remain intact. Both apt attempts must finish within the shared bounded budget;
+an exhausted attempt never writes a provisioning receipt. Playwright's fixed,
+lock-installed CLI uses the same policy and at most one fully cleaned-up timeout
+fallback. Private-source execution has no new privileged wrapper.
+
+Fixed public apt/Playwright installers run under a Linux root subreaper. On timeout
+it kills and reaps its children, including adopted double-fork/session-changing
+descendants, using pidfds to avoid signalling reused PIDs. The outer capture retains
+the stream readers until EOF and requires confirmed cleanup. An unsuccessful
+cleanup stops provisioning rather than retrying or issuing a success receipt.
+The native hosted helper proof times out a root session-changing, TERM-ignoring
+child and requires its exit, cleanup_complete=true and joined readers.
 A receipt binds completion to this control SHA, OS, run and attempt. Tools and
 browser binaries use job-local public cache roots; no cache is restored or saved.
 

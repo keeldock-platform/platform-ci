@@ -3,6 +3,7 @@
 import platform
 
 import linux_qualification
+from apt_downloads import client as apt_downloads
 import production_profile
 from diagnostic import target_map
 
@@ -10,10 +11,7 @@ from diagnostic import target_map
 def prepare(capture, directory):
     # Native desktop crates may link GTK/WebKit even when only Rust tests run.
     if platform.system() == "Linux":
-        capture.run(["sudo", "-n", "apt-get", "update"], directory, timeout=300)
-        capture.run(["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get",
-                     "install", "-y", "--no-install-recommends",
-                     *linux_qualification.TAURI_APT_PACKAGES], directory, timeout=600)
+        apt_downloads.install(capture, directory, linux_qualification.TAURI_APT_PACKAGES)
     capture.run(["rustup", "toolchain", "install", "1.99.1", "--profile", "minimal"],
                 directory, timeout=600)
     assert b"1.99.1" in capture.run(["cargo", "+1.99.1", "--version"], directory)

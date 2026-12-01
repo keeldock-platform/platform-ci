@@ -7,6 +7,7 @@ import shutil
 import urllib.request
 
 import linux_qualification
+from apt_downloads import client as apt_downloads
 from machines.catalog import CONTAINERS
 
 # Container jobs run unprivileged (like hosted runners); only provisioning uses sudo.
@@ -30,16 +31,15 @@ PACKAGES = {
 
 def libraries(capture, directory, machine):
     if machine in CONTAINERS:
-        if machine == "debian":
-            capture.run([*PRIVILEGED, "apt-get", "update"], directory, timeout=300)
         if machine == "opensuse":
             capture.run([*PRIVILEGED, "zypper", "--non-interactive", "install",
                          "--force-resolution", "gawk"], directory, timeout=900)
-        capture.run([*PRIVILEGED, *PACKAGES[machine]], directory, timeout=900)
+        if machine == "debian":
+            apt_downloads.install(capture, directory, linux_qualification.TAURI_APT_PACKAGES)
+        else:
+            capture.run([*PRIVILEGED, *PACKAGES[machine]], directory, timeout=900)
     elif machine in ("linux-arm", "android"):
-        capture.run(["sudo", "-n", "apt-get", "update"], directory, timeout=300)
-        capture.run(["sudo", "-n", "apt-get", "install", "-y", "--no-install-recommends",
-                     *linux_qualification.TAURI_APT_PACKAGES], directory, timeout=900)
+        apt_downloads.install(capture, directory, linux_qualification.TAURI_APT_PACKAGES)
     else:
         return
     capture.run(["pkg-config", "--exists", "gtk+-3.0", "webkit2gtk-4.1", "libsoup-3.0"],

@@ -416,7 +416,8 @@ def seal(capture, directory, recipient, binding):
 
 def helper_checks(capture, directory):
     for name in ("test_three_platform.py", "test_production_profile.py",
-                 "test_linux_qualification.py", "test_diagnostic.py", "test_machines.py"):
+                 "test_linux_qualification.py", "test_diagnostic.py", "test_machines.py",
+                 "apt_downloads/test_policy.py", "owned_linux/test_supervisor.py"):
         capture.run([sys.executable, "-B", str(ROOT / "kit/ci" / name)], directory)
 
 

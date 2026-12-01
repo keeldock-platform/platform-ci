@@ -20,6 +20,15 @@ def job_blocks():
 
 
 class LiteralContainerTests(unittest.TestCase):
+    def test_both_apt_bootstraps_have_bounded_file_retry_policy(self):
+        unused, jobs = job_blocks()
+        for job in ("core", "synthetic-qualify"):
+            block = jobs[job].split("else\n", 1)[1].split("fi\n", 1)[0]
+            for setting in ('Acquire::Retries "5";', 'Acquire::http::Timeout "20";',
+                            'Acquire::https::Timeout "20";'):
+                self.assertIn(setting, block)
+            self.assertLess(block.index("80-ci-downloads"), block.index("apt-get update"))
+
     def test_android_kvm_access_survives_provisioning_udev_restarts(self):
         unused_text, jobs = job_blocks()
         for job in ("core", "synthetic-qualify"):

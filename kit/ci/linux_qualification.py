@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+from apt_downloads import client as apt_downloads
 
 RUST = "1.99.1"
 BINDGEN = "0.2.130"
@@ -46,10 +47,7 @@ def provision(capture, state, control_root, environment):
     for path in paths.values():
         path.mkdir(parents=True, exist_ok=True)
     assert capture.run(["node", "--version"], state).strip() == b"v24.22.1"
-    capture.run(["sudo", "-n", "apt-get", "update"], state, timeout=300)
-    capture.run(["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
-                 "--no-install-recommends", *TAURI_APT_PACKAGES], state,
-                timeout=APT_INSTALL_TIMEOUT)
+    apt_downloads.install(capture, state, TAURI_APT_PACKAGES, timeout=APT_INSTALL_TIMEOUT)
     capture.run(["pkg-config", "--exists", "glib-2.0", "gtk+-3.0", "webkit2gtk-4.1",
                  "javascriptcoregtk-4.1", "libsoup-3.0"], state)
     capture.run(["rustup", "toolchain", "install", RUST, "--profile", "minimal", "--component", "rustfmt,clippy"], state, timeout=600)
@@ -67,8 +65,9 @@ def provision(capture, state, control_root, environment):
     capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], paths["node"], timeout=300)
     try:
         capture.environment.update(PLAYWRIGHT_BROWSERS_PATH=str(paths["browsers"]))
-        capture.run(["node", str(paths["node"] / "node_modules/@playwright/test/cli.js"), "install",
-                     "--with-deps", "chromium", "firefox", "webkit"], state, timeout=1200)
+        apt_downloads.browsers(capture, state,
+                              paths["node"] / "node_modules/@playwright/test/cli.js",
+                              paths["browsers"])
     finally:
         capture.environment = dict(before)
     with (state / "linux-provision.receipt").open("xb") as output:

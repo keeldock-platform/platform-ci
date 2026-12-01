@@ -266,7 +266,12 @@ class MachineTests(unittest.TestCase):
             provision.libraries(capture, Path("state"), machine)
             commands = [call.args[0] for call in capture.run.call_args_list]
             sudo = ["sudo", "-n"]
-            self.assertIn(sudo + provision.PACKAGES[machine], commands)
+            if machine == "debian":
+                self.assertTrue(commands[0][6].endswith("apt_downloads/install.py"))
+                self.assertEqual(commands[0][8:],
+                                 list(provision.linux_qualification.TAURI_APT_PACKAGES))
+            else:
+                self.assertIn(sudo + provision.PACKAGES[machine], commands)
             # Package installation is the only privileged step; the check runs unprivileged.
             for command in commands[:-1]:
                 self.assertEqual(command[:2], sudo)

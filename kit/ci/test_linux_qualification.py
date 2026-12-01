@@ -21,7 +21,7 @@ class CaptureStub:
 
     def run(self, argv, cwd, timeout=120):
         self.commands.append((argv, dict(self.environment)))
-        if "--no-install-recommends" in argv and timeout < self.apt_seconds:
+        if "libgtk-3-dev" in argv and float(argv[7]) < self.apt_seconds:
             raise TimeoutError("fixture mirror transfer exceeded command budget")
         if self.fail_fetch and "fetch" in argv:
             raise AssertionError("fixture download failed")
@@ -83,9 +83,10 @@ class LinuxQualificationTests(unittest.TestCase):
             self.assertIn("0.2.130", install)
             self.assertIn(["rustup", "target", "add", "wasm32-unknown-unknown", "--toolchain", "1.99.1"], commands)
             self.assertEqual(commands[-1][-5:], ["install", "--with-deps", "chromium", "firefox", "webkit"])
-            apt = next(command for command in commands if "--no-install-recommends" in command)
-            self.assertEqual(apt, ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
-                                   "--no-install-recommends", *subject.TAURI_APT_PACKAGES])
+            apt = next(command for command in commands if "libgtk-3-dev" in command)
+            self.assertEqual(apt[:4], ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive"])
+            self.assertTrue(apt[6].endswith("apt_downloads/install.py"))
+            self.assertEqual(apt[8:], list(subject.TAURI_APT_PACKAGES))
             self.assertIn("libgtk-3-dev", apt)
             self.assertIn("libwebkit2gtk-4.1-dev", apt)
             self.assertLess(commands.index(apt), commands.index(install))

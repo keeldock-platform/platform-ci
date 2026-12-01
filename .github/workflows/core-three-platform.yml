@@ -12,6 +12,8 @@ on:
       - kit/ci/test_container_jobs.py
       - kit/ci/test_default_all.py
       - kit/ci/process_ownership.py
+      - kit/ci/owned_linux/**
+      - kit/ci/apt_downloads/**
       - kit/ci/test_three_platform.py
       - kit/ci/windows_verifier_preflight.py
       - kit/ci/test_windows_verifier_preflight.py
@@ -118,6 +120,9 @@ jobs:
           elif command -v zypper >/dev/null; then
             zypper --non-interactive install bash python3 git curl tar gzip xz findutils which openssh sudo shadow
           else
+            printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "20";' \
+              'Acquire::https::Timeout "20";' 'APT::Update::Error-Mode "any";' \
+              > /etc/apt/apt.conf.d/80-ci-downloads
             apt-get update
             apt-get install -y bash python3 git curl ca-certificates tar gzip xz-utils openssh-client sudo passwd
           fi
@@ -291,6 +296,9 @@ jobs:
           elif command -v zypper >/dev/null; then
             zypper --non-interactive install bash python3 git curl tar gzip xz findutils which openssh sudo shadow
           else
+            printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "20";' \
+              'Acquire::https::Timeout "20";' 'APT::Update::Error-Mode "any";' \
+              > /etc/apt/apt.conf.d/80-ci-downloads
             apt-get update
             apt-get install -y bash python3 git curl ca-certificates tar gzip xz-utils openssh-client sudo passwd
           fi

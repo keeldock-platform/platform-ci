@@ -368,8 +368,8 @@ jobs:
         if: inputs.profile == 'desktop'
         run: |
           set -euo pipefail
-          sudo apt-get update >/dev/null 2>&1
-          sudo apt-get install --no-install-recommends -y \
+          sudo -n env DEBIAN_FRONTEND=noninteractive \
+            python3 -B kit/ci/apt_downloads/install.py 1050 \
             libwebkit2gtk-4.1-dev \
             build-essential \
             curl \
@@ -939,8 +939,8 @@ jobs:
         if: ${{ inputs.profile == 'desktop' && inputs.platform == 'linux' }}
         run: |
           set -euo pipefail
-          sudo apt-get update >/dev/null 2>&1
-          sudo apt-get install --no-install-recommends -y \
+          sudo -n env DEBIAN_FRONTEND=noninteractive \
+            python3 -B kit/ci/apt_downloads/install.py 1050 \
             libwebkit2gtk-4.1-dev \
             build-essential \
             curl \
