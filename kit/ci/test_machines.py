@@ -182,6 +182,11 @@ class MachineTests(unittest.TestCase):
             provision.libraries(capture, Path("state"), machine)
             commands = [call.args[0] for call in capture.run.call_args_list]
             self.assertIn(provision.PACKAGES[machine], commands)
+            if machine == "opensuse":
+                self.assertEqual(commands[0], ["zypper", "--non-interactive", "install",
+                                               "--force-resolution", "gawk"])
+                self.assertTrue({"gcc", "gcc-c++", "make"}.issubset(commands[1]))
+                self.assertNotIn("devel_basis", commands[0])
             self.assertEqual(commands[-1], ["pkg-config", "--exists", "gtk+-3.0",
                                             "webkit2gtk-4.1", "libsoup-3.0"])
 

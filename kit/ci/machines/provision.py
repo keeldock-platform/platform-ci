@@ -19,7 +19,7 @@ PACKAGES = {
     "debian": ["apt-get", "install", "-y", "--no-install-recommends",
                *linux_qualification.TAURI_APT_PACKAGES],
     "opensuse": ["zypper", "--non-interactive", "install", "--no-recommends",
-                 "pkgconf-pkg-config", "pkgconfig(webkit2gtk-4.1)", "pkgconfig(libsoup-3.0)",
+                 "gcc", "gcc-c++", "make", "pkgconf-pkg-config", "pkgconfig(webkit2gtk-4.1)", "pkgconfig(libsoup-3.0)",
                  "pkgconfig(gtk+-3.0)", "pkgconfig(openssl)",
                  "pkgconfig(ayatana-appindicator3-0.1)", "pkgconfig(librsvg-2.0)",
                  "xdotool", "file"],
@@ -31,8 +31,8 @@ def libraries(capture, directory, machine):
         if machine == "debian":
             capture.run(["apt-get", "update"], directory, timeout=300)
         if machine == "opensuse":
-            capture.run(["zypper", "--non-interactive", "install", "--type", "pattern",
-                         "devel_basis"], directory, timeout=900)
+            capture.run(["zypper", "--non-interactive", "install", "--force-resolution",
+                         "gawk"], directory, timeout=900)
         capture.run(PACKAGES[machine], directory, timeout=900)
     elif machine in ("linux-arm", "android"):
         capture.run(["sudo", "-n", "apt-get", "update"], directory, timeout=300)
