@@ -26,27 +26,55 @@ class MachineTests(unittest.TestCase):
             mobile_driver.main(options)
         commands = [call.args[0] for call in command.call_args_list]
         self.assertEqual([Path(argv[0]).name for argv in commands],
-                         ["sdkmanager", "emulator", "avdmanager", "bash"])
+                         ["sdkmanager", "stat", "sudo", "sudo", "sudo", "sudo", "stat",
+                          "emulator", "avdmanager", "bash"])
         self.assertEqual(commands[0][1], "emulator")
-        self.assertEqual(commands[1], ["emulator", "-accel-check"])
+        self.assertEqual(commands[1:8], [
+            ["stat", "-c", "%a:%u:%g", "/dev/kvm"],
+            ["sudo", "-n", "udevadm", "control", "--reload-rules"],
+            ["sudo", "-n", "udevadm", "trigger", "--name-match=kvm"],
+            ["sudo", "-n", "udevadm", "settle"],
+            ["sudo", "-n", "chmod", "a+rw", "/dev/kvm"],
+            ["stat", "-c", "%a:%u:%g", "/dev/kvm"],
+            ["emulator", "-accel-check"]])
         self.assertEqual(env["MOBILE_ANDROID_AVD"], "ci")
 
     def test_android_acceleration_failure_blocks_source_and_synthetic_execution(self):
         options = dict(app="fixture", machine="android", sdk="sdk", java="java")
         environment = {"ANDROID_HOME": "/sdk"}
+
+        def failed_probe(argv, *args, **kwargs):
+            if argv == ["emulator", "-accel-check"]:
+                raise subprocess.CalledProcessError(11, "emulator")
+            return b"666:0:993\n"
+
         for synthetic in (False, True):
             with self.subTest(synthetic=synthetic), \
                     patch.object(mobile_driver, "environment", return_value=environment), \
                     patch.object(mobile_driver, "command") as command, \
                     patch.object(mobile_driver, "tauri") as tauri:
-                command.side_effect = [b"", subprocess.CalledProcessError(1, "emulator")]
+                command.side_effect = failed_probe
                 with self.assertRaises(subprocess.CalledProcessError):
                     mobile_driver.main(dict(options, synthetic=synthetic))
                 commands = [call.args[0] for call in command.call_args_list]
                 self.assertEqual([Path(argv[0]).name for argv in commands],
-                                 ["sdkmanager", "emulator"])
+                                 ["sdkmanager", "stat", "sudo", "sudo", "sudo", "sudo",
+                                  "stat", "emulator"])
                 self.assertEqual(commands[-1], ["emulator", "-accel-check"])
                 tauri.assert_not_called()
+
+    def test_failed_udev_reapply_blocks_the_emulator_probe(self):
+        def denied(argv, *args, **kwargs):
+            if "trigger" in argv:
+                raise subprocess.CalledProcessError(1, "udevadm")
+            return b"660:0:993\n"
+
+        with patch.object(mobile_driver, "command", side_effect=denied) as command:
+            with self.assertRaises(subprocess.CalledProcessError):
+                mobile_driver.android_acceleration(Path("fixture"), {})
+        commands = [call.args[0] for call in command.call_args_list]
+        self.assertEqual(commands[-1], ["sudo", "-n", "udevadm", "trigger", "--name-match=kvm"])
+        self.assertNotIn(["emulator", "-accel-check"], commands)
 
     def test_synthetic_android_uses_the_same_checked_device_preparation_before_build(self):
         app = Path("fixture")

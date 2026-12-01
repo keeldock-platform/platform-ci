@@ -41,12 +41,22 @@ def tauri(app, arguments, env, timeout=600):
     return command(["npm", "run", "tauri", "--", *arguments], app, env, timeout=timeout)
 
 
+def android_acceleration(app, env):
+    command(["stat", "-c", "%a:%u:%g", "/dev/kvm"], app, env, timeout=30)
+    for argv in (("udevadm", "control", "--reload-rules"),
+                 ("udevadm", "trigger", "--name-match=kvm"),
+                 ("udevadm", "settle"), ("chmod", "a+rw", "/dev/kvm")):
+        command(["sudo", "-n", *argv], app, env, timeout=60)
+    command(["stat", "-c", "%a:%u:%g", "/dev/kvm"], app, env, timeout=30)
+    command(["emulator", "-accel-check"], app, env, timeout=60)
+
+
 def prepare_device(app, env, machine):
     if machine == "android":
         manager = Path(env["ANDROID_HOME"]) / "cmdline-tools/latest/bin"
         image = "system-images;android-35;google_apis;x86_64"
         command([str(manager / "sdkmanager"), "emulator", image], app, env)
-        command(["emulator", "-accel-check"], app, env)
+        android_acceleration(app, env)
         command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", "ci",
                  "--package", image, "--device", "pixel_6"], app, env)
         env["MOBILE_ANDROID_AVD"] = "ci"

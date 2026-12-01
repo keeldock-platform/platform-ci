@@ -323,9 +323,11 @@ encrypted command capture. A missing script fails the fixed
 installation through the source lock, project generation, unsigned simulator or
 x86_64 emulator build, boot, install, launch and liveness smoke. No generated
 project is required in Git. Android requires readable/writable hosted `/dev/kvm`;
-the job installs a persistent udev access rule before provisioning, so package-driven
-udev restarts do not undo access. The captured mobile driver requires a passing
-`emulator -accel-check` before either synthetic or source execution and supplies the
+the job installs a static-node udev access rule before provisioning. After SDK setup,
+the captured driver reloads and triggers that rule, settles devices and reapplies
+read/write access immediately before `emulator -accel-check`. Numeric device mode,
+owner and group diagnostics remain inside encrypted capture. The probe must pass
+before either synthetic or source execution. The driver supplies the
 hosted SDK/NDK and Java 17 paths only to the captured child. No Apple account or signing secret is used.
 Device UI journeys remain separate work.
 Before invoking the script the wrapper installs locked Node dependencies with

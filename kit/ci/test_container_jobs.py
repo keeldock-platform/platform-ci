@@ -26,6 +26,7 @@ class LiteralContainerTests(unittest.TestCase):
             with self.subTest(job=job):
                 block = jobs[job].split("- name: Enable hosted KVM", 1)[1].split("- name:", 1)[0]
                 self.assertIn('KERNEL=="kvm", GROUP="kvm", MODE="0666"', block)
+                self.assertIn('OPTIONS+="static_node=kvm"', block)
                 self.assertIn("sudo -n tee /etc/udev/rules.d/99-ci-kvm.rules", block)
                 commands = ("udevadm control --reload-rules", "udevadm trigger --name-match=kvm",
                             "udevadm settle", "chmod a+rw /dev/kvm",
