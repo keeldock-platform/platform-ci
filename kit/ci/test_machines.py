@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import unittest
 from unittest.mock import Mock, patch
 
@@ -52,6 +54,19 @@ class MachineTests(unittest.TestCase):
                 event.write_text(json.dumps({"inputs": {"platforms": machine, "tests": "t01"}}))
                 with self.assertRaisesRegex(ValueError, "diagnostic-source-only"):
                     selection.from_environment(env)
+
+    def test_real_selection_entry_point_from_repository_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            event = root / "event.json"
+            event.write_text(json.dumps({"inputs": {"platforms": "arch"}}))
+            env = dict(os.environ, GITHUB_EVENT_PATH=str(event),
+                       GITHUB_EVENT_NAME="workflow_dispatch", VALIDATION_MODE="synthetic",
+                       GITHUB_OUTPUT=str(root / "output"), GITHUB_STEP_SUMMARY=str(root / "summary"))
+            result = subprocess.run([sys.executable, "-B", "kit/ci/diagnostic/selection.py"],
+                                    cwd=wrapper.ROOT, env=env, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('"machine":"arch"', (root / "output").read_text())
 
     def test_failed_prerequisites_never_execute_machine_source(self):
         context = dict(machine="ios", stage=Mock())

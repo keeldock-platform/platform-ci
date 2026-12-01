@@ -41,7 +41,7 @@ def require_synthetic_job_inventory(jobs, selection=None):
                {"Validate source scope"} | source,
                {"Validate source scope", SKIPPED_CORE_NAME},
                {"Validate source scope", SKIPPED_CORE_NAME.replace("matrix.machine || ", "")})
-    opt = {"Validate synthetic scope", "synthetic (matrix.machine || matrix.runner)"}
+    opt = {"Validate synthetic scope", "synthetic (${{ (matrix.machine || matrix.runner) }})"}
     allowed += tuple(group | opt for group in allowed)
     if selection is not None and selection != parse():
         allowed = ({"qualify", "Validate source scope", SKIPPED_CORE_NAME},)

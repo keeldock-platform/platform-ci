@@ -44,7 +44,9 @@ on:
         description: Anonymous private target IDs only (comma-separated t01,t07; maximum ten)
 permissions: {}
 concurrency:
-  group: three-platform-${{ inputs.mode || 'synthetic' }}-${{ github.ref }}
+  group: >-
+    three-platform-${{ inputs.mode || 'synthetic' }}-${{ github.ref }}${{
+      inputs.platforms && inputs.platforms != 'all' && '-opt-in' || '' }}
   cancel-in-progress: false
 jobs:
   qualify:
@@ -153,14 +155,14 @@ jobs:
         run: |
           set -euo pipefail
           if command -v dnf >/dev/null; then
-            dnf install -y python3 git curl tar gzip xz findutils which
+            dnf install -y python3 git curl tar gzip xz findutils which openssh-clients
           elif command -v pacman >/dev/null; then
-            pacman -Syu --noconfirm --needed python git curl tar gzip xz findutils which
+            pacman -Syu --noconfirm --needed python git curl tar gzip xz findutils which openssh
           elif command -v zypper >/dev/null; then
-            zypper --non-interactive install python3 git curl tar gzip xz findutils which
+            zypper --non-interactive install python3 git curl tar gzip xz findutils which openssh
           else
             apt-get update
-            apt-get install -y python3 git curl ca-certificates tar gzip xz-utils
+            apt-get install -y python3 git curl ca-certificates tar gzip xz-utils openssh-client
           fi
           ln -sf "$(command -v python3)" /usr/local/bin/python
       - name: Fetch exact public control
@@ -278,14 +280,14 @@ jobs:
         run: |
           set -euo pipefail
           if command -v dnf >/dev/null; then
-            dnf install -y python3 git curl tar gzip xz findutils which
+            dnf install -y python3 git curl tar gzip xz findutils which openssh-clients
           elif command -v pacman >/dev/null; then
-            pacman -Syu --noconfirm --needed python git curl tar gzip xz findutils which
+            pacman -Syu --noconfirm --needed python git curl tar gzip xz findutils which openssh
           elif command -v zypper >/dev/null; then
-            zypper --non-interactive install python3 git curl tar gzip xz findutils which
+            zypper --non-interactive install python3 git curl tar gzip xz findutils which openssh
           else
             apt-get update
-            apt-get install -y python3 git curl ca-certificates tar gzip xz-utils
+            apt-get install -y python3 git curl ca-certificates tar gzip xz-utils openssh-client
           fi
           ln -sf "$(command -v python3)" /usr/local/bin/python
       - name: Fetch exact public control
