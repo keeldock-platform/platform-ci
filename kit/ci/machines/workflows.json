@@ -1,0 +1,392 @@
+[
+  {
+    "workflow": "appium-ci.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "961eaa4fc03e0fe687fa437673116e68479af9437dcb69173444ec57098db2d3"
+  },
+  {
+    "workflow": "attestation-probe.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "804d5bf224067808374c42886e615723ab1b1d77716463a3990391c812976e3e"
+  },
+  {
+    "workflow": "baselines-prepare.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "2df5141dca9ad0e5067c0bfa258f0feca5ebf46c451a5e7ec34562159683aa0f"
+  },
+  {
+    "workflow": "capsule-vectors.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "7366acdb58988c5675e86268abe268e71f71bc16681ab560ba8e33f37fc9f9f7"
+  },
+  {
+    "workflow": "ci-future-stages.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "16f7140d456f057a4681f871d9eb90e185133cb738c6aaf974cd07f633396815"
+  },
+  {
+    "workflow": "core-build-diagnostic-return.yml",
+    "status": "blocked",
+    "group": "feedback-return",
+    "implementation": "macos_feedback_producer.py + feedback_request.py",
+    "identity": "PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request",
+    "needs": "Version signed request and encrypted return schemas to bind platforms and anonymous IDs",
+    "risk": "Current exact-field requests and fixed profiles do not bind selections; replay risk",
+    "default_sha256": "e6279d7a29e8f4170880c39387d942251e61b592273a497dd72c9ce064bd1ab6"
+  },
+  {
+    "workflow": "core-dependency-checks.yml",
+    "status": "not-applicable",
+    "group": "dependency-security",
+    "implementation": "linux_source_build.py dependency-preflight and fixed scanners",
+    "identity": "Core reusable caller identity or public main/untrusted; protected read environments",
+    "needs": "No selectable product test suite: scans committed dependency inputs only",
+    "risk": "Unit-test IDs cannot substitute for dependency security checks",
+    "default_sha256": "3ac21c76639542c48986c202590e8688a80c096127b45fa0d50173f3673a99b5"
+  },
+  {
+    "workflow": "core-linux-quick-return.yml",
+    "status": "blocked",
+    "group": "linux-admission",
+    "implementation": "linux_source_build.py + linux_session.py + gate_table.py",
+    "identity": "TIERS and WORKFLOW_PATH; admission main/untrusted, quick untrusted",
+    "needs": "Resolve after lease inside worker; scope bind receipts and audits; add runner arms",
+    "risk": "Existing gate reconciliation admits fixed full coverage; partial receipts cannot pass",
+    "default_sha256": "600861343f33d5761548ceba56e123c59e828d3e367e340fdcc57ba4ee2899ff"
+  },
+  {
+    "workflow": "core-rust-format-return.yml",
+    "status": "blocked",
+    "group": "feedback-return",
+    "implementation": "macos_feedback_producer.py + feedback_request.py",
+    "identity": "PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request",
+    "needs": "Version signed request and encrypted return schemas to bind platforms and anonymous IDs",
+    "risk": "Current exact-field requests and fixed profiles do not bind selections; replay risk",
+    "default_sha256": "3daba2df520507cefbf6eeb9b28279445c72f03f5e85d8b0662de200712ee21f"
+  },
+  {
+    "workflow": "core-three-platform.yml",
+    "status": "supported",
+    "group": "verified-core",
+    "implementation": "kit/ci/three_platform.py + trusted_acquisition.go",
+    "identity": "Exact core-three-platform workflow on main; source-read-core bindings",
+    "needs": "Shared selection and private map implemented; new machines diagnostic",
+    "risk": "Source execution and mobile product smoke require separate authorised evidence",
+    "default_sha256": null
+  },
+  {
+    "workflow": "desktop-tauri-smoke.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "66657210c34c3d6ca76b7f224fc9e82b06e68fcea92c21934895e638d7ac70af"
+  },
+  {
+    "workflow": "development-feedback-smoke.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "380f71c2f95239492dea787383eadc648077d75ce676d9640186ff3b88dc65a9"
+  },
+  {
+    "workflow": "devlane-encrypted.yml",
+    "status": "blocked",
+    "group": "encrypted-bundle",
+    "implementation": "kit/devlane bundle.py + fetch.py + profiles.py + public_audit.py",
+    "identity": "devlane-encrypted main; authenticated bundle binds platform/profile/control",
+    "needs": "Extend bundle AAD, coordinator request, worker profiles and acceptance/audit schemas",
+    "risk": "Public control cannot safely override a sealed bundle profile or single platform",
+    "default_sha256": "04c4118b9ed0bae7f7a367e278f376b4d09625afe2eefb91af9ba95d2f561fc4"
+  },
+  {
+    "workflow": "devlane-synthetic.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "eba36edd34d8e4209c032216f015e28c5f67aa560af2fce26ede6b4ba0ceb9ac"
+  },
+  {
+    "workflow": "lane-h-capsule-attester.yml",
+    "status": "blocked",
+    "group": "windows-admission",
+    "implementation": "LPAC receiver + source handoff + role_signer.py",
+    "identity": "windows-source-admission ref, role identities and capsule bindings",
+    "needs": "Bind selection into both encrypted capsules, OIDC roles and audit contracts",
+    "risk": "Changing only producer commands would permit mismatched producer/verifier evidence",
+    "default_sha256": "192d78328f8bf093a68bef0f1dd323a88772e2929d79c92b24a8864d17c1b48c"
+  },
+  {
+    "workflow": "lane-h-linux-fetch-encrypt.yml",
+    "status": "blocked",
+    "group": "windows-admission",
+    "implementation": "LPAC receiver + source handoff + role_signer.py",
+    "identity": "windows-source-admission ref, role identities and capsule bindings",
+    "needs": "Bind selection into both encrypted capsules, OIDC roles and audit contracts",
+    "risk": "Changing only producer commands would permit mismatched producer/verifier evidence",
+    "default_sha256": "70bd1ad9f76794b7b3e73fcb0ac3c4ff2299c10ad54fa425c8fbd014d2ce34eb"
+  },
+  {
+    "workflow": "lane-h-windows-receiver.yml",
+    "status": "blocked",
+    "group": "windows-admission",
+    "implementation": "LPAC receiver + source handoff + role_signer.py",
+    "identity": "windows-source-admission ref, role identities and capsule bindings",
+    "needs": "Bind selection into both encrypted capsules, OIDC roles and audit contracts",
+    "risk": "Changing only producer commands would permit mismatched producer/verifier evidence",
+    "default_sha256": "a6033b3c5dd1748bd4e55fa0dc4da82e40cd3ccfeee6b0fcc3ba3f88e165bde3"
+  },
+  {
+    "workflow": "linux-confinement-diagnostic.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "8c039f55c4d6b8751005b9798e6553bf4f465d492ecd2d0eeac072772ac2e380"
+  },
+  {
+    "workflow": "linux-confinement.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "4911ae082a7afe855a24e3f5259db33c41c00e4d558a7a42b576a52595e3841c"
+  },
+  {
+    "workflow": "linux-source-admission.yml",
+    "status": "blocked",
+    "group": "linux-admission",
+    "implementation": "linux_source_build.py + linux_session.py + gate_table.py",
+    "identity": "TIERS and WORKFLOW_PATH; admission main/untrusted, quick untrusted",
+    "needs": "Resolve after lease inside worker; scope bind receipts and audits; add runner arms",
+    "risk": "Existing gate reconciliation admits fixed full coverage; partial receipts cannot pass",
+    "default_sha256": "1571adcb9fef80bc50207b8173032fa8ca5b55e100d5df609a505344fe657517"
+  },
+  {
+    "workflow": "macos-cache-proof.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "bb640840f4ebfa64d7d0dede879c2090c115b4031158724528426e0b958ba9a4"
+  },
+  {
+    "workflow": "macos-capability.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "4ecca1129d6b2751059ee625361cc74ccd5d658247d8b9cbb40b03aee6e25231"
+  },
+  {
+    "workflow": "macos-core-bootstrap.yml",
+    "status": "not-applicable",
+    "group": "bootstrap-only",
+    "implementation": "macos_core_bootstrap.py / macos_source_reader.py + public audit",
+    "identity": "macos_public_audit source-reader configuration, fixed workflow/ref/settings",
+    "needs": "Token/lease/signature probe only; source-execution=not-run, no product test suite",
+    "risk": "Adding Cargo execution would cross an explicitly non-executing credential boundary",
+    "default_sha256": "b140312f22310633089594255fb17d25aeece02869355e608408098c4e91a4eb"
+  },
+  {
+    "workflow": "macos-core-contract.yml",
+    "status": "blocked",
+    "group": "macos-contract",
+    "implementation": "macos_core_contract.py + macos_public_audit.py",
+    "identity": "CORE_CONTRACT_WORKFLOW_PATH, main-only reviewed candidate/base",
+    "needs": "Resolve inside reviewed child; extend expected operations, scope and Summary audit",
+    "risk": "Fixed full-contract public record has no diagnostic scope and cannot admit a subset",
+    "default_sha256": "1bc6cff651d67edfc3a083b10663655bbaa4ad64bc50a4b8baa470e35b8a42c5"
+  },
+  {
+    "workflow": "macos-reviewed-build.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "9a6e167e2459ff12d77d752237f1f2cf9ff06ebc7dd88ff658d4dee77bfeace6"
+  },
+  {
+    "workflow": "macos-rules-bootstrap.yml",
+    "status": "not-applicable",
+    "group": "other-source",
+    "implementation": "Rules-source bootstrap and credential scope probes",
+    "identity": "rules-source-read; source-reader configuration binds separate rules concern",
+    "needs": "Not a core-source execution workflow and no selectable product tests",
+    "risk": "Core target-map resolver must not be applied to the rules source concern",
+    "default_sha256": "f56e0c0eb86493c320a72048201d4bfae6bedbec46ee85a8b027674d5cd62d3a"
+  },
+  {
+    "workflow": "macos-rules-reader-preflight.yml",
+    "status": "not-applicable",
+    "group": "other-source",
+    "implementation": "Rules-source bootstrap and credential scope probes",
+    "identity": "rules-source-read; source-reader configuration binds separate rules concern",
+    "needs": "Not a core-source execution workflow and no selectable product tests",
+    "risk": "Core target-map resolver must not be applied to the rules source concern",
+    "default_sha256": "c0f145c306a6fff9739496d2a6b352016f4203cb5836807cefc3b862facf8431"
+  },
+  {
+    "workflow": "macos-rust-toolchain-smoke.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "b41a5230822d1c300f7e94f2232b96d7b8d8b5b19a35a56a4656b1465715dded"
+  },
+  {
+    "workflow": "macos-source-reader-preflight.yml",
+    "status": "not-applicable",
+    "group": "bootstrap-only",
+    "implementation": "macos_core_bootstrap.py / macos_source_reader.py + public audit",
+    "identity": "macos_public_audit source-reader configuration, fixed workflow/ref/settings",
+    "needs": "Token/lease/signature probe only; source-execution=not-run, no product test suite",
+    "risk": "Adding Cargo execution would cross an explicitly non-executing credential boundary",
+    "default_sha256": "e6082feb71990ef2590c791f09927d6a33a277d0bfc60cf2a6ab472ab4f417fc"
+  },
+  {
+    "workflow": "node-lock-smoke.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "b8b772c843ba46cf816024e8ded8056381582d1c3041f3accaa78574f710830e"
+  },
+  {
+    "workflow": "performance-shadow.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "9a64b2eb8240c1806e669de1e7a1fa42a3631d9988a205482872d3af68cc9d46"
+  },
+  {
+    "workflow": "pr-lint.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "324ca73ded3ed6a1a75a10dc113cbbb4a62510420e0e5ca2343fc1896c81305d"
+  },
+  {
+    "workflow": "source-ci.yml",
+    "status": "blocked",
+    "group": "external-kit",
+    "implementation": "ci-kit validate.yml pinned at fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303",
+    "identity": "External pinned request API validates request_digest, selector and platforms",
+    "needs": "Evolve pinned kit request API, acquisition-side private map and diagnostic admission guard",
+    "risk": "Adding a local tests input without upstream consumption would silently ignore it",
+    "default_sha256": "141643e5305782395a9fa418dfadbf509973dad11ec0428951861862d50b002c"
+  },
+  {
+    "workflow": "windows-attestation-permission-probe.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "94465abf69b6794fdfd063b7fa81e087dba3f68368d681a61da6b0ec8a81cced"
+  },
+  {
+    "workflow": "windows-confinement-diagnostic.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "2eccddf21d7e1c2e368429bf80f3e48216da2ae46b1a2e48b5616d1124703436"
+  },
+  {
+    "workflow": "windows-confinement.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "5199de44de85dec22d08bf81ea1fddfda85aeb177a88b454790a801000a5cee7"
+  },
+  {
+    "workflow": "windows-handoff-synthetic.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "dba4913a52cc179d6017731ee5d458c3fe79df5aac056d77ca5e708c547bb543"
+  },
+  {
+    "workflow": "windows-native-preflight.yml",
+    "status": "not-applicable",
+    "group": "source-free",
+    "implementation": "Public control, synthetic fixture or source-inert inventory probe",
+    "identity": "Existing fixed workflow/caller guards; no private source acquisition",
+    "needs": "No private product tests to select; existing public fixture proof remains unchanged",
+    "risk": "Synthetic green never establishes private-source coverage",
+    "default_sha256": "da294aadfc0e99cbe109aba90f9fb86df65867cd32d3325d26a9e9a5b035e5bb"
+  },
+  {
+    "workflow": "windows-source-admission.yml",
+    "status": "blocked",
+    "group": "windows-admission",
+    "implementation": "LPAC receiver + source handoff + role_signer.py",
+    "identity": "windows-source-admission ref, role identities and capsule bindings",
+    "needs": "Bind selection into both encrypted capsules, OIDC roles and audit contracts",
+    "risk": "Changing only producer commands would permit mismatched producer/verifier evidence",
+    "default_sha256": "70bec21db59cdcd7e2d63b53132968cd64740dc80026f5676ecaf58cbd73908f"
+  }
+]

@@ -1,0 +1,75 @@
+# Workflow selection inventory
+
+Reviewed against origin/main 59fd4d0ce6b53c0b4b5d1ff4263341a7538a2785.
+The table covers every workflow in this repository, including reusable jobs.
+`core-three-platform` is the supported shared path. Its `all` matrix and full
+pipeline remain unchanged; opt-in machines and target IDs are diagnostic.
+
+## Integration decision
+
+The remaining source-executing workflows have distinct authenticated request,
+confinement and admission contracts. They cannot safely gain a local input-only
+adapter: each producer, verifier, sealed request and admission consumer must bind
+the same validated selection. This lane leaves those workflows byte-identical
+rather than expose an input that is ignored or can produce full-scope evidence.
+Their split is **blocked, not implemented**. The owner must schedule the listed
+contract migrations and independent reviews before claiming universal selection.
+All migrations must import `diagnostic.selection`, resolve through
+`diagnostic.target_map` after verified acquisition, retain capture-only private
+names, bind diagnostic scope before project execution, and refuse admission.
+
+`desktop-tauri-smoke`, `development-feedback-smoke`, Linux/Windows confinement
+proofs and `macos-reviewed-build` are source-free at this base: their names do
+not imply a private core run. Appium/future-stage probes are source-inert and
+explicitly non-passing, not device coverage. Reader/bootstrap jobs either do not
+read content or explicitly never execute it. Their fixed safety checks cannot
+be replaced with arbitrary Cargo tests.
+
+`machines/workflows.json` is the executable inventory. `test_workflow_inventory.py`
+requires complete workflow coverage and hashes every unchanged workflow's bytes.
+Adding a workflow or changing a deferred workflow requires a fresh classification
+and review; the hash is default-preservation evidence, not security admission.
+
+## Workflow-by-workflow assessment
+
+| Workflow | Decision | Implementation / identity allowlist | Integration needed / risk |
+| --- | --- | --- | --- |
+| appium-ci.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| attestation-probe.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| baselines-prepare.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| capsule-vectors.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| ci-future-stages.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| core-build-diagnostic-return.yml | blocked | macos_feedback_producer.py + feedback_request.py; PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request | Version signed request and encrypted return schemas to bind platforms and anonymous IDs; Current exact-field requests and fixed profiles do not bind selections; replay risk |
+| core-dependency-checks.yml | not-applicable | linux_source_build.py dependency-preflight and fixed scanners; Core reusable caller identity or public main/untrusted; protected read environments | No selectable product test suite: scans committed dependency inputs only; Unit-test IDs cannot substitute for dependency security checks |
+| core-linux-quick-return.yml | blocked | linux_source_build.py + linux_session.py + gate_table.py; TIERS and WORKFLOW_PATH; admission main/untrusted, quick untrusted | Resolve after lease inside worker; scope bind receipts and audits; add runner arms; Existing gate reconciliation admits fixed full coverage; partial receipts cannot pass |
+| core-rust-format-return.yml | blocked | macos_feedback_producer.py + feedback_request.py; PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request | Version signed request and encrypted return schemas to bind platforms and anonymous IDs; Current exact-field requests and fixed profiles do not bind selections; replay risk |
+| core-three-platform.yml | supported | kit/ci/three_platform.py + trusted_acquisition.go; Exact core-three-platform workflow on main; source-read-core bindings | Shared selection and private map implemented; new machines diagnostic; Source execution and mobile product smoke require separate authorised evidence |
+| desktop-tauri-smoke.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| development-feedback-smoke.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| devlane-encrypted.yml | blocked | kit/devlane bundle.py + fetch.py + profiles.py + public_audit.py; devlane-encrypted main; authenticated bundle binds platform/profile/control | Extend bundle AAD, coordinator request, worker profiles and acceptance/audit schemas; Public control cannot safely override a sealed bundle profile or single platform |
+| devlane-synthetic.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| lane-h-capsule-attester.yml | blocked | LPAC receiver + source handoff + role_signer.py; windows-source-admission ref, role identities and capsule bindings | Bind selection into both encrypted capsules, OIDC roles and audit contracts; Changing only producer commands would permit mismatched producer/verifier evidence |
+| lane-h-linux-fetch-encrypt.yml | blocked | LPAC receiver + source handoff + role_signer.py; windows-source-admission ref, role identities and capsule bindings | Bind selection into both encrypted capsules, OIDC roles and audit contracts; Changing only producer commands would permit mismatched producer/verifier evidence |
+| lane-h-windows-receiver.yml | blocked | LPAC receiver + source handoff + role_signer.py; windows-source-admission ref, role identities and capsule bindings | Bind selection into both encrypted capsules, OIDC roles and audit contracts; Changing only producer commands would permit mismatched producer/verifier evidence |
+| linux-confinement-diagnostic.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| linux-confinement.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| linux-source-admission.yml | blocked | linux_source_build.py + linux_session.py + gate_table.py; TIERS and WORKFLOW_PATH; admission main/untrusted, quick untrusted | Resolve after lease inside worker; scope bind receipts and audits; add runner arms; Existing gate reconciliation admits fixed full coverage; partial receipts cannot pass |
+| macos-cache-proof.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| macos-capability.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| macos-core-bootstrap.yml | not-applicable | macos_core_bootstrap.py / macos_source_reader.py + public audit; macos_public_audit source-reader configuration, fixed workflow/ref/settings | Token/lease/signature probe only; source-execution=not-run, no product test suite; Adding Cargo execution would cross an explicitly non-executing credential boundary |
+| macos-core-contract.yml | blocked | macos_core_contract.py + macos_public_audit.py; CORE_CONTRACT_WORKFLOW_PATH, main-only reviewed candidate/base | Resolve inside reviewed child; extend expected operations, scope and Summary audit; Fixed full-contract public record has no diagnostic scope and cannot admit a subset |
+| macos-reviewed-build.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| macos-rules-bootstrap.yml | not-applicable | Rules-source bootstrap and credential scope probes; rules-source-read; source-reader configuration binds separate rules concern | Not a core-source execution workflow and no selectable product tests; Core target-map resolver must not be applied to the rules source concern |
+| macos-rules-reader-preflight.yml | not-applicable | Rules-source bootstrap and credential scope probes; rules-source-read; source-reader configuration binds separate rules concern | Not a core-source execution workflow and no selectable product tests; Core target-map resolver must not be applied to the rules source concern |
+| macos-rust-toolchain-smoke.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| macos-source-reader-preflight.yml | not-applicable | macos_core_bootstrap.py / macos_source_reader.py + public audit; macos_public_audit source-reader configuration, fixed workflow/ref/settings | Token/lease/signature probe only; source-execution=not-run, no product test suite; Adding Cargo execution would cross an explicitly non-executing credential boundary |
+| node-lock-smoke.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| performance-shadow.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| pr-lint.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| source-ci.yml | blocked | ci-kit validate.yml pinned at fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303; External pinned request API validates request_digest, selector and platforms | Evolve pinned kit request API, acquisition-side private map and diagnostic admission guard; Adding a local tests input without upstream consumption would silently ignore it |
+| windows-attestation-permission-probe.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| windows-confinement-diagnostic.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| windows-confinement.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| windows-handoff-synthetic.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| windows-native-preflight.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
+| windows-source-admission.yml | blocked | LPAC receiver + source handoff + role_signer.py; windows-source-admission ref, role identities and capsule bindings | Bind selection into both encrypted capsules, OIDC roles and audit contracts; Changing only producer commands would permit mismatched producer/verifier evidence |
