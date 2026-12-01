@@ -85,8 +85,8 @@
     "group": "feedback-return",
     "implementation": "macos_feedback_producer.py + feedback_request.py",
     "identity": "PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request",
-    "needs": "Version signed request and encrypted return schemas to bind platforms and anonymous IDs",
-    "risk": "Current exact-field requests and fixed profiles do not bind selections; replay risk",
+    "needs": "Keep the reviewed whitespace-patch profile; selected Cargo tests use the separate migrated build-diagnostic return",
+    "risk": "A test result cannot satisfy the format collector guarantee that only a reviewed-path whitespace patch is released",
     "default_sha256": "3daba2df520507cefbf6eeb9b28279445c72f03f5e85d8b0662de200712ee21f"
   },
   {
@@ -125,8 +125,8 @@
     "group": "encrypted-bundle",
     "implementation": "kit/devlane bundle.py + fetch.py + profiles.py + public_audit.py",
     "identity": "devlane-encrypted main; authenticated bundle binds platform/profile/control",
-    "needs": "Extend bundle AAD, coordinator request, worker profiles and acceptance/audit schemas",
-    "risk": "Public control cannot safely override a sealed bundle profile or single platform",
+    "needs": "Producer-created AAD/inner-schema revision and reviewed source projection containing the private target map",
+    "risk": "Public selection cannot override the authenticated platform/profile or fixed candidate/baseline source projection",
     "default_sha256": "04c4118b9ed0bae7f7a367e278f376b4d09625afe2eefb91af9ba95d2f561fc4"
   },
   {
@@ -145,8 +145,8 @@
     "group": "windows-admission",
     "implementation": "LPAC receiver + source handoff + role_signer.py",
     "identity": "windows-source-admission ref, role identities and capsule bindings",
-    "needs": "Bind selection into both encrypted capsules, OIDC roles and audit contracts",
-    "risk": "Changing only producer commands would permit mismatched producer/verifier evidence",
+    "needs": "Version signed role subject and Python/C# capsule CBOR manifest, then add a distinct LPAC diagnostic plan and admission refusal",
+    "risk": "Python-only schema extension fails native decoding; accepting unknown fields or lowering full 15/18-gate count weakens authenticated full-workload identity",
     "default_sha256": "192d78328f8bf093a68bef0f1dd323a88772e2929d79c92b24a8864d17c1b48c"
   },
   {
@@ -155,8 +155,8 @@
     "group": "windows-admission",
     "implementation": "LPAC receiver + source handoff + role_signer.py",
     "identity": "windows-source-admission ref, role identities and capsule bindings",
-    "needs": "Bind selection into both encrypted capsules, OIDC roles and audit contracts",
-    "risk": "Changing only producer commands would permit mismatched producer/verifier evidence",
+    "needs": "Version signed role subject and Python/C# capsule CBOR manifest, then add a distinct LPAC diagnostic plan and admission refusal",
+    "risk": "Python-only schema extension fails native decoding; accepting unknown fields or lowering full 15/18-gate count weakens authenticated full-workload identity",
     "default_sha256": "70bd1ad9f76794b7b3e73fcb0ac3c4ff2299c10ad54fa425c8fbd014d2ce34eb"
   },
   {
@@ -165,8 +165,8 @@
     "group": "windows-admission",
     "implementation": "LPAC receiver + source handoff + role_signer.py",
     "identity": "windows-source-admission ref, role identities and capsule bindings",
-    "needs": "Bind selection into both encrypted capsules, OIDC roles and audit contracts",
-    "risk": "Changing only producer commands would permit mismatched producer/verifier evidence",
+    "needs": "Version signed role subject and Python/C# capsule CBOR manifest, then add a distinct LPAC diagnostic plan and admission refusal",
+    "risk": "Python-only schema extension fails native decoding; accepting unknown fields or lowering full 15/18-gate count weakens authenticated full-workload identity",
     "default_sha256": "a6033b3c5dd1748bd4e55fa0dc4da82e40cd3ccfeee6b0fcc3ba3f88e165bde3"
   },
   {
@@ -325,8 +325,8 @@
     "group": "external-kit",
     "implementation": "ci-kit validate.yml pinned at fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303",
     "identity": "External pinned request API validates request_digest, selector and platforms",
-    "needs": "Evolve pinned kit request API, acquisition-side private map and diagnostic admission guard",
-    "risk": "Adding a local tests input without upstream consumption would silently ignore it",
+    "needs": "Review upstream ci-kit workflow_call/request API and admission schema before changing the immutable reusable-workflow pin",
+    "risk": "Pinned upstream has no tests/scope input; local forwarding is rejected or ignored and cannot bind selection inside verified acquisition",
     "default_sha256": "141643e5305782395a9fa418dfadbf509973dad11ec0428951861862d50b002c"
   },
   {
@@ -385,8 +385,8 @@
     "group": "windows-admission",
     "implementation": "LPAC receiver + source handoff + role_signer.py",
     "identity": "windows-source-admission ref, role identities and capsule bindings",
-    "needs": "Bind selection into both encrypted capsules, OIDC roles and audit contracts",
-    "risk": "Changing only producer commands would permit mismatched producer/verifier evidence",
+    "needs": "Version signed role subject and Python/C# capsule CBOR manifest, then add a distinct LPAC diagnostic plan and admission refusal",
+    "risk": "Python-only schema extension fails native decoding; accepting unknown fields or lowering full 15/18-gate count weakens authenticated full-workload identity",
     "default_sha256": "70bec21db59cdcd7e2d63b53132968cd64740dc80026f5676ecaf58cbd73908f"
   }
 ]
