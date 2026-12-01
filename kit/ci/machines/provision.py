@@ -9,6 +9,8 @@ import urllib.request
 import linux_qualification
 from machines.catalog import CONTAINERS
 
+# Container jobs run unprivileged (like hosted runners); only provisioning uses sudo.
+PRIVILEGED = ['sudo', '-n']
 PACKAGES = {
     "fedora": ["dnf", "install", "-y", "gcc", "gcc-c++", "make", "pkgconf-pkg-config",
                "openssl-devel", "gtk3-devel", "webkit2gtk4.1-devel", "libsoup3-devel",
@@ -29,11 +31,11 @@ PACKAGES = {
 def libraries(capture, directory, machine):
     if machine in CONTAINERS:
         if machine == "debian":
-            capture.run(["apt-get", "update"], directory, timeout=300)
+            capture.run([*PRIVILEGED, "apt-get", "update"], directory, timeout=300)
         if machine == "opensuse":
-            capture.run(["zypper", "--non-interactive", "install", "--force-resolution",
-                         "gawk"], directory, timeout=900)
-        capture.run(PACKAGES[machine], directory, timeout=900)
+            capture.run([*PRIVILEGED, "zypper", "--non-interactive", "install",
+                         "--force-resolution", "gawk"], directory, timeout=900)
+        capture.run([*PRIVILEGED, *PACKAGES[machine]], directory, timeout=900)
     elif machine in ("linux-arm", "android"):
         capture.run(["sudo", "-n", "apt-get", "update"], directory, timeout=300)
         capture.run(["sudo", "-n", "apt-get", "install", "-y", "--no-install-recommends",

@@ -194,10 +194,14 @@ class MachineTests(unittest.TestCase):
             capture = Mock()
             provision.libraries(capture, Path("state"), machine)
             commands = [call.args[0] for call in capture.run.call_args_list]
-            self.assertIn(provision.PACKAGES[machine], commands)
+            sudo = ["sudo", "-n"]
+            self.assertIn(sudo + provision.PACKAGES[machine], commands)
+            # Package installation is the only privileged step; the check runs unprivileged.
+            for command in commands[:-1]:
+                self.assertEqual(command[:2], sudo)
             if machine == "opensuse":
-                self.assertEqual(commands[0], ["zypper", "--non-interactive", "install",
-                                               "--force-resolution", "gawk"])
+                self.assertEqual(commands[0], sudo + ["zypper", "--non-interactive", "install",
+                                                      "--force-resolution", "gawk"])
                 self.assertTrue({"gcc", "gcc-c++", "make"}.issubset(commands[1]))
                 self.assertNotIn("devel_basis", commands[0])
             self.assertEqual(commands[-1], ["pkg-config", "--exists", "gtk+-3.0",

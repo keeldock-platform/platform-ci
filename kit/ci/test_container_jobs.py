@@ -39,6 +39,7 @@ class LiteralContainerTests(unittest.TestCase):
                 self.assertIn("    runs-on: ubuntu-24.04\n", block)
                 self.assertIn("    permissions: {}\n", block)
                 self.assertIn("      VALIDATION_MACHINE: " + machine + "\n", block)
+                self.assertIn("      KD_RUN_AS: sudo -n -E -H -u ci --\n", block)
                 self.assertIn("    timeout-minutes: " + str(
                     catalog.TIMEOUTS[machine][prefix == "synthetic"]) + "\n", block)
                 if prefix == "core":  # label follows scope: DIAGNOSTIC only for partial runs
@@ -58,6 +59,13 @@ class LiteralContainerTests(unittest.TestCase):
             self.assertNotIn("matrix.container", jobs[job])
             steps = jobs[job].split("    steps: &" + anchor, 1)[1]
             self.assertNotIn("matrix.machine", steps)
+        steps = text.split("    steps: &core_steps", 1)[1].split("  core-macos:", 1)[0]
+        self.assertEqual(text.count("useradd --create-home --uid 1001"), 2)
+        self.assertEqual(text.count('run: $KD_RUN_AS env "PATH=$PATH" python -B '
+                                    'kit/ci/three_platform.py'), 2)
+        self.assertNotIn("KD_RUN_AS", text.split("  core:\n", 1)[1].split("    steps:", 1)[0])
+        self.assertNotIn("--user", text)  # root bootstrap, then unprivileged execution
+        self.assertIn("python -B kit/ci/three_platform.py --provision-linux", steps)
         for job, anchor in (("core-macos", "core_steps"), ("synthetic-macos", "synthetic_steps")):
             self.assertIn("    steps: *" + anchor + "\n", jobs[job])
             self.assertIn("      max-parallel: 1\n", jobs[job])

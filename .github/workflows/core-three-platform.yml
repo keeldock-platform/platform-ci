@@ -112,20 +112,29 @@ jobs:
         run: |
           set -euo pipefail
           if command -v dnf >/dev/null; then
-            dnf install -y bash python3 git curl tar gzip xz findutils which openssh-clients
+            dnf install -y bash python3 git curl tar gzip xz findutils which openssh-clients sudo shadow-utils
           elif command -v pacman >/dev/null; then
-            pacman -Syu --noconfirm --needed bash python git curl tar gzip xz findutils which openssh
+            pacman -Syu --noconfirm --needed bash python git curl tar gzip xz findutils which openssh sudo shadow
           elif command -v zypper >/dev/null; then
-            zypper --non-interactive install bash python3 git curl tar gzip xz findutils which openssh
+            zypper --non-interactive install bash python3 git curl tar gzip xz findutils which openssh sudo shadow
           else
             apt-get update
-            apt-get install -y bash python3 git curl ca-certificates tar gzip xz-utils openssh-client
+            apt-get install -y bash python3 git curl ca-certificates tar gzip xz-utils openssh-client sudo passwd
           fi
           export HOME=/root
           printf 'HOME=/root\n' >> "$GITHUB_ENV"
           printf 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' >> "$GITHUB_ENV"
           ln -sf "$(command -v python3)" /usr/local/bin/python
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          # Everything after this step runs as an unprivileged user (uid 1001, the hosted
+          # runner's uid, so the mounted workspace and temp stay writable); root would
+          # bypass file permission checks that hosted runners enforce.
+          useradd --create-home --uid 1001 --shell /bin/bash ci
+          install -d -m 0755 /etc/sudoers.d
+          grep -Eq '^[#@]includedir /etc/sudoers.d' /etc/sudoers || echo '@includedir /etc/sudoers.d' >> /etc/sudoers
+          echo 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci
+          chmod 0440 /etc/sudoers.d/ci
       - name: Fetch exact public control
         shell: bash
         env:
@@ -181,7 +190,9 @@ jobs:
           REVIEWED_BASE_SHA: ${{ vars.CORE_THREE_PLATFORM_BASE_SHA }}
           REVIEWED_SOURCE_MAP_SHA256: ${{ vars.CORE_THREE_PLATFORM_SOURCE_MAP_SHA256 }}
           REVIEWED_ACTOR: ${{ vars.CORE_THREE_PLATFORM_ACTOR }}
-        run: python -B kit/ci/three_platform.py
+        # KD_RUN_AS is empty on hosted runners and the unprivileged-user switch in containers.
+        # shellcheck disable=SC2086
+        run: $KD_RUN_AS env "PATH=$PATH" python -B kit/ci/three_platform.py
       - name: Upload exact sealed failure diagnostics
         if: ${{ failure() && (steps.execute.outputs.sealed == 'true' || steps.linux-provision.outputs.sealed == 'true') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -267,20 +278,29 @@ jobs:
         run: |
           set -euo pipefail
           if command -v dnf >/dev/null; then
-            dnf install -y bash python3 git curl tar gzip xz findutils which openssh-clients
+            dnf install -y bash python3 git curl tar gzip xz findutils which openssh-clients sudo shadow-utils
           elif command -v pacman >/dev/null; then
-            pacman -Syu --noconfirm --needed bash python git curl tar gzip xz findutils which openssh
+            pacman -Syu --noconfirm --needed bash python git curl tar gzip xz findutils which openssh sudo shadow
           elif command -v zypper >/dev/null; then
-            zypper --non-interactive install bash python3 git curl tar gzip xz findutils which openssh
+            zypper --non-interactive install bash python3 git curl tar gzip xz findutils which openssh sudo shadow
           else
             apt-get update
-            apt-get install -y bash python3 git curl ca-certificates tar gzip xz-utils openssh-client
+            apt-get install -y bash python3 git curl ca-certificates tar gzip xz-utils openssh-client sudo passwd
           fi
           export HOME=/root
           printf 'HOME=/root\n' >> "$GITHUB_ENV"
           printf 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' >> "$GITHUB_ENV"
           ln -sf "$(command -v python3)" /usr/local/bin/python
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          # Everything after this step runs as an unprivileged user (uid 1001, the hosted
+          # runner's uid, so the mounted workspace and temp stay writable); root would
+          # bypass file permission checks that hosted runners enforce.
+          useradd --create-home --uid 1001 --shell /bin/bash ci
+          install -d -m 0755 /etc/sudoers.d
+          grep -Eq '^[#@]includedir /etc/sudoers.d' /etc/sudoers || echo '@includedir /etc/sudoers.d' >> /etc/sudoers
+          echo 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci
+          chmod 0440 /etc/sudoers.d/ci
       - name: Fetch exact public control
         shell: bash
         env:
@@ -322,7 +342,8 @@ jobs:
       - name: Qualify synthetic capture and execution
         id: qualify
         shell: bash
-        run: python -B kit/ci/three_platform.py
+        # shellcheck disable=SC2086
+        run: $KD_RUN_AS env "PATH=$PATH" python -B kit/ci/three_platform.py
       - name: Upload exact sealed diagnostics
         if: ${{ always() && (steps.qualify.outputs.sealed == 'true' || steps.linux-provision.outputs.sealed == 'true') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -362,6 +383,7 @@ jobs:
     permissions: {}
     env:
       VALIDATION_MACHINE: fedora
+      KD_RUN_AS: sudo -n -E -H -u ci --
     steps: *core_steps
   core-arch:
     needs: source-selection
@@ -379,6 +401,7 @@ jobs:
     permissions: {}
     env:
       VALIDATION_MACHINE: arch
+      KD_RUN_AS: sudo -n -E -H -u ci --
     steps: *core_steps
   core-debian:
     needs: source-selection
@@ -396,6 +419,7 @@ jobs:
     permissions: {}
     env:
       VALIDATION_MACHINE: debian
+      KD_RUN_AS: sudo -n -E -H -u ci --
     steps: *core_steps
   core-opensuse:
     needs: source-selection
@@ -413,6 +437,7 @@ jobs:
     permissions: {}
     env:
       VALIDATION_MACHINE: opensuse
+      KD_RUN_AS: sudo -n -E -H -u ci --
     steps: *core_steps
   synthetic-fedora:
     needs: synthetic-selection
@@ -429,6 +454,7 @@ jobs:
     permissions: {}
     env:
       VALIDATION_MACHINE: fedora
+      KD_RUN_AS: sudo -n -E -H -u ci --
     steps: *synthetic_steps
   synthetic-arch:
     needs: synthetic-selection
@@ -445,6 +471,7 @@ jobs:
     permissions: {}
     env:
       VALIDATION_MACHINE: arch
+      KD_RUN_AS: sudo -n -E -H -u ci --
     steps: *synthetic_steps
   synthetic-debian:
     needs: synthetic-selection
@@ -461,6 +488,7 @@ jobs:
     permissions: {}
     env:
       VALIDATION_MACHINE: debian
+      KD_RUN_AS: sudo -n -E -H -u ci --
     steps: *synthetic_steps
   synthetic-opensuse:
     needs: synthetic-selection
@@ -477,6 +505,7 @@ jobs:
     permissions: {}
     env:
       VALIDATION_MACHINE: opensuse
+      KD_RUN_AS: sudo -n -E -H -u ci --
     steps: *synthetic_steps
   admission:
     needs: [source-selection, core, core-macos, core-fedora, core-arch, core-debian, core-opensuse]
