@@ -14,7 +14,8 @@ def require_full_manifest(manifest):
         raise ValueError("diagnostic-manifest")
     binding = manifest["binding"]
     if (binding.get("mode") != "source" or binding.get("scope") != "full"
-            or binding.get("platforms") != list(RUNNERS) or binding.get("targets") != []):
+            or binding.get("platforms") != list(RUNNERS) or binding.get("targets") != []
+            or binding.get("target_ids") != []):
         raise ValueError("diagnostic-not-admission")
     return binding
 

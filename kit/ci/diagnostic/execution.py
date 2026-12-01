@@ -4,6 +4,7 @@ import platform
 
 import linux_qualification
 import production_profile
+from diagnostic import target_map
 
 
 def prepare(capture, directory):
@@ -24,6 +25,15 @@ def command(target):
 
 
 def run(capture, project, selection, stage):
+    resolved = []
+
+    def resolve():
+        target_map.resolve(project, selection, capture)
+        resolved.append(True)
+
+    stage("diagnostic-targets", resolve)
+    if not resolved:
+        return
     for index, target in enumerate(selection["targets"]):
         cwd = project if target["workspace"] == "root" else project / "runtime"
         argv = command(target)
@@ -33,5 +43,6 @@ def run(capture, project, selection, stage):
 
 
 def required_stages(selection):
-    return {"helpers", "trusted-wrapper", "acquisition", "toolchains", "source-close"} | {
-        "diagnostic-test-" + str(index + 1) for index in range(len(selection["targets"]))}
+    return {"helpers", "trusted-wrapper", "acquisition", "toolchains", "source-close",
+            "diagnostic-targets"} | {
+        "diagnostic-test-" + str(index + 1) for index in range(len(selection["target_ids"]))}

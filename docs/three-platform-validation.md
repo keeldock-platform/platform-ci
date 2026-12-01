@@ -9,15 +9,41 @@ Manual `mode=source` dispatch also accepts two optional inputs on every platform
 
 - `platforms`: `all` (default), or comma-separated `linux`, `windows`, `macos` in any
   order, with no duplicates or spaces. Only selected runners enter the source matrix.
-- `tests`: empty (default), or up to ten comma-separated `workspace:crate` targets.
-  Workspace is `root` or `runtime`; a target may end with ` --lib` or
-  ` --test name`. For example: `runtime:keeldock-service-store`,
-  `runtime:keeldock-host-core --test root_lease_windows`, or `root:keeldock-host-api`.
-  Crates use 1–64 lowercase ASCII letters, digits, underscores or hyphens, beginning
-  with a letter or digit. Test names use 1–64 lowercase ASCII letters, digits or
-  underscores. Separators and option spaces must match these examples exactly.
+- `tests`: empty (default), or up to ten distinct comma-separated anonymous IDs
+  matching `t[0-9]{2}`, for example `t01,t07`. No whitespace or descriptive IDs.
+  Dispatch values and API metadata are public: never enter
+  crate names, test names or other private text into this input, including invalid input.
 
-The credential-free `source-selection` job validates both inputs before publishing
+The private source commit must contain `ci/diagnostic-targets.json`. This file is never
+copied into the public control repository. After verified acquisition succeeds, the
+trusted wrapper reads it as bounded data inside fixed-label stage handling, before any
+selected project command runs. Missing/invalid maps and unknown IDs fail closed, retain
+source cleanup and encrypted sealing, and publish no private error detail.
+
+Private map schema (UTF-8 JSON, at most 65,536 bytes):
+
+| Field | Exact requirement |
+| --- | --- |
+| Root | Exactly `schema_version` and `targets`; duplicate JSON keys at any depth refuse. |
+| `schema_version` | Integer `1` (booleans refuse). |
+| `targets` | Object with 1–100 distinct keys matching `t[0-9]{2}`. |
+| Every entry | Exactly `workspace`, `crate`, `kind`, plus `name` only when kind is `test`. |
+| `workspace` | Exactly `root` or `runtime`. |
+| `crate` | String matching `[a-z0-9][a-z0-9_-]{0,63}`. |
+| `kind` | Exactly `package`, `lib` or `test`. |
+| `name` | Required only for `test`; string matching `[a-z0-9_]{1,64}`. |
+
+All entries are validated, including unselected entries. No command strings, argv,
+paths, additional options or unknown fields are allowed. `package` selects the Cargo
+package default, `lib` adds `--lib`, and `test` adds only `--test name`. Unknown-ID
+exceptions identify only the anonymous ID; other map errors are fixed refusal codes.
+The fixed file and its `ci` parent must be ordinary non-linked, non-reparse paths in
+the verified checkout; the opened regular file is checked against its original identity.
+No mapping is read on a default full run or before successful acquisition.
+
+The credential-free `source-selection` job reads the bounded provider event file,
+so even rejected input is never copied into a step env preamble. It validates both
+inputs before publishing
 the runner matrix. The trusted Python wrapper validates them again before acquiring
 source. It constructs argument lists and never evaluates shell text. Invalid inputs
 fail closed with fixed public refusal labels. Parser, workflow inventory and execution
@@ -35,7 +61,8 @@ preparation blocks target execution. Source authority and lease cleanup are unch
 
 Any selected tests or fewer than three platforms make the run **DIAGNOSTIC**. Source
 job names and job summaries say so; the encrypted manifest binding records
-`scope: diagnostic`, canonical `platforms` and structured `targets` (workspace, crate,
+`scope: diagnostic`, canonical `platforms`, anonymous `target_ids` and resolved
+structured `targets` (workspace, crate,
 argument list). The default is `scope: full`, all three platforms and an empty target
 list, with the existing full pipeline and Cargo arguments unchanged. A platform-only
 subset still runs that full pipeline on its selected runners.
@@ -48,7 +75,7 @@ There is currently no automated consumer of the three-platform encrypted manifes
 decrypted manifest; it refuses diagnostic, missing-scope and inconsistent scope
 fields and is necessary, but insufficient, for admission. Any future admission
 consumer must use that guard and require `scope == full`, all three platforms,
-empty targets and every existing full-stage result; missing scope or diagnostic scope
+empty target IDs/targets and every existing full-stage result; missing scope or diagnostic scope
 must refuse admission. No secret, environment, permission or approval binding changes.
 Synthetic publication observers use `diagnostic.audit.require_synthetic_job_inventory`
 to validate the three synthetic jobs and the skipped source jobs, including the new
@@ -57,16 +84,17 @@ when checking historical evidence. GitHub returns the source job's unevaluated n
 expression when its dependency is skipped; only that exact reviewed expression is
 accepted, and only with a skipped conclusion, no runner and no steps.
 
-The dispatch-input trust boundary is the public workflow → trusted Python parser →
-captured Cargo argv. Source credentials still reach only the acquisition bridge.
+The dispatch-input trust boundary is public anonymous IDs → trusted Python parser →
+verified private map → captured Cargo argv. Source credentials still reach only the
+acquisition bridge.
 The scope and inventory guards have positive and refusal cases in `test_diagnostic.py`.
 
 | Threat | Control retained or added |
 | --- | --- |
 | Spoofing | Main, actor, SHA, source-map and signer checks stay mandatory. |
 | Tampering | Fixed runner list, bounded target grammar, argv lists and explicit scope guard. |
-| Repudiation | The encrypted manifest retains run identities and records the canonical selection. |
-| Disclosure | Existing capture/sealing stays; public scope summaries contain no target names. |
+| Repudiation | Encrypted run identities and canonical selection. |
+| Disclosure | Anonymous IDs in dispatch; no raw input env; names stay in encrypted capture. |
 | Denial of service | Ten targets maximum, bounded input lengths and existing deadlines. |
 | Elevation | No new credentials, permission or environment; failed trusted setup blocks targets. |
 

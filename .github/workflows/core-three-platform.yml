@@ -39,7 +39,7 @@ on:
       tests:
         type: string
         default: ''
-        description: Source diagnostic targets (comma-separated workspace:crate [--lib | --test name])
+        description: Anonymous private target IDs only (comma-separated t01,t07; maximum ten)
 permissions: {}
 concurrency:
   group: three-platform-${{ inputs.mode || 'synthetic' }}-${{ github.ref }}
@@ -128,8 +128,6 @@ jobs:
         shell: bash
         env:
           VALIDATION_MODE: source
-          VALIDATION_PLATFORMS: ${{ inputs.platforms }}
-          VALIDATION_TESTS: ${{ inputs.tests }}
         run: python -B kit/ci/diagnostic/selection.py
   core:
     needs: source-selection
@@ -178,16 +176,12 @@ jobs:
         shell: bash
         env:
           VALIDATION_MODE: source
-          VALIDATION_PLATFORMS: ${{ inputs.platforms }}
-          VALIDATION_TESTS: ${{ inputs.tests }}
         run: python -B kit/ci/three_platform.py --provision-linux
       - name: Run reviewed main-only private pack
         id: execute
         shell: bash
         env:
           VALIDATION_MODE: source
-          VALIDATION_PLATFORMS: ${{ inputs.platforms }}
-          VALIDATION_TESTS: ${{ inputs.tests }}
           SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
           SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
           SOURCE_SHA: ${{ inputs.source_sha }}

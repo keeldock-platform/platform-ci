@@ -5,13 +5,11 @@ import os
 import re
 
 RUNNERS = {"linux": "ubuntu-24.04", "windows": "windows-2025", "macos": "macos-15"}
-TARGET = re.compile(
-    r"(root|runtime):([a-z0-9][a-z0-9_-]{0,63})(?: (--lib)| --test ([a-z0-9_]{1,64}))?"
-)
+TARGET_ID = re.compile(r"t[0-9]{2}")
 
 
 def parse(platforms="all", tests=""):
-    """Accept comma-separated platforms and at most ten comma-separated cargo targets."""
+    """Accept platforms and at most ten distinct anonymous target IDs; never private names."""
     if not isinstance(platforms, str) or len(platforms) > 32:
         raise ValueError("diagnostic-platforms")
     chosen = list(RUNNERS) if platforms == "all" else platforms.split(",")
@@ -19,26 +17,35 @@ def parse(platforms="all", tests=""):
             or any(item not in RUNNERS for item in chosen)):
         raise ValueError("diagnostic-platforms")
     chosen = [item for item in RUNNERS if item in chosen]
-    if not isinstance(tests, str) or len(tests) > 2048:
+    if not isinstance(tests, str) or len(tests) > 39:
         raise ValueError("diagnostic-targets")
-    targets = []
     parts = tests.split(",") if tests else []
-    if len(parts) > 10:
+    if len(parts) > 10 or len(parts) != len(set(parts)):
         raise ValueError("diagnostic-targets")
-    for part in parts:
-        match = TARGET.fullmatch(part)
-        if match is None:
-            raise ValueError("diagnostic-targets")
-        workspace, crate, library, test = match.groups()
-        args = ["--lib"] if library else ["--test", test] if test else []
-        targets.append({"workspace": workspace, "crate": crate, "args": args})
-    return {"scope": "diagnostic" if targets or len(chosen) < 3 else "full",
-            "platforms": chosen, "targets": targets}
+    if any(TARGET_ID.fullmatch(part) is None for part in parts):
+        raise ValueError("diagnostic-targets")
+    return {"scope": "diagnostic" if parts or len(chosen) < 3 else "full",
+            "platforms": chosen, "target_ids": parts, "targets": []}
+
+
+def dispatch_inputs(environment):
+    # Avoid runner env preambles even for invalid dispatch text. The public event
+    # itself must contain anonymous IDs only; already-public input cannot be hidden.
+    path = environment.get("GITHUB_EVENT_PATH")
+    if path and environment.get("VALIDATION_MODE") == "source":
+        with open(path, "rb") as source:
+            payload = source.read(1024 * 1024 + 1)
+        if len(payload) > 1024 * 1024:
+            raise ValueError("diagnostic-selection")
+        data = json.loads(payload)
+        if type(data) is not dict or type(data.get("inputs")) is not dict:
+            raise ValueError("diagnostic-selection")
+        return data["inputs"].get("platforms", "all"), data["inputs"].get("tests", "")
+    return environment.get("VALIDATION_PLATFORMS", "all"), environment.get("VALIDATION_TESTS", "")
 
 
 def from_environment(environment):
-    selection = parse(environment.get("VALIDATION_PLATFORMS", "all"),
-                      environment.get("VALIDATION_TESTS", ""))
+    selection = parse(*dispatch_inputs(environment))
     if environment.get("VALIDATION_MODE", "synthetic") != "source":
         if selection != parse():
             raise ValueError("diagnostic-source-only")
@@ -56,7 +63,7 @@ def publish(environment):
     with open(environment["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write("matrix=" + json.dumps(matrix(selection), separators=(",", ":")) + "\n")
         output.write("label=" + label + "\n")
-        output.write("targeted=" + ("true" if selection["targets"] else "false") + "\n")
+        output.write("targeted=" + ("true" if selection["target_ids"] else "false") + "\n")
     summary(selection, environment)
 
 
@@ -70,5 +77,5 @@ def summary(selection, environment):
 if __name__ == "__main__":
     try:
         publish(os.environ)
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, OSError):
         raise SystemExit("FAIL diagnostic-selection") from None

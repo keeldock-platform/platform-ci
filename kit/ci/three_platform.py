@@ -449,7 +449,7 @@ def full_pipeline(capture, project, stage, context):
 
 def execute():
     selection = diagnostic_selection.from_environment(os.environ)
-    targeted = bool(selection["targets"])
+    targeted = bool(selection["target_ids"])
     source_mode = os.environ.get("VALIDATION_MODE", "synthetic") == "source"
     assert os.environ.get("VALIDATION_MODE", "synthetic") in ("source", "synthetic")
     assert os.environ.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch", "pull_request")
