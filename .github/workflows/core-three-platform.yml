@@ -165,6 +165,7 @@ jobs:
             apt-get install -y python3 git curl ca-certificates tar gzip xz-utils openssh-client
           fi
           ln -sf "$(command -v python3)" /usr/local/bin/python
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Fetch exact public control
         shell: bash
         env:
@@ -290,6 +291,7 @@ jobs:
             apt-get install -y python3 git curl ca-certificates tar gzip xz-utils openssh-client
           fi
           ln -sf "$(command -v python3)" /usr/local/bin/python
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Fetch exact public control
         shell: bash
         env:

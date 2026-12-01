@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 from diagnostic import audit, selection
 from machines import catalog, execution, mobile_driver, provision
 import three_platform as wrapper
+import test_diagnostic as diagnostic_tests
 
 
 class MachineTests(unittest.TestCase):
@@ -78,6 +79,27 @@ class MachineTests(unittest.TestCase):
                 execution.guarded(Mock(), Path("source"), selection.parse("ios"), states, context)
             run.assert_not_called()
 
+    def test_every_native_machine_resolves_private_ids_inside_capture(self):
+        for machine in catalog.EXTRA:
+            helper = diagnostic_tests.SourceExecutionTests()
+            with tempfile.TemporaryDirectory() as temporary, self.subTest(machine=machine):
+                options = dict(environment={"VALIDATION_MACHINE": machine})
+
+                def mobile(capture, project, selected, stage, context):
+                    stage("mobile-" + selected + "-ci-script-required", lambda: None)
+                    stage("mobile-" + selected + "-build-launch-smoke", lambda: None)
+
+                with patch.object(provision, "prepare"), patch.object(execution, "mobile", mobile), \
+                        patch.object(execution, "desktop_smoke"):
+                    status, calls, binding = helper.execute_source(
+                        Path(temporary), "t01", machine, options)
+                self.assertEqual(status, 0, helper.public)
+                self.assertEqual(binding["scope"], "diagnostic")
+                self.assertEqual(binding["target_ids"], ["t01"])
+                self.assertTrue(any("fixture-crate" in argv for argv, cwd in calls))
+                self.assertNotIn("fixture-crate", helper.public)
+                self.assertNotIn("fixture_case", helper.public)
+
     def test_missing_mobile_script_is_typed_and_blocks_launch(self):
         for machine in ("ios", "android"):
             with tempfile.TemporaryDirectory() as temporary:
@@ -101,7 +123,8 @@ class MachineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             app = Path(temporary)
             options = dict(app=str(app), machine="ios", synthetic=False, sdk="", java="")
-            with patch.object(mobile_driver, "command") as command:
+            with patch.object(mobile_driver, "command") as command, \
+                    patch.object(mobile_driver, "prepare_device"):
                 mobile_driver.main(options)
             argv, cwd, env = command.call_args.args
             self.assertEqual(argv, ["bash", str(app / "scripts/mobile-ci.sh"), "ios"])

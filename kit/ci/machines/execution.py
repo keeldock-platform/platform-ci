@@ -22,7 +22,9 @@ def guarded(capture, project, selection, states, context):
 def mobile_project(project, machine):
     app = project / "runtime/apps/test-shell-mobile"
     script = app / "scripts/mobile-ci.sh"
-    if not script.is_file() or script.is_symlink():
+    parents = [project, *script.relative_to(project).parents]
+    if (not script.is_file() or script.is_symlink()
+            or any((project / parent).is_symlink() for parent in parents)):
         raise ValueError("mobile-ci-script-required")
     return app
 
@@ -94,6 +96,7 @@ def mobile(capture, project, machine, stage, context):
     def prepare():
         if context["source_mode"]:
             mobile_project(project, machine)
+            npm(capture, project)
             npm(capture, project / "runtime")
         else:
             npm(capture, app)

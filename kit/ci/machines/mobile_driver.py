@@ -10,7 +10,8 @@ import time
 
 
 def command(argv, cwd, env, timeout=600):
-    query = argv[0] == "xcrun" and "list" in argv or argv[0] == "adb" and "shell" in argv
+    query = (argv[0] == "xcrun" and any(item in argv for item in ("list", "create"))
+             or argv[0] == "adb" and "shell" in argv)
     result = subprocess.run(argv, cwd=cwd, env=env, check=True, timeout=timeout,
                             stdout=subprocess.PIPE if query else None)
     if query:
@@ -19,7 +20,7 @@ def command(argv, cwd, env, timeout=600):
 
 
 def environment(options):
-    env = dict(os.environ, RUSTUP_TOOLCHAIN="1.99.1")
+    env = dict(os.environ, RUSTUP_TOOLCHAIN="1.99.1", GITHUB_ACTIONS="true")
     if options["machine"] == "android":
         sdk, java = Path(options["sdk"]), Path(options["java"])
         assert sdk.is_absolute() and sdk.is_dir() and java.is_absolute() and java.is_dir()
@@ -32,11 +33,43 @@ def environment(options):
     return env
 
 
+def tauri(app, arguments, env, timeout=600):
+    cli = app / "node_modules/@tauri-apps/cli/tauri.js"
+    assert cli.is_file()
+    return command(["node", str(cli), *arguments], app, env, timeout=timeout)
+
+
+def prepare_device(app, env, machine):
+    if machine == "android":
+        manager = Path(env["ANDROID_HOME"]) / "cmdline-tools/latest/bin"
+        image = "system-images;android-35;google_apis;x86_64"
+        command([str(manager / "sdkmanager"), "emulator", image], app, env)
+        command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", "ci",
+                 "--package", image, "--device", "pixel_6"], app, env)
+        env["MOBILE_ANDROID_AVD"] = "ci"
+        return
+    data = json.loads(command(["xcrun", "simctl", "list", "devices", "available", "-j"],
+                              app, env))
+    devices = [device["udid"] for key, devices in data["devices"].items()
+               if "iOS" in key for device in devices
+               if device["isAvailable"] and device["state"] == "Shutdown"]
+    if devices:
+        env["MOBILE_IOS_UDID"] = devices[0]
+        return
+    runtimes = json.loads(command(["xcrun", "simctl", "list", "runtimes", "-j"], app, env))
+    types = json.loads(command(["xcrun", "simctl", "list", "devicetypes", "-j"], app, env))
+    runtime = next(item["identifier"] for item in runtimes["runtimes"]
+                   if item["isAvailable"] and item["name"].startswith("iOS "))
+    kind = next(item["identifier"] for item in types["devicetypes"]
+                if item["name"].startswith("iPhone "))
+    env["MOBILE_IOS_UDID"] = command(
+        ["xcrun", "simctl", "create", "CI", kind, runtime], app, env).decode().strip()
+
+
 def ios(app, env):
-    command(["cargo", "tauri", "ios", "init", "--ci"], app, env)
-    command(["cargo", "tauri", "ios", "build", "--debug", "--target", "aarch64-sim",
-             "--ci", "--", "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO"],
-            app, env, timeout=1800)
+    tauri(app, ["ios", "init", "--ci"], env)
+    tauri(app, ["ios", "build", "--debug", "--target", "aarch64-sim", "--ci", "--",
+                "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO"], env, timeout=1800)
     data = json.loads(command(["xcrun", "simctl", "list", "devices", "available", "-j"],
                               app, env))
     device = next(device["udid"] for key, devices in data["devices"].items()
@@ -63,9 +96,9 @@ def android(app, env):
     command([str(manager / "sdkmanager"), "emulator", image], app, env)
     command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", "ci",
              "--package", image, "--device", "pixel_6"], app, env)
-    command(["cargo", "tauri", "android", "init", "--ci"], app, env)
-    command(["cargo", "tauri", "android", "build", "--debug", "--target", "x86_64",
-             "--apk", "--ci"], app, env, timeout=1800)
+    tauri(app, ["android", "init", "--ci"], env)
+    tauri(app, ["android", "build", "--debug", "--target", "x86_64", "--apk", "--ci"], env,
+          timeout=1800)
     apks = list((app / "src-tauri/gen/android/app/build/outputs/apk").rglob("*.apk"))
     assert len(apks) == 1
     bundle = json.loads((app / "src-tauri/tauri.conf.json").read_text())["identifier"]
@@ -96,10 +129,9 @@ def main(options):
     assert machine in ("ios", "android")
     env = environment(options)
     if options["synthetic"]:
-        command(["cargo", "+1.99.1", "install", "tauri-cli", "--version", "2.13.0",
-                 "--locked"], app, env, timeout=1800)
         (ios if machine == "ios" else android)(app, env)
     else:
+        prepare_device(app, env, machine)
         command(["bash", str(app / "scripts/mobile-ci.sh"), machine], app, env, timeout=2400)
 
 

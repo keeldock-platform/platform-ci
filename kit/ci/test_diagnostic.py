@@ -127,6 +127,7 @@ class SourceExecutionTests(unittest.TestCase):
                "GITHUB_OUTPUT": str(root / "output"),
                "GITHUB_STEP_SUMMARY": str(root / "summary")}
         calls, manifests = [], []
+        env.update(options.get("environment", {}))
 
         def run(unused, argv, cwd, **kwargs):
             calls.append((argv, cwd))

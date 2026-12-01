@@ -279,6 +279,10 @@ project is required in Git. Android requires readable/writable hosted `/dev/kvm`
 the job enables it before source execution and supplies the hosted SDK/NDK and
 Java 17 paths only to the captured child. No Apple account or signing secret is used.
 Device UI journeys remain separate work.
+Before invoking the script the wrapper installs locked Node dependencies with
+lifecycle scripts disabled in both the repository root and `runtime/`. The script
+adds its Rust targets under the inherited Rust 1.99.1 toolchain. iOS always uses
+the arm64 `macos-15` runner; the Intel macOS arm is a separate desktop concern.
 
 Synthetic opt-in runs use public fixtures, no source credentials, and the same
 capture/age uploader. They qualify the native tool installs and public desktop
