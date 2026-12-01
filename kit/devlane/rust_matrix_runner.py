@@ -345,7 +345,7 @@ def run(matrix, config_path, report_path, deadline):
         for workspace in workspaces:
             identifier = workspace["id"]
             deny_args = [str(deny), "--manifest-path", workspace["manifest"], "--config",
-                         SOURCE_ROOT + "/deny.toml", "--workspace", "--all-features", "--offline", "--locked", "check"]
+                         SOURCE_ROOT + "/deny.toml", "--workspace", "--all-features", "--offline", "--locked", "check", "advisories", "bans", "sources"]
             _simple_check(records, "deny-" + identifier, deny_args, deadline, timeout=1800)
     for workspace in workspaces:
         identifier = workspace["id"]

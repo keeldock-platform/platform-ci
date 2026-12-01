@@ -67,7 +67,7 @@
     "identity": "Core reusable caller identity or public main/untrusted; protected read environments",
     "needs": "No selectable product test suite: scans committed dependency inputs only",
     "risk": "Unit-test IDs cannot substitute for dependency security checks",
-    "default_sha256": "3ac21c76639542c48986c202590e8688a80c096127b45fa0d50173f3673a99b5"
+    "default_sha256": "bcb5b7639f9da16809d277afc13ebb2962a547753180b9a9f25bcb1a14d0174d"
   },
   {
     "workflow": "core-linux-quick-return.yml",

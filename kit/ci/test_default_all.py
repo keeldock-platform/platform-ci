@@ -44,7 +44,7 @@ class DefaultPipelineTests(unittest.TestCase):
                 self.assertEqual(cargo, CARGO * 2)
                 self.assertEqual(sum(argv[0] == "npm" for argv, cwd in calls), 2)
                 required = execution.required(binding_selection(binding), machine, True)
-                self.assertTrue(required <= set(binding["stages"]), required - set(binding["stages"]))
+                self.assertEqual(required - set(binding["stages"]), set())
                 self.assertEqual(set(binding["stages"].values()), {"PASS"})
                 for stage in ("node-install", "runtime-node-install", "node-profile", "reports",
                               "desktop-smoke", "kit-typecheck", "host-test", "shell-test"):

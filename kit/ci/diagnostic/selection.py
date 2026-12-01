@@ -70,7 +70,8 @@ def publish(environment):
     label = "DIAGNOSTIC core" if selection["scope"] == "diagnostic" else "core"
     with open(environment["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write("matrix=" + json.dumps(native_matrix(selection["platforms"]), separators=(",", ":")) + "\n")
-        output.write("macos_matrix=" + json.dumps(macos_matrix(selection["platforms"]), separators=(",", ":")) + "\n")
+        macos = json.dumps(macos_matrix(selection["platforms"]), separators=(",", ":"))
+        output.write("macos_matrix=" + macos + "\n")
         output.write("label=" + label + "\n")
         output.write("full=" + ("true" if selection["scope"] == "full" else "false") + "\n")
         output.write("targeted=" + ("true" if selection["target_ids"] else "false") + "\n")

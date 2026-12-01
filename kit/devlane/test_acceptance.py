@@ -2263,7 +2263,7 @@ class RustMatrixHostConfigurationTests(unittest.TestCase):
         deny = next(argv for suite, argv in checks if suite == "deny-root")
         self.assertEqual(deny[1:], [
             "--manifest-path", "/workspace/source/Cargo.toml", "--config", "/workspace/source/deny.toml",
-            "--workspace", "--all-features", "--offline", "--locked", "check",
+            "--workspace", "--all-features", "--offline", "--locked", "check", "advisories", "bans", "sources",
         ])
         audit = next(argv for suite, argv in checks if suite == "audit-root")
         self.assertEqual(audit[1:7], ["audit", "--deny", "unsound", "--no-fetch", "--no-yanked", "--db"])

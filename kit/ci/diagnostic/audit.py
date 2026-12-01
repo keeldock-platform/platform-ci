@@ -15,8 +15,8 @@ SKIPPED_CORE_NAME = (
     "    needs.source-selection.outputs.label, matrix.machine || matrix.runner) || 'core'"
 )
 SKIPPED_CORE_MACOS_NAME = (
-    "format('{0} ({1})', needs.source-selection.outputs.label,\n"
-    "    matrix.machine || matrix.runner || 'macos')"
+    "${{ needs.source-selection.outputs.label }} "
+    "(${{ (matrix.machine || matrix.runner || 'macos') }})"
 )
 PASS = "PASS"
 

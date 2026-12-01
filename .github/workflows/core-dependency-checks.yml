@@ -407,7 +407,7 @@ jobs:
               const result = await captureDependencyCheck({
                 check: `cargo-deny-${name}`,
                 command: process.env.CARGO_DENY,
-                args: ['--manifest-path', path.join(source, manifest), '--config', path.join(source, 'deny.toml'), '--workspace', '--all-features', 'check'],
+                args: ['--manifest-path', path.join(source, manifest), '--config', path.join(source, 'deny.toml'), '--workspace', '--all-features', 'check', 'advisories', 'bans', 'sources'],
                 cwd: source,
                 env,
                 timeoutMs: 30 * 60 * 1000,
