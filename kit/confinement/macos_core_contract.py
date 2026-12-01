@@ -1884,7 +1884,8 @@ def _run_source(request, binding, root, runner_temp, environ, controls, diff_sha
                             )
                         outcome = _extend_build_diagnostic_outcome(outcome, node_outcome)
                         try:
-                            diagnostic_payload = producer.build_diagnostic_payload(outcome)
+                            diagnostic_payload = _DIAGNOSTIC.feedback_full_payload(
+                                producer.build_diagnostic_payload(outcome))
                         except BaseException as payload_error:
                             _tag_source_gates_step(
                                 payload_error, "payload", getattr(payload_error, "reason", None),

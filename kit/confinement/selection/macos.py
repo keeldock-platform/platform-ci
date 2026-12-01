@@ -16,7 +16,8 @@ def validate(environment, refusal):
 def run(context):
     controls = context["controls"]
     chosen = validate(os.environ, controls["Refusal"])
-    if chosen["scope"] == "full":
+    if (chosen["scope"] == "full"
+            or context.get("capture_failure") and not chosen["target_ids"]):
         return None
     try:
         return execute(context, chosen)

@@ -23,3 +23,12 @@ def payload(outcome):
         raise ValueError("diagnostic-worker-binding")
     return json.dumps(dict(outcome, admission="never"),
                       sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def full_payload(original):
+    chosen = binding.read(os.environ, ("macos",))
+    if chosen["scope"] == "full" or chosen["target_ids"]:
+        return original
+    record = dict(binding.record(os.environ, chosen), admission="never")
+    return (b"DIAGNOSTIC " + json.dumps(record, sort_keys=True,
+            separators=(",", ":")).encode("ascii") + b"\n" + original)

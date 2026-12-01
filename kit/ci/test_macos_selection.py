@@ -116,6 +116,21 @@ class MacSelectionTests(unittest.TestCase):
             self.assertEqual(value["outcomes"], ["passed"])
             self.assertNotIn(b"fixture-private", payload)
 
+    def test_machine_only_build_diagnostics_retains_the_entire_original_profile(self):
+        from selection.feedback import full_payload
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            env = self.environment(root)
+            Path(env["GITHUB_EVENT_PATH"]).write_text(json.dumps({"inputs": {"platforms": "macos"}}))
+            with patch.dict(os.environ, env, clear=True):
+                self.assertIsNone(macos.run(dict(controls={"Refusal": contract.Refusal},
+                                                capture_failure=True)))
+                full = b"original-full-profile-and-node-gates"
+                wrapped = full_payload(full)
+            self.assertTrue(wrapped.startswith(b"DIAGNOSTIC "))
+            self.assertTrue(wrapped.endswith(full))
+            self.assertEqual(json.loads(wrapped.split(b"\n")[0][11:])["admission"], "never")
+
     def test_invalid_map_stops_before_any_worker_command(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
