@@ -288,3 +288,12 @@ Synthetic opt-in runs use public fixtures, no source credentials, and the same
 capture/age uploader. They qualify the native tool installs and public desktop
 or simulator/emulator smoke; they never establish private-source admission.
 All source outputs remain fixed stage labels and ciphertext-only diagnostics.
+
+
+Machine inventory auditors derive names from the same matrix rows used by the
+workflow (`matrix.machine || matrix.runner`), including default machines mixed
+with opt-in machines. The complete default-platform list in any ordering is
+canonical `all` for selection and routing; it remains full scope only with empty
+target IDs. Any extra machine or nonempty target-ID list remains diagnostic.
+The workflow's finite routing spellings are regression-checked against the shared
+strict parser; they do not replace Python input validation.

@@ -12,6 +12,28 @@ opt-in machines and target IDs are diagnostic.
 
 ## Integration decision
 
+### Linux execution readiness remains blocked
+
+The Linux admission and quick-return split implementations are **unqualified**
+until the caller-versus-kit policy contract is repaired in a separate reviewed
+change. Both workflows still require `kit/bootstrap/test_policy_linux.py` and
+`check_candidate.py`; neither check is disabled or allowed to fail. The former
+runs 37 tests with one `PublicTreeError('tree-shape')`; the latter prints
+`candidate-policy=refused`. The reviewer reproduced the same policy-test failure
+in the exact origin/main archive. The closed scanner's kit-style inventory expects
+absent `ci/policy.json` and `.github/workflows/public-policy.yml` and excludes
+existing caller files plus this PR's selection modules and tests.
+
+Resolving this requires a reviewed caller inventory/validation contract, including
+all new selection files, rather than removing exact-tree checks or broadly allowing
+unknown files. That policy redesign is deferred from this machine/selection lane.
+The split code and source-free regression tests do not prove a functioning hosted
+Linux workflow or successful defaults while these mandatory checks refuse it.
+The new selection tests run as source-free local suites. Adding their direct
+workflow invocations is also deferred with the caller-inventory revision: those
+new paths are not currently permitted by its exact script inventory. The existing
+mandatory unit commands and their failure behavior remain unchanged.
+
 ### Linux quick-return migration
 
 `core-linux-quick-return` supports the same validated selection through its
@@ -118,7 +140,7 @@ source-free tests, not a source-mode dispatch.
 | ci-future-stages.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | core-build-diagnostic-return.yml | supported | selection/feedback.py + reviewed Mac worker and one-use feedback request; PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request | Request v2, selection digest, encrypted AAD v2 and receipt collection implemented; Selection changes require a new one-use request; diagnostic-only payload never admits source |
 | core-dependency-checks.yml | not-applicable | linux_source_build.py dependency-preflight and fixed scanners; Core reusable caller identity or public main/untrusted; protected read environments | No selectable product test suite: scans committed dependency inputs only; Unit-test IDs cannot substitute for dependency security checks |
-| core-linux-quick-return.yml | supported | selection/quick.py + existing one-use request and quick envelope; Untrusted workflow; protected request ID binds v2 selection digest and source/control | Shared parser, no-network worker, request v2 and encrypted AAD v2 implemented; Default v1 bytes remain unchanged; selected runs require a newly authorised v2 request |
+| core-linux-quick-return.yml | implemented; UNQUALIFIED | selection/quick.py + existing one-use request and quick envelope; Untrusted workflow; protected request ID binds v2 selection digest and source/control | Shared parser, no-network worker, request v2 and encrypted AAD v2 implemented; Default v1 bytes remain unchanged; selected runs require a newly authorised v2 request |
 | core-rust-format-return.yml | blocked | macos_feedback_producer.py + feedback_request.py; PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request | Keep the reviewed whitespace-patch profile; selected Cargo tests use the separate migrated build-diagnostic return; A test result cannot satisfy the format collector guarantee that only a reviewed-path whitespace patch is released |
 | core-three-platform.yml | supported | kit/ci/three_platform.py + trusted_acquisition.go; Exact core-three-platform workflow on main; source-read-core bindings | Shared selection and private map implemented; new machines diagnostic; Source execution and mobile product smoke require separate authorised evidence |
 | desktop-tauri-smoke.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
@@ -130,7 +152,7 @@ source-free tests, not a source-mode dispatch.
 | lane-h-windows-receiver.yml | blocked | LPAC receiver + source handoff + role_signer.py; windows-source-admission ref, role identities and capsule bindings | Version signed role subject and Python/C# capsule CBOR manifest, then add a distinct LPAC diagnostic plan and admission refusal; Python-only schema extension fails native decoding; accepting unknown fields or lowering full 15/18-gate count weakens authenticated full-workload identity |
 | linux-confinement-diagnostic.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | linux-confinement.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
-| linux-source-admission.yml | supported | selection/linux.py + existing Linux no-network worker; Existing admission main/untrusted identities; provider event bound in schema 2 | Anonymous IDs resolve after verified preparation; fixed worker/capture remain; Diagnostic record is deliberately refused by full verdict and admission audit |
+| linux-source-admission.yml | implemented; UNQUALIFIED | selection/linux.py + existing Linux no-network worker; Existing admission main/untrusted identities; provider event bound in schema 2 | Anonymous IDs resolve after verified preparation; fixed worker/capture remain; Diagnostic record is deliberately refused by full verdict and admission audit |
 | macos-cache-proof.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | macos-capability.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | macos-core-bootstrap.yml | not-applicable | macos_core_bootstrap.py / macos_source_reader.py + public audit; macos_public_audit source-reader configuration, fixed workflow/ref/settings | Token/lease/signature probe only; source-execution=not-run, no product test suite; Adding Cargo execution would cross an explicitly non-executing credential boundary |

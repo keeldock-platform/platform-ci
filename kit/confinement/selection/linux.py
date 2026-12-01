@@ -68,8 +68,11 @@ def execute(env, controls, chosen):
     if chosen["target_ids"]:
         commands = binding.commands(worker, chosen, str(Path(rust_root) / "bin/cargo"))
     else:
+        browser_root = env.get(controls["BROWSER_ROOT_ENV"], "")
+        if browser_root and not controls["_browser_installed"](browser_root):
+            raise ValueError("diagnostic-browser")
         browser = controls["_ui_kit_workspace_present"](worker)
-        if browser and not controls["_browser_installed"](env.get("BROWSER_ROOT", "")):
+        if browser and not browser_root:
             raise ValueError("diagnostic-browser")
         commands = controls["_gate_commands"](worker, rust_root, node_bin, browser)
     results = run_commands(env, controls, commands, bool(chosen["target_ids"]))
@@ -97,13 +100,18 @@ def run_commands(env, controls, commands, selected_tests):
         if time.monotonic() >= deadline:
             results[name] = "not-run"
             continue
+        command_env = dict(project_env)
+        browser_gate = not selected_tests and name in controls["BROWSER_GATE_NAMES"]
+        if browser_gate:
+            command_env["PLAYWRIGHT_BROWSERS_PATH"] = env.get(controls["BROWSER_ROOT_ENV"], "")
+            command_env["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
         controls["_project_gate_directories"](worker)
         launch = ("/usr/bin/python3", "-B", "-c", controls["linux_probes"].LAUNCHER_SOURCE, *argv)
         result = controls["linux_session"].run_host(
-            env["RUNNER_TEMP"], controls["os"].urandom(12).hex(), launch, project_env, {},
+            env["RUNNER_TEMP"], controls["os"].urandom(12).hex(), launch, command_env, {},
             limits=controls["PROJECT_GATE_LIMITS"],
             timeout=min(controls["PROJECT_GATE_TIMEOUT_SECONDS"], int(deadline - time.monotonic())),
-            cwd=str(worker))
+            cwd=str(worker), **({"loopback": True} if browser_gate else {}))
         (records / ("gate-" + str(index) + ".stdout")).write_bytes(result.stdout)
         (records / ("gate-" + str(index) + ".stderr")).write_bytes(result.stderr)
         results[name] = "passed" if result.exit_code == 0 and not result.timed_out else "failed"

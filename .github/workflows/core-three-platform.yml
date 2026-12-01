@@ -8,6 +8,7 @@ on:
       - kit/ci/diagnostic/**
       - kit/ci/test_diagnostic.py
       - kit/ci/test_machines.py
+      - kit/ci/test_matrix_identity.py
       - kit/ci/process_ownership.py
       - kit/ci/test_three_platform.py
       - kit/ci/windows_verifier_preflight.py
@@ -46,11 +47,11 @@ permissions: {}
 concurrency:
   group: >-
     three-platform-${{ inputs.mode || 'synthetic' }}-${{ github.ref }}${{
-      inputs.platforms && inputs.platforms != 'all' && '-opt-in' || '' }}
+      inputs.platforms && !contains(fromJSON('["all","linux,windows,macos","linux,macos,windows","windows,linux,macos","windows,macos,linux","macos,linux,windows","macos,windows,linux"]'), inputs.platforms) && '-opt-in' || '' }}
   cancel-in-progress: false
 jobs:
   qualify:
-    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.mode == 'synthetic' && inputs.platforms == 'all') }}
+    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.mode == 'synthetic' && contains(fromJSON('["all","linux,windows,macos","linux,macos,windows","windows,linux,macos","windows,macos,linux","macos,linux,windows","macos,windows,linux"]'), inputs.platforms)) }}
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -236,7 +237,7 @@ jobs:
           retention-days: 1
           compression-level: 0
   opt-in-selection:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'synthetic' && inputs.platforms != 'all' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'synthetic' && !contains(fromJSON('["all","linux,windows,macos","linux,macos,windows","windows,linux,macos","windows,macos,linux","macos,linux,windows","macos,windows,linux"]'), inputs.platforms) }}
     name: Validate synthetic scope
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -268,7 +269,7 @@ jobs:
   opt-in-qualify:
     needs: opt-in-selection
     name: synthetic (${{ matrix.machine || matrix.runner }})
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'synthetic' && inputs.platforms != 'all' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'synthetic' && !contains(fromJSON('["all","linux,windows,macos","linux,macos,windows","windows,linux,macos","windows,macos,linux","macos,linux,windows","macos,windows,linux"]'), inputs.platforms) }}
     strategy:
       fail-fast: false
       max-parallel: 3

@@ -32,6 +32,13 @@ def matrix(platforms):
                              container=container(item)) for item in platforms]}
 
 
+def job_identities(platforms):
+    """Match the workflow's matrix.machine || matrix.runner expression exactly."""
+    value = matrix(platforms)
+    rows = value.get("include", [{"runner": runner} for runner in value.get("runner", [])])
+    return {row.get("machine") or row["runner"] for row in rows}
+
+
 def selected(selection, environment):
     machine = environment.get("VALIDATION_MACHINE", "")
     if machine:

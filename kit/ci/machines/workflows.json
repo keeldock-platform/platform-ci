@@ -77,7 +77,8 @@
     "identity": "Untrusted workflow; protected request ID binds v2 selection digest and source/control",
     "needs": "Shared parser, no-network worker, request v2 and encrypted AAD v2 implemented",
     "risk": "Default v1 bytes remain unchanged; selected runs require a newly authorised v2 request",
-    "default_sha256": null
+    "default_sha256": null,
+    "qualification": "unqualified: mandatory caller-layout policy checks refuse this checkout"
   },
   {
     "workflow": "core-rust-format-return.yml",
@@ -197,7 +198,8 @@
     "identity": "Existing admission main/untrusted identities; provider event bound in schema 2",
     "needs": "Anonymous IDs resolve after verified preparation; fixed worker/capture remain",
     "risk": "Diagnostic record is deliberately refused by full verdict and admission audit",
-    "default_sha256": null
+    "default_sha256": null,
+    "qualification": "unqualified: mandatory caller-layout policy checks refuse this checkout"
   },
   {
     "workflow": "macos-cache-proof.yml",

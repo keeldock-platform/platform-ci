@@ -1,7 +1,7 @@
 """Evidence scope checks; these guards alone do not establish source admission."""
 
 from diagnostic.selection import RUNNERS, parse
-from machines.catalog import EXTRA
+from machines.catalog import job_identities
 
 SKIPPED_CORE_NAME = (
     "matrix.runner && format('{0} ({1})',\n"
@@ -23,16 +23,16 @@ def require_full_manifest(manifest):
 
 def source_job_names(selection):
     prefix = "DIAGNOSTIC core" if selection["scope"] == "diagnostic" else "core"
-    return {prefix + " (" + (item if item in EXTRA else RUNNERS[item]) + ")"
-            for item in selection["platforms"]}
+    return {prefix + " (" + identity + ")"
+            for identity in job_identities(selection["platforms"])}
 
 
 def require_synthetic_job_inventory(jobs, selection=None):
     """Synthetic publication observers must account for skipped source selection."""
     active = {"qualify (" + runner + ")" for runner in RUNNERS.values()}
     if selection is not None and selection != parse():
-        active = {"synthetic (" + (item if item in EXTRA else RUNNERS[item]) + ")"
-                  for item in selection["platforms"]} | {"Validate synthetic scope"}
+        active = {"synthetic (" + identity + ")"
+                  for identity in job_identities(selection["platforms"])} | {"Validate synthetic scope"}
     names = [job.get("name") for job in jobs]
     skipped = set(names) - active
     # Historical runs predate the source-selection job and are still auditable.

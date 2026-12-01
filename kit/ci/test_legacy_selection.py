@@ -47,6 +47,8 @@ class LegacySelectionTests(unittest.TestCase):
                     os=os, linux_probes=types.SimpleNamespace(LAUNCHER_SOURCE="launcher"),
                     linux_session=session, PROJECT_GATE_LIMITS="project",
                     PROJECT_GATE_TIMEOUT_SECONDS=1800, PROJECT_GATE_BUDGET_SECONDS=19800,
+                    BROWSER_ROOT_ENV=linux_source_build.BROWSER_ROOT_ENV,
+                    BROWSER_GATE_NAMES=linux_source_build.BROWSER_GATE_NAMES,
                     NPM_USER_CONFIG_NAME=linux_source_build.NPM_USER_CONFIG_NAME,
                     NPM_GLOBAL_CONFIG_NAME=linux_source_build.NPM_GLOBAL_CONFIG_NAME)
 
@@ -84,6 +86,60 @@ class LegacySelectionTests(unittest.TestCase):
             controls["_gate_commands"].assert_called_once()
             self.assertEqual(json.loads((root / "kd-records/gates.json").read_text())[
                 "selection"]["scope"], "diagnostic")
+
+    def test_machine_only_browser_profile_keeps_pinned_browser_and_loopback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root, controls = Path(temporary), self.controls()
+            env = self.environment(root, "linux")
+            env["BROWSER_ROOT"] = str(root / "pinned-browser")
+            controls["_ui_kit_workspace_present"].return_value = True
+            controls["_browser_installed"] = Mock(return_value=True)
+            worker = Path(env["WORKER_PATH"])
+            commands = linux_source_build._gate_commands(
+                worker, env["RUST_ROOT"], env["NODE_BIN"], True)
+            controls["_gate_commands"].return_value = commands
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(linux.run(env, controls), 0)
+            controls["_browser_installed"].assert_called_once_with(env["BROWSER_ROOT"])
+            controls["_gate_commands"].assert_called_once_with(
+                worker, env["RUST_ROOT"], env["NODE_BIN"], True)
+            calls = controls["linux_session"].run_host.call_args_list
+            self.assertEqual(len(calls), len(commands))
+            for (name, unused), call in zip(commands, calls):
+                environment = call.args[3]
+                if name in linux_source_build.BROWSER_GATE_NAMES:
+                    self.assertEqual(environment["PLAYWRIGHT_BROWSERS_PATH"], env["BROWSER_ROOT"])
+                    self.assertEqual(environment["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"], "1")
+                    self.assertIs(call.kwargs["loopback"], True)
+                else:
+                    self.assertNotIn("PLAYWRIGHT_BROWSERS_PATH", environment)
+                    self.assertNotIn("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", environment)
+                    self.assertNotIn("loopback", call.kwargs)
+
+    def test_missing_or_invalid_pinned_browser_refuses_before_machine_only_commands(self):
+        for browser_root in ("", "unavailable-browser"):
+            with tempfile.TemporaryDirectory() as temporary:
+                root, controls = Path(temporary), self.controls()
+                env = self.environment(root, "linux")
+                env["BROWSER_ROOT"] = browser_root
+                controls["_ui_kit_workspace_present"].return_value = True
+                controls["_browser_installed"] = Mock(return_value=False)
+                with self.assertRaises(linux_source_build.SourceBuildRefusal):
+                    linux.run(env, controls)
+                controls["linux_session"].run_host.assert_not_called()
+
+    def test_targeted_cargo_does_not_inherit_browser_environment_or_loopback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root, controls = Path(temporary), self.controls()
+            env = self.environment(root, "linux", "t01")
+            env["BROWSER_ROOT"] = str(root / "pinned-browser")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(linux.run(env, controls), 0)
+            call = controls["linux_session"].run_host.call_args
+            self.assertNotIn("PLAYWRIGHT_BROWSERS_PATH", call.args[3])
+            self.assertNotIn("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", call.args[3])
+            self.assertNotIn("loopback", call.kwargs)
+            controls["_ui_kit_workspace_present"].assert_not_called()
 
     def test_invalid_selection_and_map_fail_before_project_execution(self):
         for platforms, tests in (("linux;id", "t01"), ("windows", "t01"), ("linux", "t02"),

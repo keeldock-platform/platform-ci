@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 import unittest
 
@@ -35,7 +36,8 @@ class WorkflowInventoryTests(unittest.TestCase):
     def test_every_workflow_defaults_and_split_decision(self):
         validate(self.rows, self.contents)
         supported = [row["workflow"] for row in self.rows if row["status"] == "supported"]
-        self.assertEqual(supported, ["core-build-diagnostic-return.yml", "core-linux-quick-return.yml", "core-three-platform.yml",
+        self.assertEqual(supported, ["core-build-diagnostic-return.yml",
+                                     "core-linux-quick-return.yml", "core-three-platform.yml",
                                      "linux-source-admission.yml", "macos-core-contract.yml"])
         text = self.contents["core-three-platform.yml"].decode()
         self.assertIn("default: all", text)
@@ -43,6 +45,17 @@ class WorkflowInventoryTests(unittest.TestCase):
         self.assertIn("kit/ci/diagnostic/selection.py", text)
         self.assertEqual(selection.parse()["scope"], "full")
         self.assertEqual(selection.parse("ios", "t01")["scope"], "diagnostic")
+
+    def test_linux_migrations_keep_mandatory_policy_checks_and_report_unqualified(self):
+        for name in ("linux-source-admission.yml", "core-linux-quick-return.yml"):
+            row = next(row for row in self.rows if row["workflow"] == name)
+            self.assertTrue(row["qualification"].startswith("unqualified:"))
+            text = self.contents[name].decode()
+            self.assertIn("python3 -B kit/bootstrap/test_policy_linux.py", text)
+            self.assertIn('kit/bootstrap/check_candidate.py --root "$CI_WORKSPACE"', text)
+            unit = re.search(r"^  [a-z-]+-unit:\n(.*?)(?=^  [a-z-]+:)", text,
+                             re.MULTILINE | re.DOTALL).group(1)
+            self.assertNotIn("continue-on-error: true", unit)
 
     def test_missing_duplicate_unknown_and_changed_workflows_refuse(self):
         for rows, contents in ((self.rows[:-1], self.contents),
