@@ -26,6 +26,8 @@ import linux_qualification
 import process_ownership
 from diagnostic import execution as diagnostic_execution
 from diagnostic import selection as diagnostic_selection
+from machines import catalog, environment as machine_environment
+from machines import execution as machine_execution, provision as machine_provision
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "kit/confinement"))
@@ -34,6 +36,10 @@ import log_canary
 RECIPIENT = "age1sd0qlq7jsjng2rcvjzq8nzpaaft2v3edfhuw96p9rly56w793e8s6anq45"
 KIT_SHA = "fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303"
 AGE = {
+    ("Linux", "aarch64"): (
+        "linux-arm64.tar.gz", "6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4"),
+    ("Windows", "ARM64"): (
+        "windows-arm64.zip", "fae351336c8d5f30f93cc3ccdec16d1ed7851d68cdd6656d41955cc31a447c9d"),
     ("Linux", "x86_64"): ("linux-amd64.tar.gz", "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"),
     ("Darwin", "arm64"): ("darwin-arm64.tar.gz", "e2020b073c44f692685a24d6abc378817eb81ffaaf49fd0531ef8565f767f2f5"),
     ("Darwin", "x86_64"): ("darwin-amd64.tar.gz", "1d1e4bc66e1427edad7739ae7616157de0e79db8b6d2a1497d7d9925fb06a539"),
@@ -408,7 +414,7 @@ def seal(capture, directory, recipient, binding):
 
 def helper_checks(capture, directory):
     for name in ("test_three_platform.py", "test_production_profile.py",
-                 "test_linux_qualification.py", "test_diagnostic.py"):
+                 "test_linux_qualification.py", "test_diagnostic.py", "test_machines.py"):
         capture.run([sys.executable, "-B", str(ROOT / "kit/ci" / name)], directory)
 
 
@@ -449,36 +455,21 @@ def full_pipeline(capture, project, stage, context):
 
 def execute():
     selection = diagnostic_selection.from_environment(os.environ)
+    machine = catalog.selected(selection, os.environ)
     targeted = bool(selection["target_ids"])
     source_mode = os.environ.get("VALIDATION_MODE", "synthetic") == "source"
-    assert os.environ.get("VALIDATION_MODE", "synthetic") in ("source", "synthetic")
-    assert os.environ.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch", "pull_request")
-    assert os.environ.get("GITHUB_REPOSITORY") == "keeldock-platform/platform-ci"
-    assert os.environ.get("GITHUB_REF", "").startswith(("refs/heads/", "refs/pull/"))
-    for key in ("RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "ACTIONS_RUNNER_DEBUG"):
-        assert os.environ.get(key, "").strip().lower() in ("", "0", "false")
-    if source_mode:
-        assert os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-        assert os.environ.get("GITHUB_REF") == "refs/heads/main" and os.environ.get("GITHUB_REF_TYPE") == "branch"
-        assert os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
-        assert os.environ.get("REVIEWED_ACTOR") and os.environ.get("GITHUB_ACTOR") == os.environ.get("GITHUB_TRIGGERING_ACTOR") == os.environ.get("REVIEWED_ACTOR")
-        for selected, reviewed in (("GITHUB_SHA", "REVIEWED_CONTROL_SHA"), ("SOURCE_SHA", "REVIEWED_SOURCE_SHA"), ("BASE_SHA", "REVIEWED_BASE_SHA")):
-            assert re.fullmatch(r"[a-f0-9]{40}", os.environ.get(selected, "")) and os.environ[selected] == os.environ.get(reviewed)
-        assert re.fullmatch(r"[a-f0-9]{64}", os.environ.get("REVIEWED_SOURCE_MAP_SHA256", ""))
-        assert os.environ.get("SOURCE_READ_01") and os.environ.get("SOURCE_MAP")
-    else:
-        assert not any(os.environ.get(key) for key in ("SOURCE_READ_01", "SOURCE_MAP", "SOURCE_READER_TOKEN"))
+    machine_environment.validate(source_mode)
     diagnostic_selection.summary(selection, os.environ)
     authority = take_authority(os.environ)
     recipient = (ROOT / "ci/diag-age-recipient.txt").read_text().strip()
     assert recipient == RECIPIENT
     directory = Path(os.environ["RUNNER_TEMP"]) / "three-platform"
-    if platform.system() == "Linux" and not targeted:
+    if platform.system() == "Linux" and not targeted and not machine:
         linux_qualification.require_provision(directory, os.environ)
     else:
         directory.mkdir(mode=0o700)
     capture = Capture(directory / "capture")
-    if platform.system() == "Linux" and not targeted:
+    if platform.system() == "Linux" and not targeted and not machine:
         shutil.copytree(directory / "provision-capture", capture.directory / "public-provision")
     canary = hashlib.sha256(("three-platform:" + os.environ["GITHUB_RUN_ID"] + ":" + os.environ["RUNNER_OS"]).encode()).hexdigest()
     write(directory / "canary-config.json", json.dumps(log_canary.compute_config(canary)))
@@ -510,7 +501,7 @@ def execute():
     stage("trusted-wrapper", lambda: prepare_bridge(capture, directory))
     if source_mode:
         try:
-            if targeted:
+            if targeted or machine:
                 assert all(states[key] == "PASS" for key in
                            ("helpers", "trusted-wrapper"))
             project = lease.acquire()
@@ -522,6 +513,9 @@ def execute():
         stage("acquisition", acquisition)
 
     def toolchains():
+        if machine:
+            machine_provision.prepare(capture, directory, machine)
+            return
         if targeted:
             diagnostic_execution.prepare(capture, directory)
             return
@@ -538,7 +532,10 @@ def execute():
             assert canary.encode() in (capture.directory / (str(first) + "." + suffix)).read_bytes()
         assert (capture.directory / (str(first) + ".stderr")).read_bytes().count(canary.encode()) == 2
 
-    if targeted:
+    if machine:
+        machine_execution.guarded(capture, project, selection, states, dict(
+            machine=machine, source_mode=source_mode, directory=directory, root=ROOT, stage=stage))
+    elif targeted:
         if all(states.get(key) == "PASS" for key in
                ("helpers", "trusted-wrapper", "acquisition", "toolchains")):
             diagnostic_execution.run(capture, project, selection, stage)
@@ -570,6 +567,8 @@ def execute():
             print("QUAL cleanup FAIL", flush=True)
             sealed = False
     required = diagnostic_execution.required_stages(selection) if targeted else set(STAGES)
+    if machine:
+        required = machine_execution.required(selection, machine, source_mode)
     return 0 if sealed and required <= set(states) and all(
         value == "PASS" for value in states.values()) else 1
 

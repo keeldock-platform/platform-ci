@@ -3,20 +3,21 @@
 import json
 import os
 import re
+from machines.catalog import DEFAULTS, EXTRA, matrix as machine_matrix
 
-RUNNERS = {"linux": "ubuntu-24.04", "windows": "windows-2025", "macos": "macos-15"}
+RUNNERS = DEFAULTS
 TARGET_ID = re.compile(r"t[0-9]{2}")
 
 
 def parse(platforms="all", tests=""):
     """Accept platforms and at most ten distinct anonymous target IDs; never private names."""
-    if not isinstance(platforms, str) or len(platforms) > 32:
+    if not isinstance(platforms, str) or len(platforms) > 160:
         raise ValueError("diagnostic-platforms")
     chosen = list(RUNNERS) if platforms == "all" else platforms.split(",")
     if (not chosen or len(chosen) != len(set(chosen))
-            or any(item not in RUNNERS for item in chosen)):
+            or any(item not in (RUNNERS | EXTRA) for item in chosen)):
         raise ValueError("diagnostic-platforms")
-    chosen = [item for item in RUNNERS if item in chosen]
+    chosen = [item for item in (RUNNERS | EXTRA) if item in chosen]
     if not isinstance(tests, str) or len(tests) > 39:
         raise ValueError("diagnostic-targets")
     parts = tests.split(",") if tests else []
@@ -24,7 +25,7 @@ def parse(platforms="all", tests=""):
         raise ValueError("diagnostic-targets")
     if any(TARGET_ID.fullmatch(part) is None for part in parts):
         raise ValueError("diagnostic-targets")
-    return {"scope": "diagnostic" if parts or len(chosen) < 3 else "full",
+    return {"scope": "diagnostic" if parts or chosen != list(RUNNERS) else "full",
             "platforms": chosen, "target_ids": parts, "targets": []}
 
 
@@ -32,7 +33,7 @@ def dispatch_inputs(environment):
     # Avoid runner env preambles even for invalid dispatch text. The public event
     # itself must contain anonymous IDs only; already-public input cannot be hidden.
     path = environment.get("GITHUB_EVENT_PATH")
-    if path and environment.get("VALIDATION_MODE") == "source":
+    if path and environment.get("GITHUB_EVENT_NAME", "workflow_dispatch") == "workflow_dispatch":
         with open(path, "rb") as source:
             payload = source.read(1024 * 1024 + 1)
         if len(payload) > 1024 * 1024:
@@ -47,13 +48,13 @@ def dispatch_inputs(environment):
 def from_environment(environment):
     selection = parse(*dispatch_inputs(environment))
     if environment.get("VALIDATION_MODE", "synthetic") != "source":
-        if selection != parse():
+        if selection["target_ids"]:
             raise ValueError("diagnostic-source-only")
     return selection
 
 
 def matrix(selection):
-    return {"runner": [RUNNERS[item] for item in selection["platforms"]]}
+    return machine_matrix(selection["platforms"])
 
 
 def publish(environment):

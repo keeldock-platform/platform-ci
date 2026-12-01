@@ -231,3 +231,56 @@ The workflow's real-source path has not been dispatched before merge. Synthetic
 fixtures establish native helper/build/capture behavior; they do not admit any
 private candidate or prove product coverage, production token scope or provider
 debug/cancellation confidentiality.
+
+## Opt-in machines
+
+`platforms=all` still selects exactly `ubuntu-24.04`, `windows-2025`, `macos-15`,
+in that order, through the unchanged full pipeline. New machines are diagnostic
+feedback only, even when selected alongside the original three. Full admission
+refuses their manifests. The input accepts comma-separated distinct names; no
+whitespace, runner labels, image names or shell syntax is accepted.
+
+| Value | Standard hosted runner | Container |
+| --- | --- | --- |
+| windows-arm | windows-11-arm | — |
+| linux-arm | ubuntu-24.04-arm | — |
+| macos-intel | macos-15-intel | — |
+| fedora | ubuntu-24.04 | fedora:latest (latest stable) |
+| arch | ubuntu-24.04 | archlinux:latest |
+| debian | ubuntu-24.04 | debian:stable |
+| opensuse | ubuntu-24.04 | opensuse/tumbleweed:latest |
+| ios | macos-15 | — |
+| android | ubuntu-24.04 | — |
+
+GitHub's [standard hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+was checked on 2026-12-01: these labels are available and free for public
+repositories, including Intel macOS. No larger runner or paid machine is used.
+Distribution tags intentionally track their requested release channels; the
+provider records their resolved image digest. GTK3, WebKitGTK 4.1, Soup3, OpenSSL,
+link/build tools and pkg-config discovery are required on every Linux arm.
+All arms require Rust 1.99.1 and Node 24.22.1. Desktop arms run locked core
+workspace checks/tests plus a desktop build smoke; they do not claim the default
+Linux browser qualification profile on other distributions.
+
+`tests` remains empty or up to ten distinct anonymous `tNN` IDs. Every source
+machine supports the same private-map resolution after verified acquisition.
+Selected Cargo tests run natively on that machine's host; mobile selections also
+run the mobile build/launch smoke. IDs are public; never enter private names in
+the dispatch UI. Source-free runs refuse any nonempty `tests` selection.
+
+Mobile source runs require the acquired source's fixed
+`runtime/apps/test-shell-mobile/scripts/mobile-ci.sh` regular file. The trusted
+wrapper invokes it as `bash <script> ios` or `bash <script> android` inside
+encrypted command capture. A missing script fails the fixed
+`mobile-<platform>-ci-script-required` stage. The script owns pinned Tauri CLI
+installation through the source lock, project generation, unsigned simulator or
+x86_64 emulator build, boot, install, launch and liveness smoke. No generated
+project is required in Git. Android requires readable/writable hosted `/dev/kvm`;
+the job enables it before source execution and supplies the hosted SDK/NDK and
+Java 17 paths only to the captured child. No Apple account or signing secret is used.
+Device UI journeys remain separate work.
+
+Synthetic opt-in runs use public fixtures, no source credentials, and the same
+capture/age uploader. They qualify the native tool installs and public desktop
+or simulator/emulator smoke; they never establish private-source admission.
+All source outputs remain fixed stage labels and ciphertext-only diagnostics.

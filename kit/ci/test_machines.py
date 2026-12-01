@@ -1,0 +1,133 @@
+"""Opt-in machine boundaries, defaults, private selection and execution wiring."""
+
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from diagnostic import audit, selection
+from machines import catalog, execution, mobile_driver, provision
+import three_platform as wrapper
+
+
+class MachineTests(unittest.TestCase):
+    def test_every_machine_with_and_without_target_ids(self):
+        for machine, runner in catalog.EXTRA.items():
+            for targets in ("", "t01,t07"):
+                with self.subTest(machine=machine, targets=targets):
+                    result = selection.parse(machine, targets)
+                    self.assertEqual(result["scope"], "diagnostic")
+                    self.assertEqual(result["target_ids"], targets.split(",") if targets else [])
+                    row = selection.matrix(result)["include"][0]
+                    self.assertEqual(row, dict(machine=machine, runner=runner,
+                                               container=catalog.CONTAINERS.get(machine, "")))
+                    self.assertEqual(catalog.selected(result, {"VALIDATION_MACHINE": machine}),
+                                     machine)
+                    with self.assertRaises(ValueError):
+                        audit.require_full_manifest({"binding": dict(result, mode="source")})
+
+    def test_strict_refusals_and_all_excludes_extras(self):
+        self.assertEqual(selection.parse()["platforms"], list(catalog.DEFAULTS))
+        for value in ("all,arch", "arch,arch", "Arch", "arch ", "arch;id", "ios\n",
+                      "android,$(id)", "fedora:latest", "linux-arm,", "x" * 161):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                selection.parse(value)
+        for machine in catalog.EXTRA:
+            with self.assertRaises(ValueError):
+                catalog.selected(selection.parse(machine), {})
+            with self.assertRaises(ValueError):
+                catalog.selected(selection.parse(), {"VALIDATION_MACHINE": machine})
+
+    def test_synthetic_selection_reads_event_and_refuses_private_targets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            event = Path(temporary) / "event.json"
+            env = dict(GITHUB_EVENT_PATH=str(event), GITHUB_EVENT_NAME="workflow_dispatch")
+            for machine in catalog.EXTRA:
+                event.write_text(json.dumps({"inputs": {"platforms": machine}}))
+                self.assertEqual(selection.from_environment(env)["platforms"], [machine])
+                event.write_text(json.dumps({"inputs": {"platforms": machine, "tests": "t01"}}))
+                with self.assertRaisesRegex(ValueError, "diagnostic-source-only"):
+                    selection.from_environment(env)
+
+    def test_failed_prerequisites_never_execute_machine_source(self):
+        context = dict(machine="ios", stage=Mock())
+        with patch.object(execution, "run") as run:
+            for failed in ("helpers", "trusted-wrapper", "acquisition", "toolchains"):
+                states = dict.fromkeys(("helpers", "trusted-wrapper", "acquisition",
+                                        "toolchains"), "PASS")
+                states[failed] = "FAIL"
+                execution.guarded(Mock(), Path("source"), selection.parse("ios"), states, context)
+            run.assert_not_called()
+
+    def test_missing_mobile_script_is_typed_and_blocks_launch(self):
+        for machine in ("ios", "android"):
+            with tempfile.TemporaryDirectory() as temporary:
+                project = Path(temporary)
+                capture = Mock()
+                states = {}
+
+                def stage(name, action):
+                    try:
+                        action()
+                        states[name] = "PASS"
+                    except ValueError as error:
+                        self.assertEqual(str(error), "mobile-ci-script-required")
+                        states[name] = "FAIL"
+
+                execution.mobile(capture, project, machine, stage, dict(source_mode=True))
+                self.assertEqual(states, {"mobile-" + machine + "-ci-script-required": "FAIL"})
+                capture.run.assert_not_called()
+
+    def test_private_mobile_script_runs_only_inside_driver_capture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app = Path(temporary)
+            options = dict(app=str(app), machine="ios", synthetic=False, sdk="", java="")
+            with patch.object(mobile_driver, "command") as command:
+                mobile_driver.main(options)
+            argv, cwd, env = command.call_args.args
+            self.assertEqual(argv, ["bash", str(app / "scripts/mobile-ci.sh"), "ios"])
+            self.assertEqual(env["RUSTUP_TOOLCHAIN"], "1.99.1")
+            self.assertNotIn("SOURCE_READ_01", env)
+
+    def test_distributions_install_and_verify_link_dependencies(self):
+        for machine in catalog.CONTAINERS:
+            capture = Mock()
+            provision.libraries(capture, Path("state"), machine)
+            commands = [call.args[0] for call in capture.run.call_args_list]
+            self.assertIn(provision.PACKAGES[machine], commands)
+            self.assertEqual(commands[-1], ["pkg-config", "--exists", "gtk+-3.0",
+                                            "webkit2gtk-4.1", "libsoup-3.0"])
+
+    def test_machine_inventory_refuses_missing_duplicate_or_active_source(self):
+        for machine in catalog.EXTRA:
+            chosen = selection.parse(machine)
+            skipped = [dict(name=name, conclusion="skipped", runner_id=0, steps=[])
+                       for name in ("qualify", "Validate source scope", audit.SKIPPED_CORE_NAME)]
+            active = [dict(name="synthetic (" + machine + ")"),
+                      dict(name="Validate synthetic scope")]
+            audit.require_synthetic_job_inventory(active + skipped, chosen)
+            for bad in (active + skipped[1:], active + skipped + [active[0]],
+                        active + [dict(skipped[0], conclusion="success"), *skipped[1:]]):
+                with self.assertRaises(ValueError):
+                    audit.require_synthetic_job_inventory(bad, chosen)
+
+    def test_default_pipeline_bytes_and_workflow_boundaries(self):
+        text = (wrapper.ROOT / "kit/ci/three_platform.py").read_text()
+        node = next(node for node in ast.parse(text).body
+                    if isinstance(node, ast.FunctionDef) and node.name == "full_pipeline")
+        digest = hashlib.sha256(ast.get_source_segment(text, node).encode()).hexdigest()
+        self.assertEqual(digest, "a7b519a8030702ab93d8a3bfa452e351c4dd1ac4acb53e6c2326d06008544b8a")
+        workflow = (wrapper.ROOT / ".github/workflows/core-three-platform.yml").read_text()
+        self.assertIn("runner: [ubuntu-24.04, windows-2025, macos-15]", workflow)
+        self.assertIn("container: ${{ matrix.container }}", workflow)
+        self.assertIn("sudo -n chmod a+rw /dev/kvm", workflow)
+        self.assertNotIn("VALIDATION_TESTS:", workflow)
+        self.assertNotIn("VALIDATION_PLATFORMS:", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

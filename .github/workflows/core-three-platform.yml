@@ -4,8 +4,10 @@ on:
     paths:
       - .github/workflows/core-three-platform.yml
       - kit/ci/three_platform.py
+      - kit/ci/machines/**
       - kit/ci/diagnostic/**
       - kit/ci/test_diagnostic.py
+      - kit/ci/test_machines.py
       - kit/ci/process_ownership.py
       - kit/ci/test_three_platform.py
       - kit/ci/windows_verifier_preflight.py
@@ -35,7 +37,7 @@ on:
       platforms:
         type: string
         default: all
-        description: Source runners (all or comma-separated linux,windows,macos)
+        description: Machines (all preserves linux,windows,macos; see CI documentation)
       tests:
         type: string
         default: ''
@@ -46,7 +48,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   qualify:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'synthetic' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.mode == 'synthetic' && inputs.platforms == 'all') }}
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -133,7 +135,7 @@ jobs:
     needs: source-selection
     name: >-
       ${{ matrix.runner && format('{0} ({1})',
-          needs.source-selection.outputs.label, matrix.runner) || 'core' }}
+          needs.source-selection.outputs.label, matrix.machine || matrix.runner) || 'core' }}
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' }}
     environment: source-read-core
     strategy:
@@ -141,9 +143,26 @@ jobs:
       max-parallel: 3
       matrix: ${{ fromJSON(needs.source-selection.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
     timeout-minutes: 120
     permissions: {}
     steps:
+      - name: Bootstrap source-free container tools
+        if: ${{ matrix.container != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v dnf >/dev/null; then
+            dnf install -y python3 git curl tar gzip xz findutils which
+          elif command -v pacman >/dev/null; then
+            pacman -Syu --noconfirm --needed python git curl tar gzip xz findutils which
+          elif command -v zypper >/dev/null; then
+            zypper --non-interactive install python3 git curl tar gzip xz findutils which
+          else
+            apt-get update
+            apt-get install -y python3 git curl ca-certificates tar gzip xz-utils
+          fi
+          ln -sf "$(command -v python3)" /usr/local/bin/python
       - name: Fetch exact public control
         shell: bash
         env:
@@ -158,7 +177,7 @@ jobs:
           git checkout --quiet --detach FETCH_HEAD 2>/dev/null
           [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
       - name: Set up fixed Node
-        if: ${{ needs.source-selection.outputs.targeted != 'true' }}
+        if: ${{ needs.source-selection.outputs.targeted != 'true' || matrix.machine }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.22.1'
@@ -172,16 +191,25 @@ jobs:
           cache: false
       - name: Provision fixed Linux qualification tools
         id: linux-provision
-        if: ${{ runner.os == 'Linux' && needs.source-selection.outputs.targeted != 'true' }}
+        if: ${{ runner.os == 'Linux' && !matrix.container && (!matrix.machine || matrix.machine == 'linux') && needs.source-selection.outputs.targeted != 'true' }}
         shell: bash
         env:
           VALIDATION_MODE: source
         run: python -B kit/ci/three_platform.py --provision-linux
+      - name: Enable hosted KVM for the Android emulator
+        if: ${{ matrix.machine == 'android' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo -n chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Run reviewed main-only private pack
         id: execute
         shell: bash
         env:
           VALIDATION_MODE: source
+          VALIDATION_MACHINE: ${{ matrix.machine }}
           SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
           SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
           SOURCE_SHA: ${{ inputs.source_sha }}
@@ -196,7 +224,119 @@ jobs:
         if: ${{ failure() && (steps.execute.outputs.sealed == 'true' || steps.linux-provision.outputs.sealed == 'true') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: core-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: core-${{ matrix.machine || runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/three-platform/upload/diagnostics.age
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  opt-in-selection:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'synthetic' && inputs.platforms != 'all' }}
+    name: Validate synthetic scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.selection.outputs.matrix }}
+      label: ${{ steps.selection.outputs.label }}
+      targeted: ${{ steps.selection.outputs.targeted }}
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin https://github.com/keeldock-platform/platform-ci.git 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
+      - name: Validate diagnostic selection
+        id: selection
+        shell: bash
+        env:
+          VALIDATION_MODE: synthetic
+        run: python -B kit/ci/diagnostic/selection.py
+  opt-in-qualify:
+    needs: opt-in-selection
+    name: synthetic (${{ matrix.machine || matrix.runner }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'synthetic' && inputs.platforms != 'all' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.opt-in-selection.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 120
+    permissions: {}
+    steps:
+      - name: Bootstrap source-free container tools
+        if: ${{ matrix.container != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v dnf >/dev/null; then
+            dnf install -y python3 git curl tar gzip xz findutils which
+          elif command -v pacman >/dev/null; then
+            pacman -Syu --noconfirm --needed python git curl tar gzip xz findutils which
+          elif command -v zypper >/dev/null; then
+            zypper --non-interactive install python3 git curl tar gzip xz findutils which
+          else
+            apt-get update
+            apt-get install -y python3 git curl ca-certificates tar gzip xz-utils
+          fi
+          ln -sf "$(command -v python3)" /usr/local/bin/python
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin https://github.com/keeldock-platform/platform-ci.git 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
+      - name: Set up fixed Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - name: Set up fixed public helper toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Provision fixed Linux qualification tools
+        id: linux-provision
+        if: ${{ runner.os == 'Linux' && (!matrix.machine || matrix.machine == 'linux') }}
+        shell: bash
+        run: python -B kit/ci/three_platform.py --provision-linux
+      - name: Enable hosted KVM for the Android emulator
+        if: ${{ matrix.machine == 'android' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo -n chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Qualify synthetic capture and execution
+        id: qualify
+        shell: bash
+        env:
+          VALIDATION_MACHINE: ${{ matrix.machine }}
+        run: python -B kit/ci/three_platform.py
+      - name: Upload exact sealed diagnostics
+        if: ${{ always() && (steps.qualify.outputs.sealed == 'true' || steps.linux-provision.outputs.sealed == 'true') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-${{ matrix.machine || runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/three-platform/upload/diagnostics.age
           if-no-files-found: error
           retention-days: 1

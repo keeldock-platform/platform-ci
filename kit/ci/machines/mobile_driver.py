@@ -1,0 +1,107 @@
+"""Mobile child driver: all command output inherits the parent's encrypted capture pipes."""
+
+import json
+import os
+from pathlib import Path
+import plistlib
+import subprocess
+import sys
+import time
+
+
+def command(argv, cwd, env, timeout=600):
+    query = argv[0] == "xcrun" and "list" in argv or argv[0] == "adb" and "shell" in argv
+    result = subprocess.run(argv, cwd=cwd, env=env, check=True, timeout=timeout,
+                            stdout=subprocess.PIPE if query else None)
+    if query:
+        sys.stdout.buffer.write(result.stdout)
+    return result.stdout or b""
+
+
+def environment(options):
+    env = dict(os.environ, RUSTUP_TOOLCHAIN="1.99.1")
+    if options["machine"] == "android":
+        sdk, java = Path(options["sdk"]), Path(options["java"])
+        assert sdk.is_absolute() and sdk.is_dir() and java.is_absolute() and java.is_dir()
+        ndks = sorted((sdk / "ndk").glob("*"))
+        assert ndks
+        env.update(ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk),
+                   NDK_HOME=str(ndks[-1]), ANDROID_NDK_HOME=str(ndks[-1]), JAVA_HOME=str(java))
+        env["PATH"] = os.pathsep.join([str(java / "bin"), str(sdk / "platform-tools"),
+                                      str(sdk / "emulator"), env["PATH"]])
+    return env
+
+
+def ios(app, env):
+    command(["cargo", "tauri", "ios", "init", "--ci"], app, env)
+    command(["cargo", "tauri", "ios", "build", "--debug", "--target", "aarch64-sim",
+             "--ci", "--", "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO"],
+            app, env, timeout=1800)
+    data = json.loads(command(["xcrun", "simctl", "list", "devices", "available", "-j"],
+                              app, env))
+    device = next(device["udid"] for key, devices in data["devices"].items()
+                  if "iOS" in key for device in devices if device["isAvailable"])
+    products = list((app / "src-tauri/gen/apple/build").rglob("*.app"))
+    assert len(products) == 1
+    bundle = plistlib.loads((products[0] / "Info.plist").read_bytes())["CFBundleIdentifier"]
+    try:
+        command(["xcrun", "simctl", "boot", device], app, env)
+        command(["xcrun", "simctl", "bootstatus", device, "-b"], app, env)
+        command(["xcrun", "simctl", "install", device, str(products[0])], app, env)
+        command(["xcrun", "simctl", "launch", device, bundle], app, env)
+        time.sleep(5)
+        processes = command(["xcrun", "simctl", "spawn", device, "launchctl", "list"], app, env)
+        assert bundle.encode() in processes
+    finally:
+        command(["xcrun", "simctl", "shutdown", device], app, env)
+
+
+def android(app, env):
+    sdk = Path(env["ANDROID_HOME"])
+    manager = sdk / "cmdline-tools/latest/bin"
+    image = "system-images;android-35;google_apis;x86_64"
+    command([str(manager / "sdkmanager"), "emulator", image], app, env)
+    command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", "ci",
+             "--package", image, "--device", "pixel_6"], app, env)
+    command(["cargo", "tauri", "android", "init", "--ci"], app, env)
+    command(["cargo", "tauri", "android", "build", "--debug", "--target", "x86_64",
+             "--apk", "--ci"], app, env, timeout=1800)
+    apks = list((app / "src-tauri/gen/android/app/build/outputs/apk").rglob("*.apk"))
+    assert len(apks) == 1
+    bundle = json.loads((app / "src-tauri/tauri.conf.json").read_text())["identifier"]
+    emulator = subprocess.Popen(["emulator", "-avd", "ci", "-no-window", "-no-audio",
+                                 "-no-snapshot", "-gpu", "swiftshader_indirect", "-accel", "on"],
+                                cwd=app, env=env)
+    try:
+        command(["adb", "wait-for-device"], app, env, timeout=240)
+        deadline = time.monotonic() + 240
+        while command(["adb", "shell", "getprop", "sys.boot_completed"], app, env).strip() != b"1":
+            assert time.monotonic() < deadline and emulator.poll() is None
+            time.sleep(2)
+        command(["adb", "install", "-r", str(apks[0])], app, env)
+        command(["adb", "shell", "monkey", "-p", bundle, "1"], app, env)
+        time.sleep(5)
+        assert command(["adb", "shell", "pidof", bundle], app, env).strip()
+    finally:
+        emulator.terminate()
+        try:
+            emulator.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            emulator.kill()
+            emulator.wait(timeout=5)
+
+
+def main(options):
+    app, machine = Path(options["app"]), options["machine"]
+    assert machine in ("ios", "android")
+    env = environment(options)
+    if options["synthetic"]:
+        command(["cargo", "+1.99.1", "install", "tauri-cli", "--version", "2.13.0",
+                 "--locked"], app, env, timeout=1800)
+        (ios if machine == "ios" else android)(app, env)
+    else:
+        command(["bash", str(app / "scripts/mobile-ci.sh"), machine], app, env, timeout=2400)
+
+
+if __name__ == "__main__":
+    main(json.loads(sys.argv[1]))

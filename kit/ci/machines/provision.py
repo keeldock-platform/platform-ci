@@ -1,0 +1,60 @@
+"""Native opt-in toolchains and distribution development libraries, captured by caller."""
+
+import os
+from pathlib import Path
+import shutil
+import urllib.request
+
+import linux_qualification
+from machines.catalog import CONTAINERS
+
+PACKAGES = {
+    "fedora": ["dnf", "install", "-y", "gcc", "gcc-c++", "make", "pkgconf-pkg-config",
+               "openssl-devel", "gtk3-devel", "webkit2gtk4.1-devel", "libsoup3-devel",
+               "libappindicator-gtk3-devel", "librsvg2-devel", "libxdo-devel", "file"],
+    "arch": ["pacman", "-Syu", "--noconfirm", "--needed", "base-devel", "openssl",
+             "gtk3", "webkit2gtk-4.1", "libsoup3", "libappindicator-gtk3", "librsvg",
+             "xdotool", "file"],
+    "debian": ["apt-get", "install", "-y", "--no-install-recommends",
+               *linux_qualification.TAURI_APT_PACKAGES],
+    "opensuse": ["zypper", "--non-interactive", "install", "--no-recommends", "gcc",
+                 "gcc-c++", "make", "pkg-config", "libopenssl-devel", "gtk3-devel",
+                 "webkit2gtk3-devel", "libsoup-3_0-devel", "libayatana-appindicator3-devel",
+                 "librsvg-devel", "xdotool", "file"],
+}
+
+
+def libraries(capture, directory, machine):
+    if machine in CONTAINERS:
+        if machine == "debian":
+            capture.run(["apt-get", "update"], directory, timeout=300)
+        capture.run(PACKAGES[machine], directory, timeout=900)
+    elif machine in ("linux-arm", "android"):
+        capture.run(["sudo", "-n", "apt-get", "update"], directory, timeout=300)
+        capture.run(["sudo", "-n", "apt-get", "install", "-y", "--no-install-recommends",
+                     *linux_qualification.TAURI_APT_PACKAGES], directory, timeout=900)
+    else:
+        return
+    capture.run(["pkg-config", "--exists", "gtk+-3.0", "webkit2gtk-4.1", "libsoup-3.0"],
+                directory)
+
+
+def prepare(capture, directory, machine):
+    libraries(capture, directory, machine)
+    if not shutil.which("rustup"):
+        installer = directory / "rustup-init.sh"
+        with urllib.request.urlopen("https://sh.rustup.rs", timeout=60) as response:
+            data = response.read(1024 * 1024 + 1)
+        assert len(data) <= 1024 * 1024
+        installer.write_bytes(data)
+        capture.run(["sh", str(installer), "-y", "--profile", "minimal",
+                     "--default-toolchain", "1.99.1", "--no-modify-path"], directory, timeout=900)
+        capture.environment["PATH"] = str(Path.home() / ".cargo/bin") + os.pathsep + os.environ["PATH"]
+    capture.run(["rustup", "toolchain", "install", "1.99.1", "--profile", "minimal",
+                 "--component", "rustfmt,clippy"], directory, timeout=900)
+    assert b"1.99.1" in capture.run(["cargo", "+1.99.1", "--version"], directory)
+    assert capture.run(["node", "--version"], directory).strip() == b"v24.22.1"
+    if machine in ("ios", "android"):
+        target = "aarch64-apple-ios-sim" if machine == "ios" else "x86_64-linux-android"
+        capture.run(["rustup", "target", "add", target, "--toolchain", "1.99.1"], directory,
+                    timeout=600)

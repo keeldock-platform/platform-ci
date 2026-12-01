@@ -345,12 +345,13 @@ class WorkflowTests(unittest.TestCase):
         text = (wrapper.ROOT / ".github/workflows/core-three-platform.yml").read_text()
         jobs = text.split("\njobs:\n", 1)[1]
         self.assertEqual(re.findall(r"^  ([a-z-]+):$", jobs, re.MULTILINE),
-                         ["qualify", "source-selection", "core"])
+                         ["qualify", "source-selection", "core", "opt-in-selection",
+                          "opt-in-qualify"])
         self.assertIn("matrix: ${{ fromJSON(needs.source-selection.outputs.matrix) }}", jobs)
         self.assertIn("needs: source-selection", jobs)
         self.assertNotRegex(text, r"run:.*\$\{\{.*inputs\.")
         self.assertEqual(text.count("environment: source-read-core"), 1)
-        self.assertIn("needs.source-selection.outputs.label, matrix.runner)", jobs)
+        self.assertIn("needs.source-selection.outputs.label, matrix.machine || matrix.runner)", jobs)
 
     def test_admission_guard_refuses_diagnostics_or_missing_scope(self):
         full = dict(selection.parse(), mode="source")
