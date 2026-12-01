@@ -142,7 +142,7 @@ class AdmissionTests(unittest.TestCase):
 
 def manifest(machine, **changes):
     chosen = selection.parse()
-    stages = {"helpers": "PASS", "acquisition": "PASS", "desktop-smoke": "PASS"}
+    stages = dict.fromkeys(audit.required_source_stages(machine), "PASS")
     binding = dict(chosen, mode="source", machine=machine, stages=stages, GITHUB_SHA="a" * 40,
                    GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1", source_sha="b" * 40,
                    base_sha="c" * 40)
@@ -157,7 +157,7 @@ class FullAdmissionAuditTests(unittest.TestCase):
 
     def test_missing_duplicate_failed_or_mixed_machine_manifests_refuse(self):
         full = [manifest(machine) for machine in catalog.FULL]
-        failed = manifest("ios", stages={"acquisition": "FAIL"})
+        failed = manifest("ios", stages=dict.fromkeys(audit.required_source_stages("ios"), "FAIL"))
         three = [manifest(machine) for machine in catalog.DEFAULTS]
         for bad in (full[:-1], full + [full[0]], full[:-1] + [failed], three, [],
                     full[:-1] + [manifest("android", GITHUB_RUN_ID="2")],
@@ -167,6 +167,66 @@ class FullAdmissionAuditTests(unittest.TestCase):
                      for machine in catalog.FULL]):
             with self.assertRaises(ValueError):
                 audit.require_full_admission(bad)
+
+    def test_reviewer_reproducer_unrelated_stage_manifests_refuse(self):
+        full = [manifest(machine, stages={"arbitrary-unrelated-stage": "PASS"})
+                for machine in catalog.FULL]
+        with self.assertRaisesRegex(ValueError, "diagnostic-stage"):
+            audit.require_full_admission(full)
+
+    def test_removing_any_required_stage_from_any_machine_refuses(self):
+        for machine in catalog.FULL:
+            required = audit.required_source_stages(machine)
+            self.assertIn("acquisition", required)
+            self.assertIn("source-close", required)
+            for stage in sorted(required):
+                with self.subTest(machine=machine, stage=stage):
+                    stages = dict.fromkeys(required - {stage}, "PASS")
+                    with self.assertRaisesRegex(ValueError, "diagnostic-stage"):
+                        audit.require_machine_stages(manifest(machine, stages=stages)["binding"])
+                    # The refusal also holds inside an otherwise complete twelve-machine set.
+                    full = [manifest(item) for item in catalog.FULL if item != machine]
+                    with self.assertRaises(ValueError):
+                        audit.require_full_admission(full + [manifest(machine, stages=stages)])
+
+    def test_failed_skipped_unknown_or_extra_stage_values_refuse(self):
+        for machine in ("linux", "windows", "macos", "windows-arm", "fedora", "ios", "android"):
+            required = audit.required_source_stages(machine)
+            good = dict.fromkeys(required, "PASS")
+            audit.require_machine_stages(manifest(machine, stages=good)["binding"])
+            for stage in sorted(required):
+                for value in ("FAIL", "SKIPPED", "", None, True):
+                    with self.assertRaises(ValueError):
+                        audit.require_machine_stages(
+                            manifest(machine, stages=dict(good, **{stage: value}))["binding"])
+            for bad in (dict(good, surprise="PASS"), [], None, "PASS"):
+                with self.assertRaises(ValueError):
+                    audit.require_machine_stages(manifest(machine, stages=bad)["binding"])
+
+    def test_mobile_and_linux_stage_sets_are_machine_specific(self):
+        mobile = audit.required_source_stages("ios")
+        self.assertEqual(mobile, {"helpers", "trusted-wrapper", "acquisition", "toolchains",
+                                  "source-close", "mobile-ios-ci-script-required",
+                                  "mobile-ios-build-launch-smoke"})
+        self.assertNotIn("mobile-ios-ci-script-required", audit.required_source_stages("android"))
+        linux = audit.required_source_stages("linux")
+        self.assertTrue({"browser-qualification", "linux-inputs", "cargo-fetch"} <= linux)
+        self.assertFalse(linux & audit.required_source_stages("macos")
+                         & {"browser-qualification"})
+        self.assertTrue({"windows-lease", "windows-hold"} <= audit.required_source_stages("windows"))
+        self.assertNotIn("browser-qualification", audit.required_source_stages("linux-arm"))
+        # A manifest from another machine's workload cannot stand in.
+        with self.assertRaises(ValueError):
+            audit.require_machine_stages(manifest(
+                "linux-arm", stages=dict.fromkeys(audit.required_source_stages("linux"),
+                                                  "PASS"))["binding"])
+
+    def test_required_sets_match_what_real_runs_record(self):
+        for machine in DESKTOP + ["macos"]:
+            status, calls, binding = run_machine(machine)
+            required = audit.required_source_stages(machine)
+            self.assertEqual(set(binding["stages"]) - required, set(), machine)
+            self.assertEqual(required - set(binding["stages"]), set(), machine)
 
 
 if __name__ == "__main__":

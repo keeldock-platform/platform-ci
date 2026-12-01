@@ -81,5 +81,17 @@ def stages(source_mode, machine):
         return common
     extra = {"runtime-node-install", "node-profile", "reports"}
     if machine.startswith("windows"):
-        extra.add("windows-profile")
+        extra |= WINDOWS
     return common | extra
+
+
+WINDOWS = {"windows-profile", "windows-lease", "windows-hold"}
+LINUX = {"linux-inputs", "cargo-fetch", "browser-profile", "browser-build",
+         "browser-qualification"}
+
+
+def original_source_stages(machine):
+    """Stages the unchanged default pipeline records in source mode for one original machine."""
+    base = {"helpers", "trusted-wrapper", "acquisition", "toolchains", "source-close"}
+    required = base | stages(True, machine)
+    return required | LINUX if machine == "linux" else required

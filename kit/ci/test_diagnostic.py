@@ -178,7 +178,12 @@ class SourceExecutionTests(unittest.TestCase):
             stack.enter_context(patch.object(wrapper.production_profile, "node_checks",
                                             side_effect=node_checks))
             stack.enter_context(patch.object(wrapper.production_profile, "collect_reports"))
-            stack.enter_context(patch.object(wrapper.production_profile, "windows_checks"))
+            def windows_checks(capture, project, stage):
+                stage("windows-lease", lambda: None)
+                stage("windows-hold", lambda: None)
+
+            stack.enter_context(patch.object(wrapper.production_profile, "windows_checks",
+                                            side_effect=windows_checks))
             stack.enter_context(patch.object(wrapper, "seal", side_effect=lambda *args:
                                             manifests.append(json.loads(json.dumps(args[-1])))))
             public = io.StringIO()

@@ -1,7 +1,8 @@
 """Evidence scope checks; these guards alone do not establish source admission."""
 
 from diagnostic.selection import parse
-from machines.catalog import CONTAINERS, FULL, has_macos, has_native, job_identities
+from machines import execution, pipeline
+from machines.catalog import CONTAINERS, DEFAULTS, FULL, has_macos, has_native, job_identities
 
 SOURCE_SELECTION = "Validate source scope"
 SYNTHETIC_SELECTION = "Validate synthetic scope"
@@ -48,10 +49,23 @@ def require_full_admission(manifests):
     if len(identity) != 1:
         raise ValueError("diagnostic-run-identity")
     for binding in bindings:
-        stages = binding.get("stages")
-        if type(stages) is not dict or not stages or set(stages.values()) != {PASS}:
-            raise ValueError("diagnostic-stage")
+        require_machine_stages(binding)
     return bindings
+
+
+def required_source_stages(machine):
+    """The exact stage set a complete full-scope source run records for one machine."""
+    if machine in DEFAULTS:
+        return pipeline.original_source_stages(machine)
+    return execution.required(parse(), machine, True)
+
+
+def require_machine_stages(binding):
+    """Every required stage present and PASS; missing, unknown, failed or skipped refuse."""
+    stages = binding.get("stages")
+    if (type(stages) is not dict or set(stages) != required_source_stages(binding.get("machine"))
+            or set(stages.values()) != {PASS}):
+        raise ValueError("diagnostic-stage")
 
 
 def source_job_names(selection):

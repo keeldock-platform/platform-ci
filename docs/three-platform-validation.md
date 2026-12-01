@@ -75,9 +75,12 @@ auditors consume their own distinct workflows and evidence, not these sealed man
 There is currently no automated consumer of the three-platform encrypted manifest.
 `diagnostic.audit.require_full_manifest` provides a fail-closed scope guard for a
 decrypted manifest; it refuses diagnostic, missing-scope and inconsistent scope
-fields and is necessary, but insufficient, for admission. Any future admission
+fields and is necessary, but insufficient, for admission. The guard checks scope and stages only; it does not authenticate the manifest, so a consumer
+must also verify the provider, workflow, control, source, base, kit, map and run identities.
+Any future admission
 consumer must use that guard (and `require_full_admission`, which requires exactly one
-fully passing manifest per machine) and require `scope == full`, all twelve machines,
+fully passing manifest per machine: every stage that machine's complete source run records
+must be present and PASS; a missing, skipped, failed or unknown stage refuses) and require `scope == full`, all twelve machines,
 empty target IDs/targets and every existing full-stage result; missing scope or diagnostic scope
 must refuse admission. No secret, environment, permission or approval binding changes.
 Synthetic publication observers use `diagnostic.audit.require_synthetic_job_inventory`
@@ -276,7 +279,9 @@ for that machine class and applies to execution only, not queue time. Runs never
 each other: the concurrency group is unique per run attempt with
 `cancel-in-progress: false` (GitHub's default `queue: single` would cancel a pending run
 in a shared group). If GitHub reports that a macOS job was not acquired by a runner,
-re-run only the failed jobs.
+it is a refusal, never a waiver: re-run failed synthetic jobs, but source evidence requires
+`GITHUB_RUN_ATTEMPT=1`, so use a fresh authorized dispatch, never an attempt-2 rerun or a
+mixture of attempts.
 
 | Value | Standard hosted runner | Container provenance tag |
 | --- | --- | --- |
