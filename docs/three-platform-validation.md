@@ -61,11 +61,11 @@ The scope and inventory guards have positive and refusal cases in `test_diagnost
 
 | Threat | Control retained or added |
 | --- | --- |
-| Spoofing | Existing main, actor, control/source/base, source-map and signer checks stay mandatory. |
-| Tampering | Fixed runner allow-list; exact bounded target grammar; argv lists; explicit scope guard. |
+| Spoofing | Main, actor, SHA, source-map and signer checks stay mandatory. |
+| Tampering | Fixed runner list, bounded target grammar, argv lists and explicit scope guard. |
 | Repudiation | The encrypted manifest retains run identities and records the canonical selection. |
 | Disclosure | Existing capture/sealing stays; public scope summaries contain no target names. |
-| Denial of service | At most ten targets, bounded input lengths and existing job/command deadlines. |
+| Denial of service | Ten targets maximum, bounded input lengths and existing deadlines. |
 | Elevation | No new credentials, permission or environment; failed trusted setup blocks targets. |
 
 Independent security review and owner approval precede merge. The owner must set
