@@ -9,6 +9,7 @@ on:
       - kit/ci/test_diagnostic.py
       - kit/ci/test_machines.py
       - kit/ci/test_matrix_identity.py
+      - kit/ci/test_container_jobs.py
       - kit/ci/process_ownership.py
       - kit/ci/test_three_platform.py
       - kit/ci/windows_verifier_preflight.py
@@ -114,6 +115,11 @@ jobs:
       matrix: ${{ steps.selection.outputs.matrix }}
       label: ${{ steps.selection.outputs.label }}
       targeted: ${{ steps.selection.outputs.targeted }}
+      native: ${{ steps.selection.outputs.native }}
+      fedora: ${{ steps.selection.outputs.fedora }}
+      arch: ${{ steps.selection.outputs.arch }}
+      debian: ${{ steps.selection.outputs.debian }}
+      opensuse: ${{ steps.selection.outputs.opensuse }}
     steps:
       - name: Fetch exact public control
         shell: bash
@@ -139,19 +145,20 @@ jobs:
     name: >-
       ${{ matrix.runner && format('{0} ({1})',
           needs.source-selection.outputs.label, matrix.machine || matrix.runner) || 'core' }}
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' && needs.source-selection.outputs.native == 'true' }}
     environment: source-read-core
     strategy:
       fail-fast: false
       max-parallel: 3
       matrix: ${{ fromJSON(needs.source-selection.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
     timeout-minutes: 120
     permissions: {}
-    steps:
+    env:
+      VALIDATION_MACHINE: ${{ matrix.machine }}
+    steps: &core_steps
       - name: Bootstrap source-free container tools
-        if: ${{ matrix.container != '' }}
+        if: ${{ contains(fromJSON('["fedora","arch","debian","opensuse"]'), env.VALIDATION_MACHINE) }}
         shell: bash
         run: |
           set -euo pipefail
@@ -184,7 +191,7 @@ jobs:
           git checkout --quiet --detach FETCH_HEAD 2>/dev/null
           [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
       - name: Set up fixed Node
-        if: ${{ needs.source-selection.outputs.targeted != 'true' || matrix.machine }}
+        if: ${{ needs.source-selection.outputs.targeted != 'true' || env.VALIDATION_MACHINE }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.22.1'
@@ -198,13 +205,13 @@ jobs:
           cache: false
       - name: Provision fixed Linux qualification tools
         id: linux-provision
-        if: ${{ runner.os == 'Linux' && !matrix.container && (!matrix.machine || matrix.machine == 'linux') && needs.source-selection.outputs.targeted != 'true' }}
+        if: ${{ runner.os == 'Linux' && (!env.VALIDATION_MACHINE || env.VALIDATION_MACHINE == 'linux') && needs.source-selection.outputs.targeted != 'true' }}
         shell: bash
         env:
           VALIDATION_MODE: source
         run: python -B kit/ci/three_platform.py --provision-linux
       - name: Enable hosted KVM for the Android emulator
-        if: ${{ matrix.machine == 'android' }}
+        if: ${{ env.VALIDATION_MACHINE == 'android' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -216,7 +223,6 @@ jobs:
         shell: bash
         env:
           VALIDATION_MODE: source
-          VALIDATION_MACHINE: ${{ matrix.machine }}
           SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
           SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
           SOURCE_SHA: ${{ inputs.source_sha }}
@@ -231,7 +237,7 @@ jobs:
         if: ${{ failure() && (steps.execute.outputs.sealed == 'true' || steps.linux-provision.outputs.sealed == 'true') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: core-${{ matrix.machine || runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: core-${{ env.VALIDATION_MACHINE || runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/three-platform/upload/diagnostics.age
           if-no-files-found: error
           retention-days: 1
@@ -246,6 +252,11 @@ jobs:
       matrix: ${{ steps.selection.outputs.matrix }}
       label: ${{ steps.selection.outputs.label }}
       targeted: ${{ steps.selection.outputs.targeted }}
+      native: ${{ steps.selection.outputs.native }}
+      fedora: ${{ steps.selection.outputs.fedora }}
+      arch: ${{ steps.selection.outputs.arch }}
+      debian: ${{ steps.selection.outputs.debian }}
+      opensuse: ${{ steps.selection.outputs.opensuse }}
     steps:
       - name: Fetch exact public control
         shell: bash
@@ -269,18 +280,19 @@ jobs:
   opt-in-qualify:
     needs: opt-in-selection
     name: synthetic (${{ matrix.machine || matrix.runner }})
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'synthetic' && !contains(fromJSON('["all","linux,windows,macos","linux,macos,windows","windows,linux,macos","windows,macos,linux","macos,linux,windows","macos,windows,linux"]'), inputs.platforms) }}
+    if: ${{ needs.opt-in-selection.outputs.native == 'true' }}
     strategy:
       fail-fast: false
       max-parallel: 3
       matrix: ${{ fromJSON(needs.opt-in-selection.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
     timeout-minutes: 120
     permissions: {}
-    steps:
+    env:
+      VALIDATION_MACHINE: ${{ matrix.machine }}
+    steps: &synthetic_steps
       - name: Bootstrap source-free container tools
-        if: ${{ matrix.container != '' }}
+        if: ${{ contains(fromJSON('["fedora","arch","debian","opensuse"]'), env.VALIDATION_MACHINE) }}
         shell: bash
         run: |
           set -euo pipefail
@@ -326,11 +338,11 @@ jobs:
           cache: false
       - name: Provision fixed Linux qualification tools
         id: linux-provision
-        if: ${{ runner.os == 'Linux' && (!matrix.machine || matrix.machine == 'linux') }}
+        if: ${{ runner.os == 'Linux' && (!env.VALIDATION_MACHINE || env.VALIDATION_MACHINE == 'linux') }}
         shell: bash
         run: python -B kit/ci/three_platform.py --provision-linux
       - name: Enable hosted KVM for the Android emulator
-        if: ${{ matrix.machine == 'android' }}
+        if: ${{ env.VALIDATION_MACHINE == 'android' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -340,15 +352,145 @@ jobs:
       - name: Qualify synthetic capture and execution
         id: qualify
         shell: bash
-        env:
-          VALIDATION_MACHINE: ${{ matrix.machine }}
         run: python -B kit/ci/three_platform.py
       - name: Upload exact sealed diagnostics
         if: ${{ always() && (steps.qualify.outputs.sealed == 'true' || steps.linux-provision.outputs.sealed == 'true') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: synthetic-${{ matrix.machine || runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: synthetic-${{ env.VALIDATION_MACHINE || runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/three-platform/upload/diagnostics.age
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+  core-fedora:
+    needs: source-selection
+    name: DIAGNOSTIC core (fedora)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' && needs.source-selection.outputs.fedora == 'true' }}
+    environment: source-read-core
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      options: --init
+      env:
+        HOME: /root
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    timeout-minutes: 120
+    permissions: {}
+    env:
+      VALIDATION_MACHINE: fedora
+    steps: *core_steps
+  core-arch:
+    needs: source-selection
+    name: DIAGNOSTIC core (arch)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' && needs.source-selection.outputs.arch == 'true' }}
+    environment: source-read-core
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7
+      options: --init
+      env:
+        HOME: /root
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    timeout-minutes: 120
+    permissions: {}
+    env:
+      VALIDATION_MACHINE: arch
+    steps: *core_steps
+  core-debian:
+    needs: source-selection
+    name: DIAGNOSTIC core (debian)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' && needs.source-selection.outputs.debian == 'true' }}
+    environment: source-read-core
+    runs-on: ubuntu-24.04
+    container:
+      image: debian@sha256:a32b8984739287d78c4783b0825bdaaad187d157b16a98e0c0c5e5f2675d81fa
+      options: --init
+      env:
+        HOME: /root
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    timeout-minutes: 120
+    permissions: {}
+    env:
+      VALIDATION_MACHINE: debian
+    steps: *core_steps
+  core-opensuse:
+    needs: source-selection
+    name: DIAGNOSTIC core (opensuse)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.mode == 'source' && needs.source-selection.outputs.opensuse == 'true' }}
+    environment: source-read-core
+    runs-on: ubuntu-24.04
+    container:
+      image: opensuse/tumbleweed@sha256:670eaf470b0e85b7bd7f9d45689b11b024c669a20f131be69aa14b8c5bbccd0f
+      options: --init
+      env:
+        HOME: /root
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    timeout-minutes: 120
+    permissions: {}
+    env:
+      VALIDATION_MACHINE: opensuse
+    steps: *core_steps
+  synthetic-fedora:
+    needs: opt-in-selection
+    name: synthetic (fedora)
+    if: ${{ needs.opt-in-selection.outputs.fedora == 'true' }}
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      options: --init
+      env:
+        HOME: /root
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    timeout-minutes: 120
+    permissions: {}
+    env:
+      VALIDATION_MACHINE: fedora
+    steps: *synthetic_steps
+  synthetic-arch:
+    needs: opt-in-selection
+    name: synthetic (arch)
+    if: ${{ needs.opt-in-selection.outputs.arch == 'true' }}
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7
+      options: --init
+      env:
+        HOME: /root
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    timeout-minutes: 120
+    permissions: {}
+    env:
+      VALIDATION_MACHINE: arch
+    steps: *synthetic_steps
+  synthetic-debian:
+    needs: opt-in-selection
+    name: synthetic (debian)
+    if: ${{ needs.opt-in-selection.outputs.debian == 'true' }}
+    runs-on: ubuntu-24.04
+    container:
+      image: debian@sha256:a32b8984739287d78c4783b0825bdaaad187d157b16a98e0c0c5e5f2675d81fa
+      options: --init
+      env:
+        HOME: /root
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    timeout-minutes: 120
+    permissions: {}
+    env:
+      VALIDATION_MACHINE: debian
+    steps: *synthetic_steps
+  synthetic-opensuse:
+    needs: opt-in-selection
+    name: synthetic (opensuse)
+    if: ${{ needs.opt-in-selection.outputs.opensuse == 'true' }}
+    runs-on: ubuntu-24.04
+    container:
+      image: opensuse/tumbleweed@sha256:670eaf470b0e85b7bd7f9d45689b11b024c669a20f131be69aa14b8c5bbccd0f
+      options: --init
+      env:
+        HOME: /root
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    timeout-minutes: 120
+    permissions: {}
+    env:
+      VALIDATION_MACHINE: opensuse
+    steps: *synthetic_steps

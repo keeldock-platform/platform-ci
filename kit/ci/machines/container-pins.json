@@ -1,0 +1,34 @@
+{
+  "fedora": {
+    "tag": "fedora:latest",
+    "image": "fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c",
+    "registry_manifest": "https://registry-1.docker.io/v2/library/fedora/manifests/latest",
+    "resolved_date": "2026-12-01",
+    "digest": "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c",
+    "media_type": "application/vnd.oci.image.index.v1+json"
+  },
+  "arch": {
+    "tag": "archlinux:latest",
+    "image": "archlinux@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7",
+    "registry_manifest": "https://registry-1.docker.io/v2/library/archlinux/manifests/latest",
+    "resolved_date": "2026-12-01",
+    "digest": "sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7",
+    "media_type": "application/vnd.oci.image.index.v1+json"
+  },
+  "debian": {
+    "tag": "debian:stable",
+    "image": "debian@sha256:a32b8984739287d78c4783b0825bdaaad187d157b16a98e0c0c5e5f2675d81fa",
+    "registry_manifest": "https://registry-1.docker.io/v2/library/debian/manifests/stable",
+    "resolved_date": "2026-12-01",
+    "digest": "sha256:a32b8984739287d78c4783b0825bdaaad187d157b16a98e0c0c5e5f2675d81fa",
+    "media_type": "application/vnd.oci.image.index.v1+json"
+  },
+  "opensuse": {
+    "tag": "opensuse/tumbleweed:latest",
+    "image": "opensuse/tumbleweed@sha256:670eaf470b0e85b7bd7f9d45689b11b024c669a20f131be69aa14b8c5bbccd0f",
+    "registry_manifest": "https://registry-1.docker.io/v2/opensuse/tumbleweed/manifests/latest",
+    "resolved_date": "2026-12-01",
+    "digest": "sha256:670eaf470b0e85b7bd7f9d45689b11b024c669a20f131be69aa14b8c5bbccd0f",
+    "media_type": "application/vnd.docker.distribution.manifest.list.v2+json"
+  }
+}

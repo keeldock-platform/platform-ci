@@ -1,7 +1,9 @@
 """Evidence scope checks; these guards alone do not establish source admission."""
 
 from diagnostic.selection import RUNNERS, parse
-from machines.catalog import job_identities
+from machines.catalog import CONTAINERS, has_native, job_identities
+
+SKIPPED_SYNTHETIC_NAME = "synthetic (${{ (matrix.machine || matrix.runner) }})"
 
 SKIPPED_CORE_NAME = (
     "matrix.runner && format('{0} ({1})',\n"
@@ -41,10 +43,17 @@ def require_synthetic_job_inventory(jobs, selection=None):
                {"Validate source scope"} | source,
                {"Validate source scope", SKIPPED_CORE_NAME},
                {"Validate source scope", SKIPPED_CORE_NAME.replace("matrix.machine || ", "")})
-    opt = {"Validate synthetic scope", "synthetic (${{ (matrix.machine || matrix.runner) }})"}
+    opt = {"Validate synthetic scope", SKIPPED_SYNTHETIC_NAME}
     allowed += tuple(group | opt for group in allowed)
+    literal_sources = {"DIAGNOSTIC core (" + machine + ")" for machine in CONTAINERS}
+    literal_synthetic = {"synthetic (" + machine + ")" for machine in CONTAINERS}
+    allowed += tuple(group | literal_sources | literal_synthetic for group in allowed)
     if selection is not None and selection != parse():
-        allowed = ({"qualify", "Validate source scope", SKIPPED_CORE_NAME},)
+        historical = {"qualify", "Validate source scope", SKIPPED_CORE_NAME}
+        current = historical | literal_sources | (literal_synthetic - active)
+        if not has_native(selection["platforms"]):
+            current.add(SKIPPED_SYNTHETIC_NAME)
+        allowed = (historical, current)
     if (len(names) != len(set(names)) or not active <= set(names)
             or skipped not in allowed):
         raise ValueError("diagnostic-job-inventory")

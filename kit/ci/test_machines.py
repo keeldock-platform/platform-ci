@@ -102,7 +102,8 @@ class MachineTests(unittest.TestCase):
             result = subprocess.run([sys.executable, "-B", "kit/ci/diagnostic/selection.py"],
                                     cwd=wrapper.ROOT, env=env, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('"machine":"arch"', (root / "output").read_text())
+            self.assertIn("arch=true\n", (root / "output").read_text())
+            self.assertIn("native=false\n", (root / "output").read_text())
 
     def test_failed_prerequisites_never_execute_machine_source(self):
         context = dict(machine="ios", stage=Mock())
@@ -211,7 +212,7 @@ class MachineTests(unittest.TestCase):
         self.assertEqual(digest, "a7b519a8030702ab93d8a3bfa452e351c4dd1ac4acb53e6c2326d06008544b8a")
         workflow = (wrapper.ROOT / ".github/workflows/core-three-platform.yml").read_text()
         self.assertIn("runner: [ubuntu-24.04, windows-2025, macos-15]", workflow)
-        self.assertIn("container: ${{ matrix.container }}", workflow)
+        self.assertNotIn("container: ${{ matrix.container }}", workflow)
         self.assertIn("sudo -n chmod a+rw /dev/kvm", workflow)
         self.assertNotIn("VALIDATION_TESTS:", workflow)
         self.assertNotIn("VALIDATION_PLATFORMS:", workflow)

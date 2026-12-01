@@ -13,8 +13,14 @@ EXTRA = {
     "android": "ubuntu-24.04",
 }
 CONTAINERS = {
-    "fedora": "fedora:latest", "arch": "archlinux:latest",
-    "debian": "debian:stable", "opensuse": "opensuse/tumbleweed:latest",
+    'fedora': (
+        'fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c'),
+    'arch': (
+        'archlinux@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7'),
+    'debian': (
+        'debian@sha256:a32b8984739287d78c4783b0825bdaaad187d157b16a98e0c0c5e5f2675d81fa'),
+    'opensuse': (
+        'opensuse/tumbleweed@sha256:670eaf470b0e85b7bd7f9d45689b11b024c669a20f131be69aa14b8c5bbccd0f'),
 }
 
 
@@ -30,6 +36,20 @@ def matrix(platforms):
         return {"runner": [DEFAULTS[item] for item in platforms]}
     return {"include": [dict(runner=(DEFAULTS | EXTRA)[item], machine=item,
                              container=container(item)) for item in platforms]}
+
+
+def native_matrix(platforms):
+    """Filter literal-container jobs out without changing remaining matrix identities."""
+    value = matrix(platforms)
+    if "runner" in value:
+        return value
+    rows = [row for row in value["include"] if row["machine"] not in CONTAINERS]
+    # A skipped matrix job still receives a well-formed, fixed matrix.
+    return {"include": rows} if rows else {"runner": [DEFAULTS["linux"]]}
+
+
+def has_native(platforms):
+    return any(item not in CONTAINERS for item in platforms)
 
 
 def job_identities(platforms):

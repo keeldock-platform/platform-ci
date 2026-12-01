@@ -240,7 +240,7 @@ feedback only, even when selected alongside the original three. Full admission
 refuses their manifests. The input accepts comma-separated distinct names; no
 whitespace, runner labels, image names or shell syntax is accepted.
 
-| Value | Standard hosted runner | Container |
+| Value | Standard hosted runner | Container provenance tag |
 | --- | --- | --- |
 | windows-arm | windows-11-arm | — |
 | linux-arm | ubuntu-24.04-arm | — |
@@ -255,8 +255,9 @@ whitespace, runner labels, image names or shell syntax is accepted.
 GitHub's [standard hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 was checked on 2026-12-01: these labels are available and free for public
 repositories, including Intel macOS. No larger runner or paid machine is used.
-Distribution tags intentionally track their requested release channels; the
-provider records their resolved image digest. GTK3, WebKitGTK 4.1, Soup3, OpenSSL,
+Distribution tags are provenance for the pinned OCI index digests, resolved on
+2026-12-01; execution uses literal immutable image references. Periodic reviewed
+refreshes must resolve the same upstream release channels again. GTK3, WebKitGTK 4.1, Soup3, OpenSSL,
 link/build tools and pkg-config discovery are required on every Linux arm.
 All arms require Rust 1.99.1 and Node 24.22.1. Desktop arms run locked core
 workspace checks/tests plus a desktop build smoke; they do not claim the default
@@ -297,3 +298,31 @@ canonical `all` for selection and routing; it remains full scope only with empty
 target IDs. Any extra machine or nonempty target-ID list remains diagnostic.
 The workflow's finite routing spellings are regression-checked against the shared
 strict parser; they do not replace Python input validation.
+
+
+The four distribution containers run as explicit jobs with literal digest-pinned
+images, `--init` and the same root environment. Source and synthetic jobs reuse
+respectively the original trusted step sequences through YAML anchors; acquisition,
+credential removal, capture and age encryption have one implementation. Validated
+selection outputs enable only the selected fixed jobs, while the native matrix
+excludes those distributions. An empty native selection skips that job entirely.
+The default three-machine matrix and full pipeline remain unchanged.
+
+Resolved from the official Docker Hub namespaces via registry-1.docker.io on
+2026-12-01; OCI index bodies were checked against Docker-Content-Digest. Each index
+contains linux/amd64, matching the ubuntu-24.04 container host. The tag is recorded
+only as refresh provenance, not used as an execution ref:
+
+| Input | Resolved tag | Immutable execution image |
+| --- | --- | --- |
+| fedora | fedora:latest | `fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c` |
+| arch | archlinux:latest | `archlinux@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7` |
+| debian | debian:stable | `debian@sha256:a32b8984739287d78c4783b0825bdaaad187d157b16a98e0c0c5e5f2675d81fa` |
+| opensuse | opensuse/tumbleweed:latest | `opensuse/tumbleweed@sha256:670eaf470b0e85b7bd7f9d45689b11b024c669a20f131be69aa14b8c5bbccd0f` |
+
+`kit/ci/machines/container-pins.json` records the registry URLs, resolution date,
+tag and digest. Refresh these pins periodically through a reviewed PR, updating
+the catalog, both literal job images and provenance together. Run the container
+selection/inventory tests and the pinned native workflow-lock/policy checks;
+retain full-SHA action execution refs. The existing action lock already covers
+all action dependencies, which did not change in this container refactor.

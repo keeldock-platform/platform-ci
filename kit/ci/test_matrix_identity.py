@@ -18,15 +18,23 @@ def rows(chosen):
 
 
 def synthetic_jobs(chosen):
+    source_literals = ["DIAGNOSTIC core (" + value + ")" for value in catalog.CONTAINERS]
+    literal_jobs = {"synthetic (" + value + ")" for value in catalog.CONTAINERS}
     if chosen == selection.parse():
         active = ["qualify (" + row["runner"] + ")" for row in rows(chosen)]
         skipped = ["Validate source scope", audit.SKIPPED_CORE_NAME,
-                   "Validate synthetic scope",
-                   "synthetic (${{ (matrix.machine || matrix.runner) }})"]
+                   "Validate synthetic scope", audit.SKIPPED_SYNTHETIC_NAME]
     else:
-        active = ["synthetic (" + (row.get("machine") or row["runner"]) + ")"
-                  for row in rows(chosen)] + ["Validate synthetic scope"]
+        matrix = catalog.native_matrix(chosen["platforms"])
+        native_rows = matrix.get("include", [{"runner": value} for value in matrix.get("runner", [])])
+        active = (["synthetic (" + (row.get("machine") or row["runner"]) + ")"
+                   for row in native_rows] if catalog.has_native(chosen["platforms"]) else [])
+        active += ["synthetic (" + value + ")" for value in chosen["platforms"]
+                   if value in catalog.CONTAINERS] + ["Validate synthetic scope"]
         skipped = ["qualify", "Validate source scope", audit.SKIPPED_CORE_NAME]
+        if not catalog.has_native(chosen["platforms"]):
+            skipped += [audit.SKIPPED_SYNTHETIC_NAME]
+    skipped += source_literals + sorted(literal_jobs - set(active))
     return ([dict(name=name, conclusion="success") for name in active]
             + [dict(name=name, conclusion="skipped", runner_id=0, steps=[]) for name in skipped])
 
@@ -56,12 +64,12 @@ class MatrixIdentityTests(unittest.TestCase):
         text = WORKFLOW.read_text()
         routes = re.findall(r"contains\(fromJSON\('([^']+)'\), inputs.platforms\)", text)
         spellings = {"all", *(",".join(order) for order in itertools.permutations(catalog.DEFAULTS))}
-        self.assertEqual(len(routes), 4)  # qualify, opt-in selection/job, concurrency
+        self.assertEqual(len(routes), 3)  # qualify, opt-in selection, concurrency
         for value in routes:
             self.assertEqual(set(json.loads(value)), spellings)
             self.assertEqual(len(json.loads(value)), len(spellings))
         self.assertIn("inputs.mode == 'synthetic' && contains(fromJSON(", text)
-        self.assertEqual(text.count("inputs.mode == 'synthetic' && !contains(fromJSON("), 2)
+        self.assertEqual(text.count("inputs.mode == 'synthetic' && !contains(fromJSON("), 1)
         for spelling in spellings:
             chosen = selection.parse(spelling)
             self.assertEqual(chosen, selection.parse())
@@ -72,6 +80,19 @@ class MatrixIdentityTests(unittest.TestCase):
             self.assertEqual(targeted["scope"], "diagnostic")
             with self.assertRaises(ValueError):
                 audit.require_full_manifest({"binding": dict(targeted, mode="source")})
+
+    def test_literal_job_inventory_refuses_missing_or_executed_skipped_source_jobs(self):
+        for platforms in ("all", "arch", "linux,arch", "android"):
+            chosen = selection.parse(platforms)
+            jobs = synthetic_jobs(chosen)
+            source_name = "DIAGNOSTIC core (fedora)"
+            with self.assertRaises(ValueError):
+                audit.require_synthetic_job_inventory(
+                    [job for job in jobs if job["name"] != source_name], chosen)
+            with self.assertRaises(ValueError):
+                audit.require_synthetic_job_inventory([
+                    dict(job, conclusion="success") if job["name"] == source_name else job
+                    for job in jobs], chosen)
 
     def test_duplicate_machines_and_duplicate_or_active_jobs_refuse(self):
         for machine in catalog.DEFAULTS | catalog.EXTRA:

@@ -9,7 +9,8 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from machines.catalog import DEFAULTS, EXTRA, matrix as machine_matrix
+from machines.catalog import (DEFAULTS, EXTRA, CONTAINERS, has_native, native_matrix,
+                              matrix as machine_matrix)
 
 RUNNERS = DEFAULTS
 TARGET_ID = re.compile(r"t[0-9]{2}")
@@ -68,9 +69,13 @@ def publish(environment):
     selection = from_environment(environment)
     label = "DIAGNOSTIC core" if selection["scope"] == "diagnostic" else "core"
     with open(environment["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write("matrix=" + json.dumps(matrix(selection), separators=(",", ":")) + "\n")
+        output.write("matrix=" + json.dumps(native_matrix(selection["platforms"]), separators=(",", ":")) + "\n")
         output.write("label=" + label + "\n")
         output.write("targeted=" + ("true" if selection["target_ids"] else "false") + "\n")
+        output.write("native=" + ("true" if has_native(selection["platforms"]) else "false") + "\n")
+        for machine in CONTAINERS:
+            output.write(machine + "=" + ("true" if machine in selection["platforms"] else "false")
+                         + "\n")
     summary(selection, environment)
 
 
