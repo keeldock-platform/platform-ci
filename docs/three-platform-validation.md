@@ -55,6 +55,19 @@ to validate the three synthetic jobs and the skipped source jobs, including the 
 `Validate source scope` job. The guard also accepts the previous skipped-job inventory
 when checking historical evidence.
 
+The dispatch-input trust boundary is the public workflow → trusted Python parser →
+captured Cargo argv. Source credentials still reach only the acquisition bridge.
+The scope and inventory guards have positive and refusal cases in `test_diagnostic.py`.
+
+| Threat | Control retained or added |
+| --- | --- |
+| Spoofing | Existing main, actor, control/source/base, source-map and signer checks stay mandatory. |
+| Tampering | Fixed runner allow-list; exact bounded target grammar; argv lists; explicit scope guard. |
+| Repudiation | The encrypted manifest retains run identities and records the canonical selection. |
+| Disclosure | Existing capture/sealing stays; public scope summaries contain no target names. |
+| Denial of service | At most ten targets, bounded input lengths and existing job/command deadlines. |
+| Elevation | No new credentials, permission or environment; failed trusted setup blocks targets. |
+
 Independent security review and owner approval precede merge. The owner must set
 these environment variables after merge, using the reviewed final identities:
 
