@@ -14,6 +14,11 @@ SUPERVISOR = Path(__file__).with_name("supervisor.py")
 
 
 class SupervisorTests(unittest.TestCase):
+    def setUp(self):
+        kill = patch.object(supervisor.signal, "SIGKILL", 9, create=True)
+        kill.start()
+        self.addCleanup(kill.stop)
+
     def test_cleanup_reaps_newly_adopted_children_and_closes_pidfds(self):
         with patch.object(supervisor, "reap", side_effect=[False, False, True]), \
                 patch.object(supervisor, "children", side_effect=[{101}, {202}]), \

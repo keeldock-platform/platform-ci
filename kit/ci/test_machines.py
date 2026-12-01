@@ -267,7 +267,8 @@ class MachineTests(unittest.TestCase):
             commands = [call.args[0] for call in capture.run.call_args_list]
             sudo = ["sudo", "-n"]
             if machine == "debian":
-                self.assertTrue(commands[0][6].endswith("apt_downloads/install.py"))
+                self.assertEqual(commands[0][6],
+                                 str(provision.apt_downloads.ROOT / "apt_downloads/install.py"))
                 self.assertEqual(commands[0][8:],
                                  list(provision.linux_qualification.TAURI_APT_PACKAGES))
             else:

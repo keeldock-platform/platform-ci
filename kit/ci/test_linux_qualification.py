@@ -85,7 +85,8 @@ class LinuxQualificationTests(unittest.TestCase):
             self.assertEqual(commands[-1][-5:], ["install", "--with-deps", "chromium", "firefox", "webkit"])
             apt = next(command for command in commands if "libgtk-3-dev" in command)
             self.assertEqual(apt[:4], ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive"])
-            self.assertTrue(apt[6].endswith("apt_downloads/install.py"))
+            self.assertEqual(apt[6],
+                             str(subject.apt_downloads.ROOT / "apt_downloads/install.py"))
             self.assertEqual(apt[8:], list(subject.TAURI_APT_PACKAGES))
             self.assertIn("libgtk-3-dev", apt)
             self.assertIn("libwebkit2gtk-4.1-dev", apt)
@@ -95,7 +96,8 @@ class LinuxQualificationTests(unittest.TestCase):
             for unused_command, env in capture.commands:
                 self.assertNotIn("SOURCE_READ_01", env)
                 self.assertNotIn("SOURCE_MAP", env)
-                self.assertFalse(any("runtime/target" in value for value in env.values()))
+                self.assertFalse(any("runtime/target" in value.replace("\\", "/")
+                                     for value in env.values()))
             with self.assertRaises(AssertionError):
                 subject.provision(capture, root, control, dict(environment(), SOURCE_READ_01="forbidden-fixture"))
 
