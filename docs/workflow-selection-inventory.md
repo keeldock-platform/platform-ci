@@ -2,10 +2,30 @@
 
 Reviewed against origin/main 59fd4d0ce6b53c0b4b5d1ff4263341a7538a2785.
 The table covers every workflow in this repository, including reusable jobs.
-`core-three-platform` is the supported shared path. Its `all` matrix and full
+`core-three-platform` is the expanded machine path; `linux-source-admission` also supports the shared split. Its `all` matrix and full
 pipeline remain unchanged; opt-in machines and target IDs are diagnostic.
 
 ## Integration decision
+
+### Linux admission migration
+
+`linux-source-admission` now accepts `platforms` (`all` retains its existing Linux
+arm; explicit `linux` marks diagnostic) and anonymous `tests`. Both independent
+source jobs read the provider event through the shared parser after verified
+source preparation. Selected Cargo commands use the existing Linux session,
+offline dependency home, limits and bounded output capture. Missing/invalid maps
+refuse before any selected project command. Nonempty IDs must execute nonzero
+passing Rust tests; private names appear only in worker argv/captured files.
+
+Diagnostic `gates.json` uses schema 2, binds the canonical selection to the source,
+control, workflow, run and attempt, and includes a digest of that binding. The
+existing exact schema-1 full gate verifier refuses it. The full verdict therefore
+refuses admission even if the selected tests pass; a diagnostic run can finish
+with a failing overall admission/audit conclusion, while its fixed per-test
+labels report feedback. The public run title is prefixed `DIAGNOSTIC`, including
+the expected-title auditor binding. Source-free selection does not acquire or
+resolve private data. Default commands, gate records, verdicts and title retain
+their previous values. No source dispatch has exercised this migration.
 
 The remaining source-executing workflows have distinct authenticated request,
 confinement and admission contracts. They cannot safely gain a local input-only
@@ -53,7 +73,7 @@ and review; the hash is default-preservation evidence, not security admission.
 | lane-h-windows-receiver.yml | blocked | LPAC receiver + source handoff + role_signer.py; windows-source-admission ref, role identities and capsule bindings | Bind selection into both encrypted capsules, OIDC roles and audit contracts; Changing only producer commands would permit mismatched producer/verifier evidence |
 | linux-confinement-diagnostic.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | linux-confinement.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
-| linux-source-admission.yml | blocked | linux_source_build.py + linux_session.py + gate_table.py; TIERS and WORKFLOW_PATH; admission main/untrusted, quick untrusted | Resolve after lease inside worker; scope bind receipts and audits; add runner arms; Existing gate reconciliation admits fixed full coverage; partial receipts cannot pass |
+| linux-source-admission.yml | supported | selection/linux.py + existing Linux no-network worker; Existing admission main/untrusted identities; provider event bound in schema 2 | Anonymous IDs resolve after verified preparation; fixed worker/capture remain; Diagnostic record is deliberately refused by full verdict and admission audit |
 | macos-cache-proof.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | macos-capability.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | macos-core-bootstrap.yml | not-applicable | macos_core_bootstrap.py / macos_source_reader.py + public audit; macos_public_audit source-reader configuration, fixed workflow/ref/settings | Token/lease/signature probe only; source-execution=not-run, no product test suite; Adding Cargo execution would cross an explicitly non-executing credential boundary |

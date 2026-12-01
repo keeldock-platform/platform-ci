@@ -191,13 +191,13 @@
   },
   {
     "workflow": "linux-source-admission.yml",
-    "status": "blocked",
-    "group": "linux-admission",
-    "implementation": "linux_source_build.py + linux_session.py + gate_table.py",
-    "identity": "TIERS and WORKFLOW_PATH; admission main/untrusted, quick untrusted",
-    "needs": "Resolve after lease inside worker; scope bind receipts and audits; add runner arms",
-    "risk": "Existing gate reconciliation admits fixed full coverage; partial receipts cannot pass",
-    "default_sha256": "1571adcb9fef80bc50207b8173032fa8ca5b55e100d5df609a505344fe657517"
+    "status": "supported",
+    "group": "confined-linux",
+    "implementation": "selection/linux.py + existing Linux no-network worker",
+    "identity": "Existing admission main/untrusted identities; provider event bound in schema 2",
+    "needs": "Anonymous IDs resolve after verified preparation; fixed worker/capture remain",
+    "risk": "Diagnostic record is deliberately refused by full verdict and admission audit",
+    "default_sha256": null
   },
   {
     "workflow": "macos-cache-proof.yml",

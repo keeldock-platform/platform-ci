@@ -24,6 +24,7 @@ from pathlib import Path
 
 import cargo_lock_bootstrap
 import gate_table
+from selection import linux as diagnostic_linux
 import linux_harness
 import linux_channels
 import linux_probes
@@ -973,7 +974,7 @@ def _expected_run(environ, cache_digest, cache_baseline=""):
         "run_attempt": int(environ.get("GITHUB_RUN_ATTEMPT", "1")) if DECIMAL_RE.fullmatch(environ.get("GITHUB_RUN_ATTEMPT", "")) else 1,
         "workflow_path": WORKFLOW_PATH,
         "ci_ref": ci_ref,
-        "display_title": title,
+        "display_title": diagnostic_linux.title(title, environ),
         "jobs": {
             "linux-source-admission-settings": {"steps": _job_edges(SETTINGS_STEP_NAMES), "optional_steps": ()},
             "linux-source-admission-unit": {"steps": _job_edges(UNIT_STEP_NAMES), "optional_steps": ()},
@@ -1213,6 +1214,7 @@ def mint_verifier_token(environ=None):
 def snapshot_and_preflight(environ=None):
     env = os.environ if environ is None else environ
     try:
+        diagnostic_linux.validate(env)
         audit, unused_verdict, unused_canary = _audit_modules()
         expected = _expected_run(env, "0" * 64)
         _write_output(env, {"expected": json.dumps(expected, sort_keys=True, separators=(",", ":"))})
@@ -1234,7 +1236,6 @@ def snapshot_and_preflight(environ=None):
         sys.stdout.write("linux-source-settings=refused reason=invalid\n")
         return 1
 
-
 def write_audit_identity(environ=None):
     env = os.environ if environ is None else environ
     try:
@@ -1246,10 +1247,10 @@ def write_audit_identity(environ=None):
         sys.stdout.write("linux-source-audit-identity=unavailable\n")
         return 1
 
-
 def repeat_preflight(environ=None):
     env = os.environ if environ is None else environ
     try:
+        diagnostic_linux.validate(env)
         mode = validate_dispatch(env)
         sys.stdout.write("linux-source-preflight=verified mode=" + mode + " cache-mode=none\n")
         return 0
@@ -1259,7 +1260,6 @@ def repeat_preflight(environ=None):
     except Exception:
         sys.stdout.write("linux-source-preflight=refused reason=invalid\n")
         return 1
-
 
 def windows_snapshot(environ=None):
     env = os.environ if environ is None else environ
@@ -1279,7 +1279,6 @@ def windows_snapshot(environ=None):
         sys.stdout.write("windows-source-settings=refused reason=invalid\n")
         return 1
 
-
 def windows_preflight(environ=None):
     env = os.environ if environ is None else environ
     try:
@@ -1292,7 +1291,6 @@ def windows_preflight(environ=None):
     except Exception:
         sys.stdout.write("windows-source-preflight=refused reason=invalid\n")
         return 1
-
 
 def _download(url, expected_sha, destination, maximum):
     if HEX64_RE.fullmatch(expected_sha or "") is None:
@@ -3511,6 +3509,9 @@ def _gate_refusal_line(completed, failed, gate, cause):
 
 def run_project_gates(environ=None):
     env = os.environ if environ is None else environ
+    diagnostic = diagnostic_linux.run(env, globals())
+    if diagnostic is not None:
+        return diagnostic
     worker = Path(env.get("WORKER_PATH", ""))
     cargo_home = Path(env.get("CARGO_HOME", ""))
     rust_root = env.get("RUST_ROOT", "")
@@ -3599,12 +3600,7 @@ def run_project_gates(environ=None):
         "failed": sum(value == "failed" for value in outcomes.values()),
     }
     (records / "gates.json").write_text(json.dumps(result, sort_keys=True, separators=(",", ":")) + "\n", encoding="ascii")
-    if result["failed"] or result["gate_count"] != len(selected_gates):
-        sys.stdout.write(_gate_refusal_line(result["gate_count"], result["failed"], failure[0], failure[1]))
-        return 1
-    sys.stdout.write("linux-project-gates=passed gates=" + str(len(selected_gates)) + " failed=0 offline=true\n")
-    return 0
-
+    return diagnostic_linux.finish_full(result, selected_gates, failure, _gate_refusal_line)
 
 def run_locked_builds(environ=None, include_runtime=True):
     """Build and test every supported Rust workspace in the no-network project sandbox."""
