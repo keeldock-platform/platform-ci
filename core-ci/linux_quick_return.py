@@ -8,6 +8,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kit.confinement.selection import quick as quick_selection
 
 
 TIER = "quick"
@@ -153,24 +155,7 @@ def context_binding(environ):
 
 
 def source_binding(environ):
-    values = {
-        "control_sha": environ.get("CI_SHA", ""),
-        "source_sha": environ.get("REQUESTED_SOURCE_SHA", ""),
-        "base_sha": environ.get("REQUESTED_BASE_SHA", ""),
-        "reviewed_diff_sha256": environ.get("REQUESTED_FINGERPRINT", ""),
-        "base_branch": environ.get("REQUESTED_BASE_BRANCH", ""),
-        "repository_id": environ.get("SOURCE_REPOSITORY_ID", ""),
-        "run_id": environ.get("GITHUB_RUN_ID", ""),
-        "run_attempt": environ.get("GITHUB_RUN_ATTEMPT", ""),
-    }
-    if (any(SHA_RE.fullmatch(values[name]) is None for name in ("control_sha", "source_sha", "base_sha"))
-            or HEX64_RE.fullmatch(values["reviewed_diff_sha256"]) is None
-            or values["base_branch"] not in BRANCHES
-            or DECIMAL_RE.fullmatch(values["repository_id"]) is None
-            or DECIMAL_RE.fullmatch(values["run_id"]) is None
-            or values["run_attempt"] != "1"):
-        raise QuickRefusal("binding")
-    return values
+    return quick_selection.from_environment(environ, globals())
 
 
 def _read_regular(path, maximum, tail=False):
@@ -356,8 +341,10 @@ def pad_screens_bodies(bodies, request_id):
     return padded
 
 
-def _gate_records(records):
+def _gate_records(records, environ=None):
     gates = _read_json(records / "gates.json")
+    if gates.get("schema_version") == 2:
+        return quick_selection.gate_records(gates, environ or {}, QuickRefusal)
     selected = gates.get("selected_gates")
     outcomes = gates.get("gates")
     if (set(gates) != GATE_RECORD_FIELDS or gates.get("schema_version") != 1
@@ -506,7 +493,7 @@ def unframe_payload(data):
 def build_payload(records, environ, request_id, screens=None):
     records = Path(records)
     binding = source_binding(environ)
-    selected, outcomes, passed, failed = _gate_records(records)
+    selected, outcomes, passed, failed = _gate_records(records, environ)
     durations = _durations(records, selected)
     streams = _streams(records, selected, outcomes)
     image_os = environ.get("ImageOS", "")
@@ -526,7 +513,8 @@ def build_payload(records, environ, request_id, screens=None):
     }
     cap = STREAM_TAIL_BYTES
     while True:
-        document = _document(meta, selected, outcomes, durations, streams, cap)
+        document = _document(quick_selection.payload(meta, environ),
+                             selected, outcomes, durations, streams, cap)
         body = json.dumps(
             document, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
         ).encode("ascii")
@@ -556,7 +544,8 @@ def crypto_input(payload, request_id, recipient_spki_b64, fingerprint, binding, 
     return {
         "schema_version": 1, "kind": KIND,
         "payload_b64": base64.b64encode(payload).decode("ascii"),
-        "context": context, "recipient_spki_b64": recipient_spki_b64, "now": now,
+        "context": quick_selection.context(context, binding),
+        "recipient_spki_b64": recipient_spki_b64, "now": now,
     }
 
 

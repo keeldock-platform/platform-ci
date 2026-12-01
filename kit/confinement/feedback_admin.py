@@ -465,7 +465,7 @@ def _packet_from_bytes(raw, *, now):
 
 
 def _quick_context(request, run_id):
-    fields = node_lock_receipt.FEEDBACK_CONTEXT_FIELDS
+    fields = feedback_request.selection_fields(request, node_lock_receipt.FEEDBACK_CONTEXT_FIELDS)
     profile = feedback_request.PROFILE_BY_KIND[feedback_request.LINUX_QUICK_KIND]
     context = {name: request[name] for name in fields if name in request}
     context.update({"run_id": run_id, "producer_job": profile["producer_job"], "run_attempt": 1})
@@ -1020,11 +1020,9 @@ class FeedbackAdmin:
     def create_request(self, reviewed_fields, *, reviewed_rust_paths=None, confirm_reviewed=False):
         """Persist a fresh reviewed request and return only its canonical record and public key."""
         now = self._now()
-        input_fields = (
-            REQUEST_INPUT_FIELDS_WITH_WORKSPACE
-            if type(reviewed_fields) is dict and "workspace" in reviewed_fields
-            else REQUEST_INPUT_FIELDS
-        )
+        input_fields = feedback_request.selection_fields(reviewed_fields,
+            REQUEST_INPUT_FIELDS_WITH_WORKSPACE if type(reviewed_fields) is dict
+            and "workspace" in reviewed_fields else REQUEST_INPUT_FIELDS)
         if not _exact_dict(reviewed_fields, input_fields) or confirm_reviewed is not True:
             _refuse()
         packet_limit_value = {
@@ -1075,8 +1073,9 @@ class FeedbackAdmin:
                     "nonce": nonce,
                     "expiry": reviewed_fields["expiry"],
                 }
-                if "workspace" in reviewed_fields:
-                    request_fields["workspace"] = reviewed_fields["workspace"]
+                for key in ("workspace", "selection_sha256"):
+                    if key in reviewed_fields:
+                        request_fields[key] = reviewed_fields[key]
                 request = feedback_request.create_request(request_fields, now=now)
                 request_id = request["request_id"]
                 canonical = feedback_request.encode_request(request, now=now)

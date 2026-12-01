@@ -35,6 +35,12 @@ def record(environment, chosen):
     return dict(binding, request_sha256=hashlib.sha256(canonical).hexdigest())
 
 
+def digest(chosen):
+    public = {name: chosen[name] for name in ("scope", "platforms", "target_ids")}
+    return hashlib.sha256(json.dumps(public, sort_keys=True,
+                                     separators=(",", ":")).encode("ascii")).hexdigest()
+
+
 def commands(project, chosen, cargo):
     mapping = target_map.read(project)
     result = []

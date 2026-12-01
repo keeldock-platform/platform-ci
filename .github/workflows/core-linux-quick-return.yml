@@ -1,8 +1,16 @@
 name: core-linux-quick-return
-run-name: Linux quick source ${{ inputs.source_sha }}
+run-name: ${{ (inputs.tests != '' || (inputs.platforms && inputs.platforms != 'all')) && 'DIAGNOSTIC ' || '' }}Linux quick source ${{ inputs.source_sha }}
 on:
   workflow_dispatch:
     inputs:
+      platforms:
+        type: string
+        default: all
+        description: all preserves this workflow's Linux arm; linux is diagnostic
+      tests:
+        type: string
+        default: ''
+        description: Anonymous private target IDs only, up to ten distinct tNN IDs
       source_sha:
         description: Candidate private source commit
         required: true
@@ -320,7 +328,7 @@ jobs:
           CARGO_HOME: ${{ steps.project-deps.outputs.cargo_home }}
           BROWSER_ROOT: ${{ steps.toolchains.outputs.browser_root }}
           REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}
-        run: sudo -n --preserve-env=WORKER_PATH,CARGO_HOME,RUST_ROOT,NODE_BIN,RUNNER_TEMP,REQUESTED_SOURCE_SHA,BROWSER_ROOT python3 -B kit/confinement/linux_source_build.py gates
+        run: sudo -n --preserve-env=WORKER_PATH,CARGO_HOME,RUST_ROOT,NODE_BIN,RUNNER_TEMP,REQUESTED_SOURCE_SHA,BROWSER_ROOT,CI_SHA,GITHUB_EVENT_PATH,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,GITHUB_WORKFLOW_REF python3 -B kit/confinement/linux_source_build.py gates
       - name: Merge confinement phase records
         if: ${{ always() && steps.selftest.outcome != 'skipped' && steps.recheck.outcome != 'skipped' }}
         run: |

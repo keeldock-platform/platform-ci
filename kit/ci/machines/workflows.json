@@ -71,13 +71,13 @@
   },
   {
     "workflow": "core-linux-quick-return.yml",
-    "status": "blocked",
-    "group": "linux-admission",
-    "implementation": "linux_source_build.py + linux_session.py + gate_table.py",
-    "identity": "TIERS and WORKFLOW_PATH; admission main/untrusted, quick untrusted",
-    "needs": "Resolve after lease inside worker; scope bind receipts and audits; add runner arms",
-    "risk": "Existing gate reconciliation admits fixed full coverage; partial receipts cannot pass",
-    "default_sha256": "600861343f33d5761548ceba56e123c59e828d3e367e340fdcc57ba4ee2899ff"
+    "status": "supported",
+    "group": "confined-quick",
+    "implementation": "selection/quick.py + existing one-use request and quick envelope",
+    "identity": "Untrusted workflow; protected request ID binds v2 selection digest and source/control",
+    "needs": "Shared parser, no-network worker, request v2 and encrypted AAD v2 implemented",
+    "risk": "Default v1 bytes remain unchanged; selected runs require a newly authorised v2 request",
+    "default_sha256": null
   },
   {
     "workflow": "core-rust-format-return.yml",

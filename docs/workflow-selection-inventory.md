@@ -9,6 +9,26 @@ pipeline remain unchanged; opt-in machines and target IDs are diagnostic.
 
 ### Linux admission migration
 
+### Linux quick-return migration
+
+`core-linux-quick-return` supports the same validated selection through its
+existing no-network worker. For any nondefault selection, the owner creates a
+new one-use v2 request: its canonical preimage includes `selection_sha256`, and
+preflight recomputes that digest from the public event before comparing the
+request ID with the protected authorised ID. Changing the IDs cannot reuse an
+authorised request. The worker's schema-2 record binds the concrete selection to
+the run/source/control identities; the encrypted fixed-size return carries both
+the selection and its digest. The v2 authenticated encryption context binds the
+same digest. Collection derives its expected context from the saved one-use
+request. The existing key retirement, expiry, source verification, worker limits,
+canary audit, ciphertext sizes and `admission=never` policy remain in force.
+Default requests and AAD retain their exact v1 bytes. No new variable or secret
+was set, and no source-mode run was dispatched. The narrow `core-ci` dependency
+exception is only for the shared confined selection adapter; unrelated kit
+modules and upward dependencies remain refused by the separation tests.
+
+### Linux admission migration details
+
 `linux-source-admission` now accepts `platforms` (`all` retains its existing Linux
 arm; explicit `linux` marks diagnostic) and anonymous `tests`. Both independent
 source jobs read the provider event through the shared parser after verified
@@ -61,7 +81,7 @@ and review; the hash is default-preservation evidence, not security admission.
 | ci-future-stages.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | core-build-diagnostic-return.yml | blocked | macos_feedback_producer.py + feedback_request.py; PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request | Version signed request and encrypted return schemas to bind platforms and anonymous IDs; Current exact-field requests and fixed profiles do not bind selections; replay risk |
 | core-dependency-checks.yml | not-applicable | linux_source_build.py dependency-preflight and fixed scanners; Core reusable caller identity or public main/untrusted; protected read environments | No selectable product test suite: scans committed dependency inputs only; Unit-test IDs cannot substitute for dependency security checks |
-| core-linux-quick-return.yml | blocked | linux_source_build.py + linux_session.py + gate_table.py; TIERS and WORKFLOW_PATH; admission main/untrusted, quick untrusted | Resolve after lease inside worker; scope bind receipts and audits; add runner arms; Existing gate reconciliation admits fixed full coverage; partial receipts cannot pass |
+| core-linux-quick-return.yml | supported | selection/quick.py + existing one-use request and quick envelope; Untrusted workflow; protected request ID binds v2 selection digest and source/control | Shared parser, no-network worker, request v2 and encrypted AAD v2 implemented; Default v1 bytes remain unchanged; selected runs require a newly authorised v2 request |
 | core-rust-format-return.yml | blocked | macos_feedback_producer.py + feedback_request.py; PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request | Version signed request and encrypted return schemas to bind platforms and anonymous IDs; Current exact-field requests and fixed profiles do not bind selections; replay risk |
 | core-three-platform.yml | supported | kit/ci/three_platform.py + trusted_acquisition.go; Exact core-three-platform workflow on main; source-read-core bindings | Shared selection and private map implemented; new machines diagnostic; Source execution and mobile product smoke require separate authorised evidence |
 | desktop-tauri-smoke.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |

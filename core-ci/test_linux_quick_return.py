@@ -1035,16 +1035,16 @@ class PublicLineTests(unittest.TestCase):
         for reason in subject.REASONS:
             self.assertRegex(subject.refusal_line(reason), r"reason=[a-z]+\Z")
 
-
 class SourceShapeTests(unittest.TestCase):
-    def test_module_is_standalone_commentless_and_never_emits_an_admission_verdict(self):
+    def test_module_uses_only_the_shared_selection_and_never_emits_an_admission_verdict(self):
         source = (Path(subject.__file__)).read_text(encoding="utf-8")
         self.assertNotIn(chr(35), source)
         self.assertTrue(source.isascii())
-        imports = set(re.findall(r"(?m)^(?:import|from) ([a-z0-9_]+)", source))
+        imports = set(re.findall(r"(?m)^(?:import|from) ([a-z0-9_.]+)", source))
         self.assertEqual(
             imports,
-            {"base64", "hashlib", "json", "os", "re", "stat", "subprocess", "sys", "time", "pathlib"},
+            {"base64", "hashlib", "json", "os", "re", "stat", "subprocess", "sys", "time", "pathlib",
+             "kit.confinement.selection"},
         )
         for forbidden in ("run_accepted", "confinement_verdict", "admission=accepted", "KD-CONFINEMENT"):
             self.assertNotIn(forbidden, source)

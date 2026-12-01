@@ -28,6 +28,23 @@ def _fields(kind="rust_patch", *, now=NOW, expiry=None):
 
 
 class FeedbackRequestTests(unittest.TestCase):
+    def test_quick_selection_digest_is_in_the_v2_authenticated_preimage(self):
+        fields = dict(_fields("linux_quick"), selection_sha256="a" * 64)
+        request = subject.create_request(fields, now=NOW)
+        encoded = subject.encode_request(request, now=NOW)
+        self.assertTrue(encoded.startswith(b"node-feedback-request-v2\n"))
+        self.assertEqual(subject.parse_request(encoded, now=NOW), request)
+        changed = dict(fields, selection_sha256="b" * 64)
+        self.assertNotEqual(request["request_id"], subject.create_request(changed, now=NOW)["request_id"])
+        self.assert_refused(subject.validate_request,
+                            dict(request, selection_sha256="b" * 64), now=NOW)
+
+    def test_selection_digest_refuses_other_profiles_and_malformed_values(self):
+        for kind, value in (("rust_patch", "a" * 64), ("build_diagnostics", "a" * 64),
+                            ("linux_quick", "private-name"), ("linux_quick", "A" * 64)):
+            self.assert_refused(subject.create_request,
+                                dict(_fields(kind), selection_sha256=value), now=NOW)
+
     def assert_refused(self, operation, *args, **kwargs):
         with self.assertRaises(subject.RequestRefusal) as raised:
             operation(*args, **kwargs)

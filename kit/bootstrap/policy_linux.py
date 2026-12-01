@@ -652,408 +652,242 @@ LINUX_SOURCE_ADMISSION_WORKFLOW_TEMPLATE = (
     "e_build.py audit\n"
 )
 
-LINUX_QUICK_RETURN_WORKFLOW_TEMPLATE = r"""name: core-linux-quick-return
-run-name: Linux quick source ${{ inputs.source_sha }}
-on:
-  workflow_dispatch:
-    inputs:
-      source_sha:
-        description: Candidate private source commit
-        required: true
-        type: string
-      base_sha:
-        description: Admitted source base commit
-        required: true
-        type: string
-      base_branch:
-        description: Admitted permanent source branch
-        required: true
-        type: choice
-        options:
-          - main
-          - develop
-          - uat
-      fingerprint:
-        description: Reviewed source diff fingerprint
-        required: true
-        type: string
-      request_id:
-        description: One-use quick request identifier
-        required: true
-        type: string
-      recipient_spki_b64:
-        description: Public recipient key in canonical base64
-        required: true
-        type: string
-permissions: {}
-jobs:
-  core-linux-quick-return-settings:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/untrusted' }}
-    runs-on: ubuntu-24.04
-    environment: linux-source-read
-    timeout-minutes: 15
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      expected: ${{ steps.snapshot.outputs.expected }}
-      cache_digest: ${{ steps.snapshot.outputs.cache_digest }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      CI_REPOSITORY: ${{ github.repository }}
-      CI_REF: ${{ github.ref }}
-      CI_SHA: ${{ github.sha }}
-      CI_SERVER_URL: ${{ github.server_url }}
-      CI_EVENT_NAME: ${{ github.event_name }}
-      CI_MODE: source
-      KD_LINUX_TIER: quick
-      CACHE_MODE: none
-      REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}
-      REQUESTED_BASE_SHA: ${{ inputs.base_sha }}
-      REQUESTED_BASE_BRANCH: ${{ inputs.base_branch }}
-      REQUESTED_FINGERPRINT: ${{ inputs.fingerprint }}
-      REQUESTED_ENVIRONMENT_NAME: linux-source-read
-      SOURCE_REPOSITORY_ID: ${{ vars.SOURCE_REPOSITORY_ID }}
-      SOURCE_REPOSITORY_OWNER: ${{ secrets.SOURCE_REPOSITORY_OWNER }}
-      SOURCE_REPOSITORY_NAME: ${{ secrets.SOURCE_REPOSITORY_NAME }}
-      SOURCE_READER_INSTALLATION_ID: ${{ vars.SOURCE_READER_INSTALLATION_ID }}
-      SOURCE_READER_CLIENT_ID: ${{ vars.SOURCE_READER_CLIENT_ID }}
-      LINUX_SOURCE_ALLOWED_SHA: ${{ vars.LINUX_QUICK_ALLOWED_SHA }}
-      LINUX_SOURCE_ALLOWED_BASE_SHA: ${{ vars.LINUX_QUICK_ALLOWED_BASE_SHA }}
-      LINUX_SOURCE_ALLOWED_BASE_BRANCH: ${{ vars.LINUX_QUICK_ALLOWED_BASE_BRANCH }}
-      LINUX_SOURCE_ALLOWED_FINGERPRINT: ${{ vars.LINUX_QUICK_ALLOWED_FINGERPRINT }}
-      LINUX_SOURCE_ALLOWED_CONTROL_SHA: ${{ vars.LINUX_QUICK_ALLOWED_CONTROL_SHA }}
-      LINUX_SOURCE_ENVIRONMENT_NAME: ${{ vars.LINUX_QUICK_ENVIRONMENT_NAME }}
-      LINUX_SOURCE_ENVIRONMENT_ID: ${{ vars.LINUX_QUICK_ENVIRONMENT_ID }}
-      LINUX_SOURCE_MAIN_BRANCH_POLICY_ID: ${{ vars.LINUX_QUICK_MAIN_BRANCH_POLICY_ID }}
-      LINUX_SOURCE_UNTRUSTED_BRANCH_POLICY_ID: ${{ vars.LINUX_QUICK_UNTRUSTED_BRANCH_POLICY_ID }}
-      LINUX_API_FEATURE_GATE_NAMES: api_feature_clippy,api_feature_tests
-      KD_QUICK_REQUEST_ID: ${{ inputs.request_id }}
-      KD_QUICK_RECIPIENT_SPKI_B64: ${{ inputs.recipient_spki_b64 }}
-      KD_QUICK_ALLOWED_REQUEST_ID: ${{ vars.LINUX_QUICK_ALLOWED_REQUEST_ID }}
-      KD_QUICK_ALLOWED_RECIPIENT_FINGERPRINT: ${{ vars.LINUX_QUICK_ALLOWED_RECIPIENT_FINGERPRINT }}
-      KD_QUICK_ALLOWED_NONCE: ${{ vars.LINUX_QUICK_ALLOWED_NONCE }}
-      KD_QUICK_ALLOWED_EXPIRY: ${{ vars.LINUX_QUICK_ALLOWED_EXPIRY }}
-    steps:
-      - name: Fetch exact public control
-        run: |
-          set -euo pipefail
-          [[ "$CI_REPOSITORY" == "keeldock-platform/platform-ci" && "$CI_SERVER_URL" == "https://github.com" ]]
-          [[ "$CI_REF" == "refs/heads/untrusted" ]]
-          [[ "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]
-          git init -q . 2>/dev/null
-          git config core.autocrlf false 2>/dev/null
-          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
-          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
-          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
-          [[ "$(git rev-parse --verify HEAD 2>/dev/null)" == "$CI_SHA" ]]
-      - name: Validate quick request and binding
-        run: python3 -B core-ci/linux_quick_return.py preflight
-      - name: Snapshot cache inventory and validate preflight
-        id: snapshot
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -B kit/confinement/linux_source_build.py snapshot
-  core-linux-quick-return-unit:
-    needs: core-linux-quick-return-settings
-    if: ${{ github.event_name == 'workflow_dispatch' && needs.core-linux-quick-return-settings.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions: {}
-    defaults:
-      run:
-        shell: bash
-    env:
-      CI_REPOSITORY: ${{ github.repository }}
-      CI_REF: ${{ github.ref }}
-      CI_SHA: ${{ github.sha }}
-      CI_SERVER_URL: ${{ github.server_url }}
-      CI_EVENT_NAME: ${{ github.event_name }}
-      CI_WORKSPACE: ${{ github.workspace }}
-    steps:
-      - name: Fetch exact public control
-        run: |
-          set -euo pipefail
-          [[ "$CI_REPOSITORY" == "keeldock-platform/platform-ci" && "$CI_SERVER_URL" == "https://github.com" ]]
-          [[ "$CI_REF" == "refs/heads/untrusted" ]]
-          [[ "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]
-          git init -q . 2>/dev/null
-          git config core.autocrlf false 2>/dev/null
-          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
-          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
-          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
-          [[ "$(git rev-parse --verify HEAD 2>/dev/null)" == "$CI_SHA" ]]
-      - name: Run unprivileged source-free checks
-        run: |
-          set -euo pipefail
-          python3 -B kit/bootstrap/test_policy.py
-          python3 -B kit/bootstrap/test_policy_linux.py
-          python3 -B kit/bootstrap/test_public_tree.py
-          python3 -B kit/confinement/test_linux_boundary.py
-          python3 -B kit/confinement/test_linux_session.py
-          python3 -B kit/confinement/test_linux_source_build.py
-          python3 -B core-ci/test_linux_quick_return.py
-          python3 -B core-ci/test_separation.py
-          python3 -B kit/bootstrap/check_candidate.py --root "$CI_WORKSPACE" --pool platform --sha "$CI_SHA"
-  core-linux-quick-return-producer:
-    needs:
-      - core-linux-quick-return-settings
-      - core-linux-quick-return-unit
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/untrusted' && needs.core-linux-quick-return-settings.result == 'success' && needs.core-linux-quick-return-unit.result == 'success' }}
-    runs-on: ubuntu-24.04
-    environment: linux-source-read
-    timeout-minutes: 350
-    permissions:
-      actions: read
-      contents: read
-    defaults:
-      run:
-        shell: bash
-    env:
-      CI_REPOSITORY: ${{ github.repository }}
-      CI_REF: ${{ github.ref }}
-      CI_SHA: ${{ github.sha }}
-      CI_SERVER_URL: ${{ github.server_url }}
-      CI_EVENT_NAME: ${{ github.event_name }}
-      CI_MODE: source
-      CI_WORKSPACE: ${{ github.workspace }}
-      KD_LINUX_TIER: quick
-      CACHE_MODE: none
-      REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}
-      REQUESTED_BASE_SHA: ${{ inputs.base_sha }}
-      REQUESTED_BASE_BRANCH: ${{ inputs.base_branch }}
-      REQUESTED_FINGERPRINT: ${{ inputs.fingerprint }}
-      REQUESTED_ENVIRONMENT_NAME: linux-source-read
-      SOURCE_REPOSITORY_ID: ${{ vars.SOURCE_REPOSITORY_ID }}
-      SOURCE_REPOSITORY_OWNER: ${{ secrets.SOURCE_REPOSITORY_OWNER }}
-      SOURCE_REPOSITORY_NAME: ${{ secrets.SOURCE_REPOSITORY_NAME }}
-      SOURCE_READER_INSTALLATION_ID: ${{ vars.SOURCE_READER_INSTALLATION_ID }}
-      SOURCE_READER_CLIENT_ID: ${{ vars.SOURCE_READER_CLIENT_ID }}
-      LINUX_SOURCE_ALLOWED_SHA: ${{ vars.LINUX_QUICK_ALLOWED_SHA }}
-      LINUX_SOURCE_ALLOWED_BASE_SHA: ${{ vars.LINUX_QUICK_ALLOWED_BASE_SHA }}
-      LINUX_SOURCE_ALLOWED_BASE_BRANCH: ${{ vars.LINUX_QUICK_ALLOWED_BASE_BRANCH }}
-      LINUX_SOURCE_ALLOWED_FINGERPRINT: ${{ vars.LINUX_QUICK_ALLOWED_FINGERPRINT }}
-      LINUX_SOURCE_ALLOWED_CONTROL_SHA: ${{ vars.LINUX_QUICK_ALLOWED_CONTROL_SHA }}
-      LINUX_SOURCE_ENVIRONMENT_NAME: ${{ vars.LINUX_QUICK_ENVIRONMENT_NAME }}
-      LINUX_SOURCE_ENVIRONMENT_ID: ${{ vars.LINUX_QUICK_ENVIRONMENT_ID }}
-      LINUX_SOURCE_MAIN_BRANCH_POLICY_ID: ${{ vars.LINUX_QUICK_MAIN_BRANCH_POLICY_ID }}
-      LINUX_SOURCE_UNTRUSTED_BRANCH_POLICY_ID: ${{ vars.LINUX_QUICK_UNTRUSTED_BRANCH_POLICY_ID }}
-      LINUX_API_FEATURE_GATE_NAMES: api_feature_clippy,api_feature_tests
-      KD_QUICK_REQUEST_ID: ${{ inputs.request_id }}
-      KD_QUICK_RECIPIENT_SPKI_B64: ${{ inputs.recipient_spki_b64 }}
-      KD_QUICK_ALLOWED_REQUEST_ID: ${{ vars.LINUX_QUICK_ALLOWED_REQUEST_ID }}
-      KD_QUICK_ALLOWED_RECIPIENT_FINGERPRINT: ${{ vars.LINUX_QUICK_ALLOWED_RECIPIENT_FINGERPRINT }}
-      KD_QUICK_ALLOWED_NONCE: ${{ vars.LINUX_QUICK_ALLOWED_NONCE }}
-      KD_QUICK_ALLOWED_EXPIRY: ${{ vars.LINUX_QUICK_ALLOWED_EXPIRY }}
-    steps:
-      - name: Fetch exact public control
-        run: |
-          set -euo pipefail
-          [[ "$CI_REPOSITORY" == "keeldock-platform/platform-ci" && "$CI_SERVER_URL" == "https://github.com" ]]
-          [[ "$CI_REF" == "refs/heads/untrusted" ]]
-          [[ "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]
-          git init -q . 2>/dev/null
-          git config core.autocrlf false 2>/dev/null
-          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
-          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
-          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
-          [[ "$(git rev-parse --verify HEAD 2>/dev/null)" == "$CI_SHA" ]]
-      - name: Repeat quick preflight before source read
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          python3 -B core-ci/linux_quick_return.py preflight
-          python3 -B kit/confinement/linux_source_build.py preflight
-      - name: Record image and fetch pinned Rust and Node toolchains
-        id: toolchains
-        env:
-          KD_BROWSER_TIER: "1"
-        run: python3 -B kit/confinement/linux_source_build.py toolchains
-      - name: Harden runner paths before the proof
-        run: |
-          set -euo pipefail
-          sudo -n python3 -B kit/confinement/linux_boundary.py harden --runner-uid "$(id -u)" --runner-home "$HOME" --runner-temp "$RUNNER_TEMP"
-      - name: Boundary self-test before source-reader mint
-        id: selftest
-        env:
-          KD_CANARY_SECRET: ${{ secrets.KD_LINUX_LOG_CANARY }}
-          KD_RUST_SYSROOT: ${{ steps.toolchains.outputs.rust_sysroot }}
-          KD_NODE_BIN: ${{ steps.toolchains.outputs.node_bin }}
-        run: |
-          set -euo pipefail
-          arguments=(--control-sha "$CI_SHA" --runner-uid "$(id -u)" --runner-home "$HOME" --runner-temp "$RUNNER_TEMP" --rust-sysroot "$KD_RUST_SYSROOT" --node-bin "$KD_NODE_BIN")
-          sudo -n --preserve-env=KD_CANARY_SECRET python3 -B kit/confinement/linux_boundary.py selftest "${arguments[@]}" --record "$RUNNER_TEMP/kd-records/selftest.json"
-      - name: Mint scoped source-reader token
-        id: source-reader-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
-        env:
-          SOURCE_READER_PRIVATE_KEY: ${{ secrets.SOURCE_READER_PRIVATE_KEY }}
-        with:
-          client-id: ${{ vars.SOURCE_READER_CLIENT_ID }}
-          private-key: ${{ env.SOURCE_READER_PRIVATE_KEY }}
-          owner: ${{ secrets.SOURCE_REPOSITORY_OWNER }}
-          repositories: ${{ secrets.SOURCE_REPOSITORY_NAME }}
-          permission-contents: read
-          skip-token-revoke: true
-      - name: Verify selected installation identity
-        env:
-          EXPECTED_INSTALLATION_ID: ${{ vars.SOURCE_READER_INSTALLATION_ID }}
-          ACTUAL_INSTALLATION_ID: ${{ steps.source-reader-token.outputs.installation-id }}
-        run: |
-          set -euo pipefail
-          [[ "$EXPECTED_INSTALLATION_ID" =~ ^[1-9][0-9]{0,18}$ ]]
-          [[ "$ACTUAL_INSTALLATION_ID" =~ ^[1-9][0-9]{0,18}$ && "$ACTUAL_INSTALLATION_ID" == "$EXPECTED_INSTALLATION_ID" ]]
-          printf '%s\n' "linux-source-installation=verified id=$ACTUAL_INSTALLATION_ID"
-      - name: Fetch exact source and verify binding, tree, signatures and committed locks
-        id: checkout
-        env:
-          SOURCE_READER_TOKEN: ${{ steps.source-reader-token.outputs.token }}
-        run: python3 -B kit/confinement/linux_source_build.py checkout
-      - name: Revoke source-reader token and verify rejection
-        if: ${{ always() && steps.source-reader-token.outputs.token != '' }}
-        env:
-          SOURCE_READER_TOKEN: ${{ steps.source-reader-token.outputs.token }}
-        run: python3 -B kit/confinement/linux_source_build.py revoke
-      - name: Fetch Rust dependencies from the committed lockfiles
-        id: cargo-fetch
-        env:
-          SOURCE_PATH: ${{ steps.checkout.outputs.source_path }}
-          REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}
-          RUST_ROOT: ${{ steps.toolchains.outputs.rust_root }}
-          KD_CARGO_FETCH_HOME: ${{ runner.temp }}/kd-quick-cargo-fetch-home
-          CI_REPOSITORY: ${{ github.repository }}
-          SOURCE_REPOSITORY_ID: ${{ vars.SOURCE_REPOSITORY_ID }}
-          CONTROL_SHA: ${{ github.sha }}
-          CI_SHA: ${{ github.sha }}
-          CI_REF: ${{ github.ref }}
-          CI_EVENT_NAME: ${{ github.event_name }}
-        run: python3 -B kit/confinement/linux_source_build.py rust-lock-fetch
-      - name: Fetch npm tarballs by committed lock integrity
-        id: npm-tarballs
-        env:
-          SOURCE_PATH: ${{ steps.checkout.outputs.source_path }}
-        run: python3 -B kit/confinement/linux_source_build.py npm-tarballs
-      - name: Prepare offline project inputs
-        id: project-deps
-        env:
-          SOURCE_PATH: ${{ steps.checkout.outputs.source_path }}
-          NPM_TARBALL_INDEX: ${{ steps.npm-tarballs.outputs.tarball_index }}
-          RUST_ROOT: ${{ steps.toolchains.outputs.rust_root }}
-          KD_CARGO_FETCH_HOME: ${{ runner.temp }}/kd-quick-cargo-fetch-home
-          EXPECTED_NODE_LOCK_SHA256: ${{ steps.checkout.outputs.lock_sha256 }}
-          EXPECTED_MANIFEST_SHA256: ${{ steps.checkout.outputs.manifest_sha256 }}
-          REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}
-          CI_REPOSITORY: ${{ github.repository }}
-          SOURCE_REPOSITORY_ID: ${{ vars.SOURCE_REPOSITORY_ID }}
-          CONTROL_SHA: ${{ github.sha }}
-          CI_SHA: ${{ github.sha }}
-          CI_REF: ${{ github.ref }}
-          CI_EVENT_NAME: ${{ github.event_name }}
-        run: sudo -n --preserve-env=SOURCE_PATH,NPM_TARBALL_INDEX,RUST_ROOT,KD_CARGO_FETCH_HOME,EXPECTED_NODE_LOCK_SHA256,EXPECTED_MANIFEST_SHA256,REQUESTED_SOURCE_SHA,RUNNER_TEMP,GITHUB_OUTPUT,CI_REPOSITORY,SOURCE_REPOSITORY_ID,CONTROL_SHA,CI_SHA,CI_REF,CI_EVENT_NAME python3 -B kit/confinement/linux_source_build.py prepare-project
-      - name: Re-run positive controls immediately before the first project command
-        id: recheck
-        env:
-          KD_CANARY_SECRET: ${{ secrets.KD_LINUX_LOG_CANARY }}
-          KD_RUST_SYSROOT: ${{ steps.toolchains.outputs.rust_sysroot }}
-          KD_NODE_BIN: ${{ steps.toolchains.outputs.node_bin }}
-        run: |
-          set -euo pipefail
-          arguments=(--control-sha "$CI_SHA" --runner-uid "$(id -u)" --runner-home "$HOME" --runner-temp "$RUNNER_TEMP" --rust-sysroot "$KD_RUST_SYSROOT" --node-bin "$KD_NODE_BIN")
-          sudo -n --preserve-env=KD_CANARY_SECRET python3 -B kit/confinement/linux_boundary.py recheck "${arguments[@]}" --record "$RUNNER_TEMP/kd-records/recheck.json"
-      - name: Run all offline project gates
-        id: gates
-        env:
-          SOURCE_PATH: ${{ steps.checkout.outputs.source_path }}
-          NPM_TARBALL_INDEX: ${{ steps.npm-tarballs.outputs.tarball_index }}
-          RUST_ROOT: ${{ steps.toolchains.outputs.rust_root }}
-          NODE_BIN: ${{ steps.toolchains.outputs.node_bin }}
-          WORKER_PATH: ${{ steps.project-deps.outputs.worker_path }}
-          CARGO_HOME: ${{ steps.project-deps.outputs.cargo_home }}
-          BROWSER_ROOT: ${{ steps.toolchains.outputs.browser_root }}
-          REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}
-        run: sudo -n --preserve-env=WORKER_PATH,CARGO_HOME,RUST_ROOT,NODE_BIN,RUNNER_TEMP,REQUESTED_SOURCE_SHA,BROWSER_ROOT python3 -B kit/confinement/linux_source_build.py gates
-      - name: Merge confinement phase records
-        if: ${{ always() && steps.selftest.outcome != 'skipped' && steps.recheck.outcome != 'skipped' }}
-        run: |
-          set -euo pipefail
-          sudo -n python3 -B kit/confinement/linux_boundary.py merge --selftest "$RUNNER_TEMP/kd-records/selftest.json" --recheck "$RUNNER_TEMP/kd-records/recheck.json" --out "$RUNNER_TEMP/kd-records/merged.json"
-      - name: Encrypt bounded quick return
-        id: encrypt
-        if: ${{ always() && steps.gates.outcome != 'skipped' }}
-        env:
-          NODE_BIN: ${{ steps.toolchains.outputs.node_bin }}
-          WORKER_PATH: ${{ steps.project-deps.outputs.worker_path }}
-        run: python3 -B core-ci/linux_quick_return.py encrypt --reader-uid "$(id -u)" --reader-gid "$(id -g)"
-      - name: Upload the single encrypted member
-        id: uploader
-        if: ${{ always() && steps.encrypt.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: linux-quick-${{ inputs.request_id }}
-          path: ${{ runner.temp }}/kd-quick-upload/
-          archive: true
-          retention-days: 1
-          compression-level: 0
-          overwrite: false
-          include-hidden-files: false
-          if-no-files-found: error
-      - name: Record quick return counts
-        if: ${{ always() && steps.uploader.outcome == 'success' }}
-        env:
-          ARTIFACT_ID: ${{ steps.uploader.outputs.artifact-id }}
-          KD_QUICK_GATES_SELECTED: ${{ steps.encrypt.outputs.gates_selected }}
-          KD_QUICK_GATES_PASSED: ${{ steps.encrypt.outputs.gates_passed }}
-          KD_QUICK_GATES_FAILED: ${{ steps.encrypt.outputs.gates_failed }}
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_RUN_ATTEMPT" == "1" && "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,18}$ ]]
-          line="$(python3 -B core-ci/linux_quick_return.py record)"
-          printf '%s\n' "$line" >> "$GITHUB_STEP_SUMMARY"
-          printf '%s\n' "$line"
-      - name: Remove staged ciphertext
-        if: ${{ always() }}
-        run: |
-          set -euo pipefail
-          staged_dir="${RUNNER_TEMP%/}/kd-quick-upload"
-          if [[ -d "$staged_dir" && ! -L "$staged_dir" ]]; then rm -rf -- "$staged_dir"; fi
-  core-linux-quick-return-audit:
-    needs:
-      - core-linux-quick-return-settings
-      - core-linux-quick-return-unit
-      - core-linux-quick-return-producer
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/untrusted' }}
-    runs-on: ubuntu-24.04
-    environment: linux-source-read
-    timeout-minutes: 15
-    permissions:
-      actions: read
-      checks: read
-    defaults:
-      run:
-        shell: bash
-    env:
-      CI_MODE: source
-      KD_LINUX_TIER: quick
-      CONFINEMENT_AUDIT_EXPECTED: ${{ needs.core-linux-quick-return-settings.outputs.expected }}
-    steps:
-      - name: Fetch exact public control
-        run: |
-          set -euo pipefail
-          git init -q . 2>/dev/null
-          git config core.autocrlf false 2>/dev/null
-          git remote add origin "${GITHUB_SERVER_URL%/}/${GITHUB_REPOSITORY}.git" 2>/dev/null
-          git fetch --quiet --no-tags --depth=1 origin "$GITHUB_REF" 2>/dev/null
-          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
-          [[ "$(git rev-parse --verify HEAD 2>/dev/null)" == "$GITHUB_SHA" ]]
-      - name: Audit logs, artifact, cache metadata and quick return
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          KD_LINUX_LOG_CANARY: ${{ secrets.KD_LINUX_LOG_CANARY }}
-        run: python3 -B kit/confinement/linux_source_build.py audit
-"""
+LINUX_QUICK_RETURN_WORKFLOW_TEMPLATE = (
+    "name: core-linux-quick-return\nrun-name: ${{ (inputs.tests != '' || (inputs.platforms && in"
+    "puts.platforms != 'all')) && 'DIAGNOSTIC ' || '' }}Linux quick source ${{ inputs.source_sh"
+    "a }}\non:\n  workflow_dispatch:\n    inputs:\n      platforms:\n        type: string\n      "
+    "  default: all\n        description: all preserves this workflow's Linux arm; linux is diag"
+    "nostic\n      tests:\n        type: string\n        default: ''\n        description: Anonym"
+    "ous private target IDs only, up to ten distinct tNN IDs\n      source_sha:\n        descript"
+    "ion: Candidate private source commit\n        required: true\n        type: string\n      ba"
+    "se_sha:\n        description: Admitted source base commit\n        required: true\n        t"
+    "ype: string\n      base_branch:\n        description: Admitted permanent source branch\n    "
+    "    required: true\n        type: choice\n        options:\n          - main\n          - de"
+    "velop\n          - uat\n      fingerprint:\n        description: Reviewed source diff finger"
+    "print\n        required: true\n        type: string\n      request_id:\n        description:"
+    " One-use quick request identifier\n        required: true\n        type: string\n      recip"
+    "ient_spki_b64:\n        description: Public recipient key in canonical base64\n        requi"
+    "red: true\n        type: string\npermissions: {}\njobs:\n  core-linux-quick-return-settings:"
+    "\n    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/untrust"
+    "ed' }}\n    runs-on: ubuntu-24.04\n    environment: linux-source-read\n    timeout-minutes: "
+    "15\n    permissions:\n      actions: read\n      contents: read\n    outputs:\n      expecte"
+    "d: ${{ steps.snapshot.outputs.expected }}\n      cache_digest: ${{ steps.snapshot.outputs.c"
+    "ache_digest }}\n    defaults:\n      run:\n        shell: bash\n    env:\n      CI_REPOSITOR"
+    "Y: ${{ github.repository }}\n      CI_REF: ${{ github.ref }}\n      CI_SHA: ${{ github.sha }"
+    "}\n      CI_SERVER_URL: ${{ github.server_url }}\n      CI_EVENT_NAME: ${{ github.event_name"
+    " }}\n      CI_MODE: source\n      KD_LINUX_TIER: quick\n      CACHE_MODE: none\n      REQUES"
+    "TED_SOURCE_SHA: ${{ inputs.source_sha }}\n      REQUESTED_BASE_SHA: ${{ inputs.base_sha }}\n"
+    "      REQUESTED_BASE_BRANCH: ${{ inputs.base_branch }}\n      REQUESTED_FINGERPRINT: ${{ in"
+    "puts.fingerprint }}\n      REQUESTED_ENVIRONMENT_NAME: linux-source-read\n      SOURCE_REPOS"
+    "ITORY_ID: ${{ vars.SOURCE_REPOSITORY_ID }}\n      SOURCE_REPOSITORY_OWNER: ${{ secrets.SOUR"
+    "CE_REPOSITORY_OWNER }}\n      SOURCE_REPOSITORY_NAME: ${{ secrets.SOURCE_REPOSITORY_NAME }}"
+    "\n      SOURCE_READER_INSTALLATION_ID: ${{ vars.SOURCE_READER_INSTALLATION_ID }}\n      SOUR"
+    "CE_READER_CLIENT_ID: ${{ vars.SOURCE_READER_CLIENT_ID }}\n      LINUX_SOURCE_ALLOWED_SHA: $"
+    "{{ vars.LINUX_QUICK_ALLOWED_SHA }}\n      LINUX_SOURCE_ALLOWED_BASE_SHA: ${{ vars.LINUX_QUI"
+    "CK_ALLOWED_BASE_SHA }}\n      LINUX_SOURCE_ALLOWED_BASE_BRANCH: ${{ vars.LINUX_QUICK_ALLOWE"
+    "D_BASE_BRANCH }}\n      LINUX_SOURCE_ALLOWED_FINGERPRINT: ${{ vars.LINUX_QUICK_ALLOWED_FING"
+    "ERPRINT }}\n      LINUX_SOURCE_ALLOWED_CONTROL_SHA: ${{ vars.LINUX_QUICK_ALLOWED_CONTROL_SH"
+    "A }}\n      LINUX_SOURCE_ENVIRONMENT_NAME: ${{ vars.LINUX_QUICK_ENVIRONMENT_NAME }}\n      L"
+    "INUX_SOURCE_ENVIRONMENT_ID: ${{ vars.LINUX_QUICK_ENVIRONMENT_ID }}\n      LINUX_SOURCE_MAIN"
+    "_BRANCH_POLICY_ID: ${{ vars.LINUX_QUICK_MAIN_BRANCH_POLICY_ID }}\n      LINUX_SOURCE_UNTRUS"
+    "TED_BRANCH_POLICY_ID: ${{ vars.LINUX_QUICK_UNTRUSTED_BRANCH_POLICY_ID }}\n      LINUX_API_F"
+    "EATURE_GATE_NAMES: api_feature_clippy,api_feature_tests\n      KD_QUICK_REQUEST_ID: ${{ inp"
+    "uts.request_id }}\n      KD_QUICK_RECIPIENT_SPKI_B64: ${{ inputs.recipient_spki_b64 }}\n    "
+    "  KD_QUICK_ALLOWED_REQUEST_ID: ${{ vars.LINUX_QUICK_ALLOWED_REQUEST_ID }}\n      KD_QUICK_A"
+    "LLOWED_RECIPIENT_FINGERPRINT: ${{ vars.LINUX_QUICK_ALLOWED_RECIPIENT_FINGERPRINT }}\n      "
+    "KD_QUICK_ALLOWED_NONCE: ${{ vars.LINUX_QUICK_ALLOWED_NONCE }}\n      KD_QUICK_ALLOWED_EXPIR"
+    "Y: ${{ vars.LINUX_QUICK_ALLOWED_EXPIRY }}\n    steps:\n      - name: Fetch exact public cont"
+    "rol\n        run: |\n          set -euo pipefail\n          [[ \"$CI_REPOSITORY\" == \"keeld"
+    "ock-platform/platform-ci\" && \"$CI_SERVER_URL\" == \"https://github.com\" ]]\n          [[ "
+    "\"$CI_REF\" == \"refs/heads/untrusted\" ]]\n          [[ \"$CI_SHA\" =~ ^[a-f0-9]{40}$ ]]\n "
+    "         git init -q . 2>/dev/null\n          git config core.autocrlf false 2>/dev/null\n  "
+    "        git remote add origin \"${CI_SERVER_URL%/}/${CI_REPOSITORY}.git\" 2>/dev/null\n     "
+    "     git fetch --quiet --no-tags --depth=1 origin \"$CI_REF\" 2>/dev/null\n          git che"
+    "ckout --quiet --detach FETCH_HEAD 2>/dev/null\n          [[ \"$(git rev-parse --verify HEAD "
+    "2>/dev/null)\" == \"$CI_SHA\" ]]\n      - name: Validate quick request and binding\n        "
+    "run: python3 -B core-ci/linux_quick_return.py preflight\n      - name: Snapshot cache inven"
+    "tory and validate preflight\n        id: snapshot\n        env:\n          GITHUB_TOKEN: ${{"
+    " github.token }}\n        run: python3 -B kit/confinement/linux_source_build.py snapshot\n  "
+    "core-linux-quick-return-unit:\n    needs: core-linux-quick-return-settings\n    if: ${{ gith"
+    "ub.event_name == 'workflow_dispatch' && needs.core-linux-quick-return-settings.result == '"
+    "success' }}\n    runs-on: ubuntu-24.04\n    timeout-minutes: 20\n    permissions: {}\n    de"
+    "faults:\n      run:\n        shell: bash\n    env:\n      CI_REPOSITORY: ${{ github.reposito"
+    "ry }}\n      CI_REF: ${{ github.ref }}\n      CI_SHA: ${{ github.sha }}\n      CI_SERVER_URL"
+    ": ${{ github.server_url }}\n      CI_EVENT_NAME: ${{ github.event_name }}\n      CI_WORKSPAC"
+    "E: ${{ github.workspace }}\n    steps:\n      - name: Fetch exact public control\n        ru"
+    "n: |\n          set -euo pipefail\n          [[ \"$CI_REPOSITORY\" == \"keeldock-platform/pl"
+    "atform-ci\" && \"$CI_SERVER_URL\" == \"https://github.com\" ]]\n          [[ \"$CI_REF\" == "
+    "\"refs/heads/untrusted\" ]]\n          [[ \"$CI_SHA\" =~ ^[a-f0-9]{40}$ ]]\n          git in"
+    "it -q . 2>/dev/null\n          git config core.autocrlf false 2>/dev/null\n          git rem"
+    "ote add origin \"${CI_SERVER_URL%/}/${CI_REPOSITORY}.git\" 2>/dev/null\n          git fetch "
+    "--quiet --no-tags --depth=1 origin \"$CI_REF\" 2>/dev/null\n          git checkout --quiet -"
+    "-detach FETCH_HEAD 2>/dev/null\n          [[ \"$(git rev-parse --verify HEAD 2>/dev/null)\" "
+    "== \"$CI_SHA\" ]]\n      - name: Run unprivileged source-free checks\n        run: |\n      "
+    "    set -euo pipefail\n          python3 -B kit/bootstrap/test_policy.py\n          python3 "
+    "-B kit/bootstrap/test_policy_linux.py\n          python3 -B kit/bootstrap/test_public_tree."
+    "py\n          python3 -B kit/confinement/test_linux_boundary.py\n          python3 -B kit/co"
+    "nfinement/test_linux_session.py\n          python3 -B kit/confinement/test_linux_source_bui"
+    "ld.py\n          python3 -B core-ci/test_linux_quick_return.py\n          python3 -B core-ci"
+    "/test_separation.py\n          python3 -B kit/bootstrap/check_candidate.py --root \"$CI_WORK"
+    "SPACE\" --pool platform --sha \"$CI_SHA\"\n  core-linux-quick-return-producer:\n    needs:\n"
+    "      - core-linux-quick-return-settings\n      - core-linux-quick-return-unit\n    if: ${{ "
+    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/untrusted' && needs."
+    "core-linux-quick-return-settings.result == 'success' && needs.core-linux-quick-return-unit"
+    ".result == 'success' }}\n    runs-on: ubuntu-24.04\n    environment: linux-source-read\n    "
+    "timeout-minutes: 350\n    permissions:\n      actions: read\n      contents: read\n    defau"
+    "lts:\n      run:\n        shell: bash\n    env:\n      CI_REPOSITORY: ${{ github.repository "
+    "}}\n      CI_REF: ${{ github.ref }}\n      CI_SHA: ${{ github.sha }}\n      CI_SERVER_URL: $"
+    "{{ github.server_url }}\n      CI_EVENT_NAME: ${{ github.event_name }}\n      CI_MODE: sourc"
+    "e\n      CI_WORKSPACE: ${{ github.workspace }}\n      KD_LINUX_TIER: quick\n      CACHE_MODE"
+    ": none\n      REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}\n      REQUESTED_BASE_SHA: ${{ "
+    "inputs.base_sha }}\n      REQUESTED_BASE_BRANCH: ${{ inputs.base_branch }}\n      REQUESTED_"
+    "FINGERPRINT: ${{ inputs.fingerprint }}\n      REQUESTED_ENVIRONMENT_NAME: linux-source-read"
+    "\n      SOURCE_REPOSITORY_ID: ${{ vars.SOURCE_REPOSITORY_ID }}\n      SOURCE_REPOSITORY_OWNE"
+    "R: ${{ secrets.SOURCE_REPOSITORY_OWNER }}\n      SOURCE_REPOSITORY_NAME: ${{ secrets.SOURCE"
+    "_REPOSITORY_NAME }}\n      SOURCE_READER_INSTALLATION_ID: ${{ vars.SOURCE_READER_INSTALLATI"
+    "ON_ID }}\n      SOURCE_READER_CLIENT_ID: ${{ vars.SOURCE_READER_CLIENT_ID }}\n      LINUX_SO"
+    "URCE_ALLOWED_SHA: ${{ vars.LINUX_QUICK_ALLOWED_SHA }}\n      LINUX_SOURCE_ALLOWED_BASE_SHA:"
+    " ${{ vars.LINUX_QUICK_ALLOWED_BASE_SHA }}\n      LINUX_SOURCE_ALLOWED_BASE_BRANCH: ${{ vars"
+    ".LINUX_QUICK_ALLOWED_BASE_BRANCH }}\n      LINUX_SOURCE_ALLOWED_FINGERPRINT: ${{ vars.LINUX"
+    "_QUICK_ALLOWED_FINGERPRINT }}\n      LINUX_SOURCE_ALLOWED_CONTROL_SHA: ${{ vars.LINUX_QUICK"
+    "_ALLOWED_CONTROL_SHA }}\n      LINUX_SOURCE_ENVIRONMENT_NAME: ${{ vars.LINUX_QUICK_ENVIRONM"
+    "ENT_NAME }}\n      LINUX_SOURCE_ENVIRONMENT_ID: ${{ vars.LINUX_QUICK_ENVIRONMENT_ID }}\n    "
+    "  LINUX_SOURCE_MAIN_BRANCH_POLICY_ID: ${{ vars.LINUX_QUICK_MAIN_BRANCH_POLICY_ID }}\n      "
+    "LINUX_SOURCE_UNTRUSTED_BRANCH_POLICY_ID: ${{ vars.LINUX_QUICK_UNTRUSTED_BRANCH_POLICY_ID }"
+    "}\n      LINUX_API_FEATURE_GATE_NAMES: api_feature_clippy,api_feature_tests\n      KD_QUICK_"
+    "REQUEST_ID: ${{ inputs.request_id }}\n      KD_QUICK_RECIPIENT_SPKI_B64: ${{ inputs.recipie"
+    "nt_spki_b64 }}\n      KD_QUICK_ALLOWED_REQUEST_ID: ${{ vars.LINUX_QUICK_ALLOWED_REQUEST_ID "
+    "}}\n      KD_QUICK_ALLOWED_RECIPIENT_FINGERPRINT: ${{ vars.LINUX_QUICK_ALLOWED_RECIPIENT_FI"
+    "NGERPRINT }}\n      KD_QUICK_ALLOWED_NONCE: ${{ vars.LINUX_QUICK_ALLOWED_NONCE }}\n      KD_"
+    "QUICK_ALLOWED_EXPIRY: ${{ vars.LINUX_QUICK_ALLOWED_EXPIRY }}\n    steps:\n      - name: Fetc"
+    "h exact public control\n        run: |\n          set -euo pipefail\n          [[ \"$CI_REPO"
+    "SITORY\" == \"keeldock-platform/platform-ci\" && \"$CI_SERVER_URL\" == \"https://github.com"
+    "\" ]]\n          [[ \"$CI_REF\" == \"refs/heads/untrusted\" ]]\n          [[ \"$CI_SHA\" =~ "
+    "^[a-f0-9]{40}$ ]]\n          git init -q . 2>/dev/null\n          git config core.autocrlf f"
+    "alse 2>/dev/null\n          git remote add origin \"${CI_SERVER_URL%/}/${CI_REPOSITORY}.git"
+    "\" 2>/dev/null\n          git fetch --quiet --no-tags --depth=1 origin \"$CI_REF\" 2>/dev/nu"
+    "ll\n          git checkout --quiet --detach FETCH_HEAD 2>/dev/null\n          [[ \"$(git rev"
+    "-parse --verify HEAD 2>/dev/null)\" == \"$CI_SHA\" ]]\n      - name: Repeat quick preflight "
+    "before source read\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n        run: "
+    "|\n          set -euo pipefail\n          python3 -B core-ci/linux_quick_return.py preflight"
+    "\n          python3 -B kit/confinement/linux_source_build.py preflight\n      - name: Record"
+    " image and fetch pinned Rust and Node toolchains\n        id: toolchains\n        env:\n    "
+    "      KD_BROWSER_TIER: \"1\"\n        run: python3 -B kit/confinement/linux_source_build.py "
+    "toolchains\n      - name: Harden runner paths before the proof\n        run: |\n          se"
+    "t -euo pipefail\n          sudo -n python3 -B kit/confinement/linux_boundary.py harden --ru"
+    "nner-uid \"$(id -u)\" --runner-home \"$HOME\" --runner-temp \"$RUNNER_TEMP\"\n      - name: "
+    "Boundary self-test before source-reader mint\n        id: selftest\n        env:\n          "
+    "KD_CANARY_SECRET: ${{ secrets.KD_LINUX_LOG_CANARY }}\n          KD_RUST_SYSROOT: ${{ steps."
+    "toolchains.outputs.rust_sysroot }}\n          KD_NODE_BIN: ${{ steps.toolchains.outputs.nod"
+    "e_bin }}\n        run: |\n          set -euo pipefail\n          arguments=(--control-sha \""
+    "$CI_SHA\" --runner-uid \"$(id -u)\" --runner-home \"$HOME\" --runner-temp \"$RUNNER_TEMP\" -"
+    "-rust-sysroot \"$KD_RUST_SYSROOT\" --node-bin \"$KD_NODE_BIN\")\n          sudo -n --preserv"
+    "e-env=KD_CANARY_SECRET python3 -B kit/confinement/linux_boundary.py selftest \"${arguments["
+    "@]}\" --record \"$RUNNER_TEMP/kd-records/selftest.json\"\n      - name: Mint scoped source-r"
+    "eader token\n        id: source-reader-token\n        uses: actions/create-github-app-token@"
+    "64ab729a6294000f5aa4a4bc0b73d1f32bc45510\n        env:\n          SOURCE_READER_PRIVATE_KEY:"
+    " ${{ secrets.SOURCE_READER_PRIVATE_KEY }}\n        with:\n          client-id: ${{ vars.SOUR"
+    "CE_READER_CLIENT_ID }}\n          private-key: ${{ env.SOURCE_READER_PRIVATE_KEY }}\n       "
+    "   owner: ${{ secrets.SOURCE_REPOSITORY_OWNER }}\n          repositories: ${{ secrets.SOURC"
+    "E_REPOSITORY_NAME }}\n          permission-contents: read\n          skip-token-revoke: true"
+    " # zizmor: ignore[github-app] -- Always-run explicit early revocation is followed by a 401"
+    " rejection check.\n      - name: Verify selected installation identity\n        env:\n      "
+    "    EXPECTED_INSTALLATION_ID: ${{ vars.SOURCE_READER_INSTALLATION_ID }}\n          ACTUAL_I"
+    "NSTALLATION_ID: ${{ steps.source-reader-token.outputs.installation-id }}\n        run: |\n  "
+    "        set -euo pipefail\n          [[ \"$EXPECTED_INSTALLATION_ID\" =~ ^[1-9][0-9]{0,18}$ "
+    "]]\n          [[ \"$ACTUAL_INSTALLATION_ID\" =~ ^[1-9][0-9]{0,18}$ && \"$ACTUAL_INSTALLATION"
+    "_ID\" == \"$EXPECTED_INSTALLATION_ID\" ]]\n          printf '%s\\n' \"linux-source-installat"
+    "ion=verified id=$ACTUAL_INSTALLATION_ID\"\n      - name: Fetch exact source and verify bindi"
+    "ng, tree, signatures and committed locks\n        id: checkout\n        env:\n          SOUR"
+    "CE_READER_TOKEN: ${{ steps.source-reader-token.outputs.token }}\n        run: python3 -B ki"
+    "t/confinement/linux_source_build.py checkout\n      - name: Revoke source-reader token and "
+    "verify rejection\n        if: ${{ always() && steps.source-reader-token.outputs.token != ''"
+    " }}\n        env:\n          SOURCE_READER_TOKEN: ${{ steps.source-reader-token.outputs.toke"
+    "n }}\n        run: python3 -B kit/confinement/linux_source_build.py revoke\n      - name: Fe"
+    "tch Rust dependencies from the committed lockfiles\n        id: cargo-fetch\n        env:\n "
+    "         SOURCE_PATH: ${{ steps.checkout.outputs.source_path }}\n          REQUESTED_SOURCE"
+    "_SHA: ${{ inputs.source_sha }}\n          RUST_ROOT: ${{ steps.toolchains.outputs.rust_root"
+    " }}\n          KD_CARGO_FETCH_HOME: ${{ runner.temp }}/kd-quick-cargo-fetch-home\n          "
+    "CI_REPOSITORY: ${{ github.repository }}\n          SOURCE_REPOSITORY_ID: ${{ vars.SOURCE_RE"
+    "POSITORY_ID }}\n          CONTROL_SHA: ${{ github.sha }}\n          CI_SHA: ${{ github.sha }"
+    "}\n          CI_REF: ${{ github.ref }}\n          CI_EVENT_NAME: ${{ github.event_name }}\n "
+    "       run: python3 -B kit/confinement/linux_source_build.py rust-lock-fetch\n      - name:"
+    " Fetch npm tarballs by committed lock integrity\n        id: npm-tarballs\n        env:\n   "
+    "       SOURCE_PATH: ${{ steps.checkout.outputs.source_path }}\n        run: python3 -B kit/"
+    "confinement/linux_source_build.py npm-tarballs\n      - name: Prepare offline project input"
+    "s\n        id: project-deps\n        env:\n          SOURCE_PATH: ${{ steps.checkout.outputs"
+    ".source_path }}\n          NPM_TARBALL_INDEX: ${{ steps.npm-tarballs.outputs.tarball_index "
+    "}}\n          RUST_ROOT: ${{ steps.toolchains.outputs.rust_root }}\n          KD_CARGO_FETCH"
+    "_HOME: ${{ runner.temp }}/kd-quick-cargo-fetch-home\n          EXPECTED_NODE_LOCK_SHA256: $"
+    "{{ steps.checkout.outputs.lock_sha256 }}\n          EXPECTED_MANIFEST_SHA256: ${{ steps.che"
+    "ckout.outputs.manifest_sha256 }}\n          REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}\n"
+    "          CI_REPOSITORY: ${{ github.repository }}\n          SOURCE_REPOSITORY_ID: ${{ vars"
+    ".SOURCE_REPOSITORY_ID }}\n          CONTROL_SHA: ${{ github.sha }}\n          CI_SHA: ${{ gi"
+    "thub.sha }}\n          CI_REF: ${{ github.ref }}\n          CI_EVENT_NAME: ${{ github.event_"
+    "name }}\n        run: sudo -n --preserve-env=SOURCE_PATH,NPM_TARBALL_INDEX,RUST_ROOT,KD_CAR"
+    "GO_FETCH_HOME,EXPECTED_NODE_LOCK_SHA256,EXPECTED_MANIFEST_SHA256,REQUESTED_SOURCE_SHA,RUNN"
+    "ER_TEMP,GITHUB_OUTPUT,CI_REPOSITORY,SOURCE_REPOSITORY_ID,CONTROL_SHA,CI_SHA,CI_REF,CI_EVEN"
+    "T_NAME python3 -B kit/confinement/linux_source_build.py prepare-project\n      - name: Re-r"
+    "un positive controls immediately before the first project command\n        id: recheck\n    "
+    "    env:\n          KD_CANARY_SECRET: ${{ secrets.KD_LINUX_LOG_CANARY }}\n          KD_RUST_"
+    "SYSROOT: ${{ steps.toolchains.outputs.rust_sysroot }}\n          KD_NODE_BIN: ${{ steps.too"
+    "lchains.outputs.node_bin }}\n        run: |\n          set -euo pipefail\n          argument"
+    "s=(--control-sha \"$CI_SHA\" --runner-uid \"$(id -u)\" --runner-home \"$HOME\" --runner-temp"
+    " \"$RUNNER_TEMP\" --rust-sysroot \"$KD_RUST_SYSROOT\" --node-bin \"$KD_NODE_BIN\")\n        "
+    "  sudo -n --preserve-env=KD_CANARY_SECRET python3 -B kit/confinement/linux_boundary.py rec"
+    "heck \"${arguments[@]}\" --record \"$RUNNER_TEMP/kd-records/recheck.json\"\n      - name: Ru"
+    "n all offline project gates\n        id: gates\n        env:\n          SOURCE_PATH: ${{ ste"
+    "ps.checkout.outputs.source_path }}\n          NPM_TARBALL_INDEX: ${{ steps.npm-tarballs.out"
+    "puts.tarball_index }}\n          RUST_ROOT: ${{ steps.toolchains.outputs.rust_root }}\n     "
+    "     NODE_BIN: ${{ steps.toolchains.outputs.node_bin }}\n          WORKER_PATH: ${{ steps.p"
+    "roject-deps.outputs.worker_path }}\n          CARGO_HOME: ${{ steps.project-deps.outputs.ca"
+    "rgo_home }}\n          BROWSER_ROOT: ${{ steps.toolchains.outputs.browser_root }}\n         "
+    " REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}\n        run: sudo -n --preserve-env=WORKER"
+    "_PATH,CARGO_HOME,RUST_ROOT,NODE_BIN,RUNNER_TEMP,REQUESTED_SOURCE_SHA,BROWSER_ROOT,CI_SHA,G"
+    "ITHUB_EVENT_PATH,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,GITHUB_WORKFLOW_REF python3 -B kit/confi"
+    "nement/linux_source_build.py gates\n      - name: Merge confinement phase records\n        i"
+    "f: ${{ always() && steps.selftest.outcome != 'skipped' && steps.recheck.outcome != 'skippe"
+    "d' }}\n        run: |\n          set -euo pipefail\n          sudo -n python3 -B kit/confine"
+    "ment/linux_boundary.py merge --selftest \"$RUNNER_TEMP/kd-records/selftest.json\" --recheck "
+    "\"$RUNNER_TEMP/kd-records/recheck.json\" --out \"$RUNNER_TEMP/kd-records/merged.json\"\n    "
+    "  - name: Encrypt bounded quick return\n        id: encrypt\n        if: ${{ always() && ste"
+    "ps.gates.outcome != 'skipped' }}\n        env:\n          NODE_BIN: ${{ steps.toolchains.out"
+    "puts.node_bin }}\n          WORKER_PATH: ${{ steps.project-deps.outputs.worker_path }}\n    "
+    "    run: python3 -B core-ci/linux_quick_return.py encrypt --reader-uid \"$(id -u)\" --reader"
+    "-gid \"$(id -g)\"\n      - name: Upload the single encrypted member\n        id: uploader\n "
+    "       if: ${{ always() && steps.encrypt.outcome == 'success' }}\n        uses: actions/upl"
+    "oad-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          nam"
+    "e: linux-quick-${{ inputs.request_id }}\n          path: ${{ runner.temp }}/kd-quick-upload"
+    "/\n          archive: true\n          retention-days: 1\n          compression-level: 0\n   "
+    "       overwrite: false\n          include-hidden-files: false\n          if-no-files-found:"
+    " error\n      - name: Record quick return counts\n        if: ${{ always() && steps.uploader"
+    ".outcome == 'success' }}\n        env:\n          ARTIFACT_ID: ${{ steps.uploader.outputs.ar"
+    "tifact-id }}\n          KD_QUICK_GATES_SELECTED: ${{ steps.encrypt.outputs.gates_selected }"
+    "}\n          KD_QUICK_GATES_PASSED: ${{ steps.encrypt.outputs.gates_passed }}\n          KD_"
+    "QUICK_GATES_FAILED: ${{ steps.encrypt.outputs.gates_failed }}\n        run: |\n          set"
+    " -euo pipefail\n          [[ \"$GITHUB_RUN_ATTEMPT\" == \"1\" && \"$ARTIFACT_ID\" =~ ^[1-9]["
+    "0-9]{0,18}$ ]]\n          line=\"$(python3 -B core-ci/linux_quick_return.py record)\"\n     "
+    "     printf '%s\\n' \"$line\" >> \"$GITHUB_STEP_SUMMARY\"\n          printf '%s\\n' \"$line"
+    "\"\n      - name: Remove staged ciphertext\n        if: ${{ always() }}\n        run: |\n   "
+    "       set -euo pipefail\n          staged_dir=\"${RUNNER_TEMP%/}/kd-quick-upload\"\n       "
+    "   if [[ -d \"$staged_dir\" && ! -L \"$staged_dir\" ]]; then rm -rf -- \"$staged_dir\"; fi\n"
+    "  core-linux-quick-return-audit:\n    needs:\n      - core-linux-quick-return-settings\n    "
+    "  - core-linux-quick-return-unit\n      - core-linux-quick-return-producer\n    if: ${{ alwa"
+    "ys() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/untrusted' }"
+    "}\n    runs-on: ubuntu-24.04\n    environment: linux-source-read\n    timeout-minutes: 15\n "
+    "   permissions:\n      actions: read\n      checks: read\n    defaults:\n      run:\n       "
+    " shell: bash\n    env:\n      CI_MODE: source\n      KD_LINUX_TIER: quick\n      CONFINEMENT"
+    "_AUDIT_EXPECTED: ${{ needs.core-linux-quick-return-settings.outputs.expected }}\n    steps:"
+    "\n      - name: Fetch exact public control\n        run: |\n          set -euo pipefail\n   "
+    "       git init -q . 2>/dev/null\n          git config core.autocrlf false 2>/dev/null\n    "
+    "      git remote add origin \"${GITHUB_SERVER_URL%/}/${GITHUB_REPOSITORY}.git\" 2>/dev/null"
+    "\n          git fetch --quiet --no-tags --depth=1 origin \"$GITHUB_REF\" 2>/dev/null\n      "
+    "    git checkout --quiet --detach FETCH_HEAD 2>/dev/null\n          [[ \"$(git rev-parse --v"
+    "erify HEAD 2>/dev/null)\" == \"$GITHUB_SHA\" ]]\n      - name: Audit logs, artifact, cache m"
+    "etadata and quick return\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n       "
+    "   KD_LINUX_LOG_CANARY: ${{ secrets.KD_LINUX_LOG_CANARY }}\n        run: python3 -B kit/con"
+    "finement/linux_source_build.py audit\n"
+)
 
 WORKFLOW_TEMPLATES = {
     "linux-confinement": LINUX_CONFINEMENT_WORKFLOW_TEMPLATE,

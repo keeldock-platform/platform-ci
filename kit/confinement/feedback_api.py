@@ -794,7 +794,7 @@ def _quick_artifact(api, request, profile, run, now):
 
 
 def _quick_context(request, run_id):
-    fields = node_lock_receipt.FEEDBACK_CONTEXT_FIELDS
+    fields = feedback_request.selection_fields(request, node_lock_receipt.FEEDBACK_CONTEXT_FIELDS)
     profile = feedback_request.PROFILE_BY_KIND[feedback_request.LINUX_QUICK_KIND]
     context = {name: request[name] for name in fields if name in request}
     context.update({
@@ -812,7 +812,8 @@ def _collect_quick_evidence(api, request, profile, expected_actor_login, run_id,
         _refuse()
     run = _check_run(
         api, request, profile, expected_actor_login, run_id, run_attempt,
-        branch=QUICK_BRANCH, title=QUICK_TITLE_PREFIX + request["source_sha"],
+        branch=QUICK_BRANCH, title=("DIAGNOSTIC " if "selection_sha256" in request else "")
+        + QUICK_TITLE_PREFIX + request["source_sha"],
         conclusions=QUICK_RUN_CONCLUSIONS,
     )
     _quick_jobs(api, run, profile)

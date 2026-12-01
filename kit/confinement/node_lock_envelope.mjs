@@ -155,8 +155,25 @@ export function returnProfileForContext(input) {
   }
 }
 
+function contextFields(input, profile) {
+  try {
+    if (input !== null && typeof input === 'object'
+        && Object.hasOwn(input, 'selection_sha256')) {
+      if (profile.kind !== 'linux_quick') reject('invalid_context');
+      return [...profile.contextFields, 'selection_sha256'];
+    }
+    return profile.contextFields;
+  } catch {
+    reject('invalid_context');
+  }
+}
+
 function normalizeContext(input, profile = contextProfile(input)) {
-  const context = plainDataObject(input, profile.contextFields);
+  const fields = contextFields(input, profile);
+  const context = plainDataObject(input, fields);
+  if (fields.includes('selection_sha256') && !HEX_256.test(context.selection_sha256)) {
+    reject('invalid_context');
+  }
   if (typeof context.request_id !== 'string' || !HEX_256.test(context.request_id)) reject('invalid_context');
   if (typeof context.nonce !== 'string' || !HEX_256.test(context.nonce)) reject('invalid_context');
   if (typeof context.recipient_fingerprint !== 'string' || !HEX_256.test(context.recipient_fingerprint)) {
@@ -191,8 +208,10 @@ function validateTime(context, now) {
 export function canonicalContext(input) {
   const profile = contextProfile(input);
   const context = normalizeContext(input, profile);
-  const lines = [profile.contextDomain];
-  for (const field of profile.contextFields) lines.push(`${field}=${context[field]}`);
+  const fields = contextFields(context, profile);
+  const lines = [fields.includes('selection_sha256')
+    ? 'node-feedback-return-context-v2' : profile.contextDomain];
+  for (const field of fields) lines.push(`${field}=${context[field]}`);
   const bytes = Buffer.from(`${lines.join('\n')}\n`, 'ascii');
   if (bytes.byteLength > LOCK_ENVELOPE_LIMITS.contextBytes) reject('context_too_large');
   return bytes;
@@ -209,7 +228,9 @@ function parseCanonicalContextUnchecked(input) {
   if (!text.endsWith('\n') || text.includes('\r')) reject('invalid_context');
   const lines = text.slice(0, -1).split('\n');
   const domain = lines[0];
-  const domainFields = domain === 'node-feedback-return-context-v1' ? FEEDBACK_CONTEXT_FIELDS : null;
+  const domainFields = domain === 'node-feedback-return-context-v1' ? FEEDBACK_CONTEXT_FIELDS
+    : domain === 'node-feedback-return-context-v2'
+      ? [...FEEDBACK_CONTEXT_FIELDS, 'selection_sha256'] : null;
   if (!domainFields || lines.length !== domainFields.length + 1) reject('invalid_context');
   const context = Object.create(null);
   for (let index = 0; index < domainFields.length; index += 1) {
@@ -224,7 +245,8 @@ function parseCanonicalContextUnchecked(input) {
   context.run_attempt = Number(context.run_attempt);
   context.expiry = Number(context.expiry);
   const profile = contextProfile(context);
-  if (profile.contextDomain !== domain) reject('invalid_context');
+  if (domain !== (context.selection_sha256
+    ? 'node-feedback-return-context-v2' : profile.contextDomain)) reject('invalid_context');
   const canonical = canonicalContext(context);
   if (!canonical.equals(bytes)) reject('invalid_context');
   return Object.freeze({ ...context });

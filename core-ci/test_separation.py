@@ -176,7 +176,8 @@ class CoreCiDependsOnlyOnSharedConfinementTests(unittest.TestCase):
     def test_the_folder_holds_only_quick_tier_python_files(self):
         names = [path.name for path in self.folder_files()]
         self.assertEqual(
-            names, ["linux_quick_return.py", "test_linux_quick_return.py", "test_separation.py"]
+            names, ["linux_quick_return.py", "test_linux_quick_return.py", "test_selection.py",
+                    "test_separation.py"]
         )
 
     def test_every_kit_path_the_folder_names_is_the_shared_confinement_kit(self):
@@ -236,6 +237,16 @@ class CoreCiDependsOnlyOnSharedConfinementTests(unittest.TestCase):
                 if isinstance(node, ast.Import):
                     names = [alias.name.split(".")[0] for alias in node.names]
                 elif isinstance(node, ast.ImportFrom) and node.module:
+                    shared = {
+                        "core-ci/linux_quick_return.py": {"kit.confinement.selection": ["quick"]},
+                        "core-ci/test_selection.py": {
+                            "kit.confinement": ["feedback_request"],
+                            "kit.confinement.selection": ["binding", "linux", "quick_audit"]},
+                    }
+                    if (node.module in shared.get(relative(path), {})
+                            and [alias.name for alias in node.names]
+                            == shared[relative(path)][node.module]):
+                        continue
                     names = [node.module.split(".")[0]]
                 else:
                     continue

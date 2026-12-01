@@ -25,6 +25,7 @@ from pathlib import Path
 import cargo_lock_bootstrap
 import gate_table
 from selection import linux as diagnostic_linux
+from selection import quick_audit
 import linux_harness
 import linux_channels
 import linux_probes
@@ -887,7 +888,8 @@ def _require_no_duplicate(token, environ, workflow=None):
             for run in runs:
                 if type(run) is not dict:
                     raise SourceBuildRefusal("duplicate")
-                if (str(run.get("id")) != run_id and run.get("display_title") == title
+                if (str(run.get("id")) != run_id
+                        and run.get("display_title") in (title, "DIAGNOSTIC " + title)
                         and run.get("status") == active_status
                         and run.get("event") == "workflow_dispatch"):
                     raise SourceBuildRefusal("duplicate")
@@ -925,7 +927,7 @@ def _expected_quick_run(environ, cache_digest, cache_baseline=""):
         "run_attempt": int(environ.get("GITHUB_RUN_ATTEMPT", "1")) if DECIMAL_RE.fullmatch(environ.get("GITHUB_RUN_ATTEMPT", "")) else 1,
         "workflow_path": QUICK_WORKFLOW_PATH,
         "ci_ref": "untrusted",
-        "display_title": TIERS["quick"][1] + source_sha,
+        "display_title": diagnostic_linux.title(TIERS["quick"][1] + source_sha, environ),
         "jobs": {
             QUICK_JOB_PREFIX + "-settings": {"steps": QUICK_SETTINGS_STEP_NAMES, "optional_steps": ()},
             QUICK_JOB_PREFIX + "-unit": {"steps": QUICK_UNIT_STEP_NAMES, "optional_steps": ()},
@@ -938,6 +940,7 @@ def _expected_quick_run(environ, cache_digest, cache_baseline=""):
         "cache_digest": cache_digest if HEX64_RE.fullmatch(cache_digest or "") else "0" * 64,
         "cache_baseline": cache_baseline,
     }
+    expected = quick_audit.decorate(expected, environ)
     audit.validate_expected_quick(expected)
     return expected
 

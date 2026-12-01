@@ -55,6 +55,7 @@ import json
 import os
 import re
 import sys
+from selection import quick_audit
 import urllib.parse
 import urllib.request
 
@@ -900,6 +901,7 @@ def audit_line(api, expected, config=None, allowed_cache_keys=()):
 
 def validate_expected_quick(expected):
     """Refuse any expected quick-run description that is not exactly the closed shape."""
+    expected = _guard("request", quick_audit.base_expected, expected)
     if type(expected) is not dict or set(expected) != QUICK_EXPECTED_FIELDS:
         _fail("request")
     jobs = expected["jobs"]
@@ -1009,8 +1011,10 @@ def _check_quick_logs(logs, by_name, expected, outcome):
         if matched is None or matched.group(1).decode("ascii") != expected["request_id"]:
             _fail("verdict")
         selected, passed, failed = (int(matched.group(index)) for index in (2, 3, 4))
-        if (not QUICK_MIN_GATES <= selected <= QUICK_MAX_GATES or passed + failed > selected
-                or failed > 1 or (failed == 0) != (outcome == "success")
+        minimum = 1 if "selection_sha256" in expected else QUICK_MIN_GATES
+        if (not minimum <= selected <= QUICK_MAX_GATES or passed + failed > selected
+                or failed > (selected if minimum == 1 else 1)
+                or (failed == 0) != (outcome == "success")
                 or (outcome == "success" and passed != selected)):
             _fail("verdict")
 

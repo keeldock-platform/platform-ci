@@ -6,6 +6,7 @@ import re
 
 SCHEMA_VERSION = 1
 REQUEST_DOMAIN = "node-feedback-request-v1"
+SELECTION_DOMAIN = "node-feedback-request-v2"
 WORKFLOW_REF = "refs/heads/main"
 LINUX_QUICK_KIND = "linux_quick"
 LINUX_QUICK_WORKFLOW_REF = "refs/heads/untrusted"
@@ -106,8 +107,17 @@ def _profile_for_values(values):
     return profile
 
 
+def selection_fields(value, fields):
+    """The v2 quick request binds a digest; platform/ID parsing stays in one module."""
+    if type(value) is dict and "selection_sha256" in value:
+        if value.get("kind") != LINUX_QUICK_KIND or not _valid_hex(value["selection_sha256"], 64):
+            _refuse()
+        return (*fields, "selection_sha256")
+    return tuple(fields)
+
+
 def _validate_values(values, now):
-    if not _exact_dict(values, REQUEST_RECORD_FIELDS) or not _safe_int(now, minimum=1):
+    if not _exact_dict(values, selection_fields(values, REQUEST_FIELDS)) or not _safe_int(now, minimum=1):
         _refuse()
     profile = _profile_for_values(values)
     if (not _valid_decimal(values["ci_repository_id"])
@@ -138,8 +148,9 @@ def _validate_values(values, now):
 def canonical_request(fields, *, now):
     """Return the bounded, ordered preimage used to calculate request_id."""
     _validate_values(fields, now)
-    lines = [REQUEST_DOMAIN + "\n"]
-    for name in REQUEST_FIELDS:
+    names = selection_fields(fields, REQUEST_FIELDS)
+    lines = [(SELECTION_DOMAIN if "selection_sha256" in names else REQUEST_DOMAIN) + "\n"]
+    for name in names:
         value = fields[name]
         if type(value) is int:
             value = str(value)
@@ -165,9 +176,9 @@ def create_request(fields, *, now):
 
 def validate_request(request, *, now):
     """Check exact request fields and recompute the canonical request ID."""
-    if not _exact_dict(request, FULL_REQUEST_FIELDS):
+    if not _exact_dict(request, selection_fields(request, (*REQUEST_FIELDS, "request_id"))):
         _refuse()
-    values = {name: request[name] for name in REQUEST_FIELDS}
+    values = {name: request[name] for name in selection_fields(request, REQUEST_FIELDS)}
     preimage = canonical_request(values, now=now)
     if (not _valid_hex(request["request_id"], 64)
             or request["request_id"] != hashlib.sha256(preimage).hexdigest()):
@@ -179,7 +190,7 @@ def encode_request(request, *, now):
     """Encode a canonical record with its derived request ID as the final line."""
     validate_request(request, now=now)
     preimage = canonical_request(
-        {name: request[name] for name in REQUEST_FIELDS}, now=now,
+        {name: request[name] for name in selection_fields(request, REQUEST_FIELDS)}, now=now,
     )
     try:
         return preimage + ("request_id=" + request["request_id"] + "\n").encode("ascii")
@@ -197,11 +208,12 @@ def parse_request(record, *, now):
         lines = record.decode("ascii", "strict").split("\n")
     except UnicodeError:
         _refuse()
-    if (lines[0] != REQUEST_DOMAIN or lines[-1] != ""
-            or len(lines) != len(REQUEST_FIELDS) + 3):
+    names = REQUEST_FIELDS + (("selection_sha256",) if lines[0] == SELECTION_DOMAIN else ())
+    if (lines[0] not in (REQUEST_DOMAIN, SELECTION_DOMAIN) or lines[-1] != ""
+            or len(lines) != len(names) + 3):
         _refuse()
     values = {}
-    for line, name in zip(lines[1:-2], REQUEST_FIELDS):
+    for line, name in zip(lines[1:-2], names):
         if line.count("=") != 1:
             _refuse()
         field, value = line.split("=", 1)

@@ -35,8 +35,9 @@ class WorkflowInventoryTests(unittest.TestCase):
     def test_every_workflow_defaults_and_split_decision(self):
         validate(self.rows, self.contents)
         supported = [row["workflow"] for row in self.rows if row["status"] == "supported"]
-        self.assertEqual(supported, ["core-three-platform.yml", "linux-source-admission.yml"])
-        text = self.contents[supported[0]].decode()
+        self.assertEqual(supported, ["core-linux-quick-return.yml", "core-three-platform.yml",
+                                     "linux-source-admission.yml"])
+        text = self.contents["core-three-platform.yml"].decode()
         self.assertIn("default: all", text)
         self.assertIn("default: ''", text)
         self.assertIn("kit/ci/diagnostic/selection.py", text)

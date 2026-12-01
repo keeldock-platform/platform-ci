@@ -59,6 +59,23 @@ function encrypted(contextValue = context, bytes = PAYLOAD) {
   });
 }
 
+test('quick v2 authenticates the selection digest and refuses a different selection', () => {
+  const selected = { ...feedbackContext('core-linux-quick-return'),
+    selection_sha256: '9'.repeat(64) };
+  const canonical = canonicalContext(selected);
+  assert.ok(canonical.toString('ascii').startsWith('node-feedback-return-context-v2\n'));
+  assert.deepEqual(parseCanonicalContext(canonical), selected);
+  const envelope = encryptReturnEnvelope({ payloadBytes: PAYLOAD,
+    recipientPublicKey: recipient.publicKey, context: selected, now: NOW });
+  assert.deepEqual(decryptReturnEnvelope({ envelope,
+    recipientPrivateKey: recipient.privateKey, expectedContext: selected, now: NOW }), PAYLOAD);
+  assert.throws(() => decryptReturnEnvelope({ envelope,
+    recipientPrivateKey: recipient.privateKey,
+    expectedContext: { ...selected, selection_sha256: '8'.repeat(64) }, now: NOW }));
+  assert.throws(() => canonicalContext({ ...feedbackContext('core-rust-format-return'),
+    selection_sha256: '9'.repeat(64) }), LockEnvelopeError);
+});
+
 function decrypt(ciphertext = frame, contextValue = context, key = recipient.privateKey, now = NOW) {
   return decryptReturnEnvelope({
     envelope: ciphertext,
