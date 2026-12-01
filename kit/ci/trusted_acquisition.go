@@ -21,7 +21,7 @@ import (
 	"github.com/keeldock-platform/ci-kit/internal/process"
 )
 
-const kitSHA = "fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303"
+const kitSHA = "e43788b1519db5f2e969f9dca3310c8d22c7db06"
 
 // These fixed codes are printed only into the parent's already redirected stderr.
 // Dynamic errors and input values must never be interpolated into that message.

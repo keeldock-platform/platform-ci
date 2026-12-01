@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT / "kit/confinement"))
 import log_canary
 
 RECIPIENT = "age1sd0qlq7jsjng2rcvjzq8nzpaaft2v3edfhuw96p9rly56w793e8s6anq45"
-KIT_SHA = "fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303"
+KIT_SHA = "e43788b1519db5f2e969f9dca3310c8d22c7db06"
 AGE = {
     ("Linux", "aarch64"): (
         "linux-arm64.tar.gz", "6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4"),
