@@ -1377,7 +1377,7 @@ def consumer_workflow_template(pool, pin):
 
 FEEDBACK_RETURN_WORKFLOW_SHA256 = {
     'core-rust-format-return': 'c56fc9e8199681d2dab689f7f09a9fbb57825549c0f6132c27a7016ce72c79ab',
-    'core-build-diagnostic-return': 'd75840b7a8b8541a1f1a083a35c5b54255d3ce8e5242c6e7e8bd1eb06bbd13ad',
+    'core-build-diagnostic-return': '296901d9e4f190ad6083cd634f8a8de5f3cc286b312b5178dbadf88c7a1a3cbf',
 }
 ATTESTATION_PROBE_WORKFLOW_SHA256 = '804d5bf224067808374c42886e615723ab1b1d77716463a3990391c812976e3e'
 

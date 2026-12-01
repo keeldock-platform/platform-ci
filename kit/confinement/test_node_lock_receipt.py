@@ -219,6 +219,20 @@ def _fixture(kind="rust_patch"):
 
 
 class NodeLockReceiptTests(unittest.TestCase):
+    def test_selected_build_request_and_receipt_bind_v2_context(self):
+        values = list(_fixture("build_diagnostics"))
+        fields = {name: value for name, value in values[0].items() if name != "request_id"}
+        request = request_subject.create_request(dict(fields, selection_sha256="a" * 64), now=NOW)
+        values[0] = request
+        values[2]["request_history"]["matches"][0]["request_id"] = request["request_id"]
+        values[1] = dict(values[1], request_id=request["request_id"], selection_sha256="a" * 64)
+        context = subject.validate_receipt(*values[:5], **values[5])["context"]
+        self.assertTrue(subject.canonical_context(context).startswith(
+            b"node-feedback-return-context-v2\n"))
+        values[1]["selection_sha256"] = "b" * 64
+        with self.assertRaises(subject.Refusal):
+            subject.validate_receipt(*values[:5], **values[5])
+
     def validate(self, fixture=None, **changes):
         values = list(fixture or _fixture())
         for name, value in changes.items():

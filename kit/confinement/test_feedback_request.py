@@ -39,8 +39,16 @@ class FeedbackRequestTests(unittest.TestCase):
         self.assert_refused(subject.validate_request,
                             dict(request, selection_sha256="b" * 64), now=NOW)
 
+    def test_build_selection_digest_roundtrips_and_changes_request_identity(self):
+        request = subject.create_request(dict(_fields("build_diagnostics"),
+                                        selection_sha256="a" * 64), now=NOW)
+        self.assertEqual(subject.parse_request(subject.encode_request(request, now=NOW), now=NOW),
+                         request)
+        self.assert_refused(subject.validate_request,
+                            dict(request, selection_sha256="b" * 64), now=NOW)
+
     def test_selection_digest_refuses_other_profiles_and_malformed_values(self):
-        for kind, value in (("rust_patch", "a" * 64), ("build_diagnostics", "a" * 64),
+        for kind, value in (("rust_patch", "a" * 64), ("build_diagnostics", "bad"),
                             ("linux_quick", "private-name"), ("linux_quick", "A" * 64)):
             self.assert_refused(subject.create_request,
                                 dict(_fields(kind), selection_sha256=value), now=NOW)

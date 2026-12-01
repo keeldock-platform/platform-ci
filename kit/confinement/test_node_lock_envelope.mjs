@@ -59,6 +59,19 @@ function encrypted(contextValue = context, bytes = PAYLOAD) {
   });
 }
 
+test('build diagnostics v2 authenticates the selection digest', () => {
+  const context = { ...feedbackContext('core-build-diagnostic-return'),
+    selection_sha256: '9'.repeat(64) };
+  assert.deepEqual(parseCanonicalContext(canonicalContext(context)), context);
+  const envelope = encryptReturnEnvelope({ payloadBytes: PAYLOAD,
+    recipientPublicKey: recipient.publicKey, context, now: NOW });
+  assert.deepEqual(decryptReturnEnvelope({ envelope,
+    recipientPrivateKey: recipient.privateKey, expectedContext: context, now: NOW }), PAYLOAD);
+  assert.throws(() => decryptReturnEnvelope({ envelope,
+    recipientPrivateKey: recipient.privateKey,
+    expectedContext: { ...context, selection_sha256: '8'.repeat(64) }, now: NOW }));
+});
+
 test('quick v2 authenticates the selection digest and refuses a different selection', () => {
   const selected = { ...feedbackContext('core-linux-quick-return'),
     selection_sha256: '9'.repeat(64) };

@@ -1402,6 +1402,8 @@ def _typescript_workspace_gates(source, worker_storage, worker_uid, environment,
 
 
 def _extend_build_diagnostic_outcome(rust_outcome, node_outcome):
+    if _DIAGNOSTIC.diagnostic(rust_outcome) and node_outcome is None:
+        return rust_outcome
     if (type(rust_outcome) is not dict or type(rust_outcome.get("selected_gates")) is not tuple
             or type(rust_outcome.get("completed")) is not tuple):
         raise Refusal("capture_invalid", "source_gates")
@@ -1874,7 +1876,7 @@ def _run_source(request, binding, root, runner_temp, environ, controls, diff_sha
                             ),
                         )
                         node_outcome = None
-                        if outcome["failed_stage"] is None:
+                        if not _DIAGNOSTIC.diagnostic(outcome) and outcome["failed_stage"] is None:
                             node_outcome = _typescript_workspace_gates(
                                 source, worker_storage, worker_uid, environment, host_toolchain,
                                 capability, rust, deadline, feedback["node"],
@@ -1891,7 +1893,8 @@ def _run_source(request, binding, root, runner_temp, environ, controls, diff_sha
                         feedback_result = {
                             "payload_bytes": diagnostic_payload,
                             "reviewed_rust_paths": None,
-                            "source_result": "gate_failure" if outcome["failed_stage"] else "all_gates_completed",
+                            "source_result": "diagnostic" if _DIAGNOSTIC.diagnostic(outcome) else (
+                                "gate_failure" if outcome["failed_stage"] else "all_gates_completed"),
                         }
                     else:
                         feedback_result = _run_inside_source(

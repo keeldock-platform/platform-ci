@@ -159,7 +159,7 @@ function contextFields(input, profile) {
   try {
     if (input !== null && typeof input === 'object'
         && Object.hasOwn(input, 'selection_sha256')) {
-      if (profile.kind !== 'linux_quick') reject('invalid_context');
+      if (!['linux_quick', 'build_diagnostics'].includes(profile.kind)) reject('invalid_context');
       return [...profile.contextFields, 'selection_sha256'];
     }
     return profile.contextFields;

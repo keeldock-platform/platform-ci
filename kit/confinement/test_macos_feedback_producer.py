@@ -81,6 +81,29 @@ def _validated_dispatch(kind):
 
 
 class MacosFeedbackProducerTests(unittest.TestCase):
+    def test_build_selection_is_verified_in_request_context_and_publication(self):
+        from selection import binding
+        with tempfile.TemporaryDirectory() as temporary:
+            event = Path(temporary) / "event.json"
+            event.write_text(json.dumps({"inputs": {"platforms": "macos", "tests": "t01"}}))
+            request, environment = _dispatch("build_diagnostics")
+            environment["GITHUB_EVENT_PATH"] = str(event)
+            chosen = binding.read(environment, ("macos",))
+            fields = {key: value for key, value in request.items() if key != "request_id"}
+            request = requests.create_request(dict(fields, selection_sha256=binding.digest(chosen)), now=NOW)
+            environment[producer.REQUEST_ENV] = base64.b64encode(
+                requests.encode_request(request, now=NOW)).decode()
+            dispatch = producer.validate_dispatch("build_diagnostics", environment, now=NOW)
+            self.assertEqual(dispatch["context"]["selection_sha256"], binding.digest(chosen))
+            record = json.loads(producer.producer_receipt(dispatch, {}))
+            self.assertEqual(record["selection_sha256"], binding.digest(chosen))
+            event.write_text(json.dumps({"inputs": {"platforms": "macos", "tests": "t02"}}))
+            with self.assertRaises(producer.FeedbackRefusal):
+                producer.validate_dispatch("build_diagnostics", environment, now=NOW)
+            event.write_text(json.dumps({"inputs": {"platforms": "windows", "tests": "t01"}}))
+            with self.assertRaises(producer.FeedbackRefusal):
+                producer.validate_dispatch("build_diagnostics", environment, now=NOW)
+
     def test_dispatch_binds_each_closed_profile_and_includes_kind_in_context(self):
         for kind in producer.PROFILE_BY_KIND:
             if kind == requests.LINUX_QUICK_KIND:

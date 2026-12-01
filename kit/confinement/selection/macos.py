@@ -18,8 +18,6 @@ def run(context):
     chosen = validate(os.environ, controls["Refusal"])
     if chosen["scope"] == "full":
         return None
-    if context["capture_failure"]:
-        raise controls["Refusal"]("invalid_input", "arguments")
     try:
         return execute(context, chosen)
     except Exception as error:

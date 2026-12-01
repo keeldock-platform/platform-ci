@@ -47,7 +47,7 @@ the expected-title auditor binding. Source-free selection does not acquire or
 resolve private data. Default commands, gate records, verdicts and title retain
 their previous values. No source dispatch has exercised this migration.
 
-The remaining source-executing workflows have distinct authenticated request,
+The remaining deferred source-executing workflows have distinct authenticated request,
 confinement and admission contracts. They cannot safely gain a local input-only
 adapter: each producer, verifier, sealed request and admission consumer must bind
 the same validated selection. This lane leaves those workflows byte-identical
@@ -69,6 +69,21 @@ be replaced with arbitrary Cargo tests.
 requires complete workflow coverage and hashes every unchanged workflow's bytes.
 Adding a workflow or changing a deferred workflow requires a fresh classification
 and review; the hash is default-preservation evidence, not security admission.
+
+### Encrypted build-diagnostic migration
+
+`core-build-diagnostic-return` supports the shared split on its existing Mac
+worker. A nondefault selection requires a new v2 one-use request whose canonical
+preimage binds the shared selection digest. Settings, the producer and publisher
+recompute it from the provider event. The same digest is authenticated in return
+AAD v2, producer/auditor receipts and local collection context. Changed IDs cannot
+reuse the request or decrypt under the original context. Defaults retain v1 bytes.
+
+Selected tests retain offline execution, UID isolation, command limits, descendant
+census and cleanup. The encrypted schema-2 payload records only the bound
+selection and outcomes, marked `admission=never`; it cannot be interpreted as the
+fixed full-build gate receipt. The run title is `DIAGNOSTIC` and both live and
+post-run history validators require the same title. No source dispatch tested it.
 
 ### Mac contract migration
 
@@ -97,7 +112,7 @@ source-free tests, not a source-mode dispatch.
 | baselines-prepare.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | capsule-vectors.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
 | ci-future-stages.yml | not-applicable | Public control, synthetic fixture or source-inert inventory probe; Existing fixed workflow/caller guards; no private source acquisition | No private product tests to select; existing public fixture proof remains unchanged; Synthetic green never establishes private-source coverage |
-| core-build-diagnostic-return.yml | blocked | macos_feedback_producer.py + feedback_request.py; PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request | Version signed request and encrypted return schemas to bind platforms and anonymous IDs; Current exact-field requests and fixed profiles do not bind selections; replay risk |
+| core-build-diagnostic-return.yml | supported | selection/feedback.py + reviewed Mac worker and one-use feedback request; PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request | Request v2, selection digest, encrypted AAD v2 and receipt collection implemented; Selection changes require a new one-use request; diagnostic-only payload never admits source |
 | core-dependency-checks.yml | not-applicable | linux_source_build.py dependency-preflight and fixed scanners; Core reusable caller identity or public main/untrusted; protected read environments | No selectable product test suite: scans committed dependency inputs only; Unit-test IDs cannot substitute for dependency security checks |
 | core-linux-quick-return.yml | supported | selection/quick.py + existing one-use request and quick envelope; Untrusted workflow; protected request ID binds v2 selection digest and source/control | Shared parser, no-network worker, request v2 and encrypted AAD v2 implemented; Default v1 bytes remain unchanged; selected runs require a newly authorised v2 request |
 | core-rust-format-return.yml | blocked | macos_feedback_producer.py + feedback_request.py; PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request | Version signed request and encrypted return schemas to bind platforms and anonymous IDs; Current exact-field requests and fixed profiles do not bind selections; replay risk |

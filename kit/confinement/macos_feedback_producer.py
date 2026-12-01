@@ -672,6 +672,11 @@ def validate_dispatch(kind, environ, *, now=None):
     except BaseException:
         _refuse("request_invalid")
     profile = PROFILE_BY_KIND[kind]
+    from selection.feedback import validate
+    try:
+        validate(request, environ)
+    except Exception:
+        _refuse("request_invalid")
     workflow_ref = environ.get("GITHUB_WORKFLOW_REF", "")
     repository_slug = environ.get("GITHUB_REPOSITORY", "")
     run_id = environ.get("GITHUB_RUN_ID", "")
@@ -712,6 +717,8 @@ def validate_dispatch(kind, environ, *, now=None):
         "run_attempt": 1,
         "expiry": request["expiry"],
     }
+    if "selection_sha256" in request:
+        context["selection_sha256"] = request["selection_sha256"]
     context["kind"] = profile["kind"]
     context = {
         "request_id": context["request_id"], "nonce": context["nonce"],
@@ -850,6 +857,7 @@ def producer_receipt(dispatch, ciphertext_info):
          "base_sha", "control_sha", "base_branch", "reviewed_diff_sha256", "workflow_ref", "run_id",
          "producer_job", "run_attempt", "expiry")
     )
+    context_fields = feedback_request.selection_fields(dispatch["request"], context_fields)
     record = {name: dispatch["context"][name] for name in context_fields}
     record.update({
         "schema_version": SCHEMA_VERSION,
@@ -1140,6 +1148,9 @@ def run_source_profile(dispatch, source, worker_storage, worker_uid, environment
 
 
 def build_diagnostic_payload(outcome):
+    if type(outcome) is dict and outcome.get("schema_version") == 2:
+        from selection.feedback import payload
+        return payload(outcome)
     if type(outcome) is not dict:
         _refuse("capture_invalid")
     failed = outcome.get("failed_stage")

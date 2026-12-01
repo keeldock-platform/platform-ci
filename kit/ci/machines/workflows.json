@@ -51,12 +51,12 @@
   },
   {
     "workflow": "core-build-diagnostic-return.yml",
-    "status": "blocked",
+    "status": "supported",
     "group": "feedback-return",
-    "implementation": "macos_feedback_producer.py + feedback_request.py",
+    "implementation": "selection/feedback.py + reviewed Mac worker and one-use feedback request",
     "identity": "PROFILE_BY_KIND binds exact workflow, producer, auditor and one-use request",
-    "needs": "Version signed request and encrypted return schemas to bind platforms and anonymous IDs",
-    "risk": "Current exact-field requests and fixed profiles do not bind selections; replay risk",
+    "needs": "Request v2, selection digest, encrypted AAD v2 and receipt collection implemented",
+    "risk": "Selection changes require a new one-use request; diagnostic-only payload never admits source",
     "default_sha256": "e6279d7a29e8f4170880c39387d942251e61b592273a497dd72c9ce064bd1ab6"
   },
   {

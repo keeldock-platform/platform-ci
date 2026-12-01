@@ -110,7 +110,7 @@ def _profile_for_values(values):
 def selection_fields(value, fields):
     """The v2 quick request binds a digest; platform/ID parsing stays in one module."""
     if type(value) is dict and "selection_sha256" in value:
-        if value.get("kind") != LINUX_QUICK_KIND or not _valid_hex(value["selection_sha256"], 64):
+        if value.get("kind") not in (LINUX_QUICK_KIND, "build_diagnostics") or not _valid_hex(value["selection_sha256"], 64):
             _refuse()
         return (*fields, "selection_sha256")
     return tuple(fields)

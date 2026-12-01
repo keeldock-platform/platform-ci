@@ -17,6 +17,7 @@ try:
         EXCEPTION_END,
         PROFILES as FEEDBACK_PROFILES,
         RequestRefusal,
+        selection_fields,
         validate_request as _validate_feedback_request,
     )
 except ImportError:
@@ -24,6 +25,7 @@ except ImportError:
         EXCEPTION_END,
         PROFILES as FEEDBACK_PROFILES,
         RequestRefusal,
+        selection_fields,
         validate_request as _validate_feedback_request,
     )
 
@@ -126,13 +128,13 @@ def _profile_for_context(context):
     return profile
 
 
-def _context_fields(profile):
-    return FEEDBACK_CONTEXT_FIELDS
+def _context_fields(profile, values=None):
+    return selection_fields(values or {}, FEEDBACK_CONTEXT_FIELDS)
 
 
 def _validate_context(context, profile=None):
     profile = profile or _profile_for_context(context)
-    fields = _context_fields(profile)
+    fields = _context_fields(profile, context)
     if not _exact_dict(context, fields):
         _refuse()
     if (not _valid_hex(context["request_id"], 64)
@@ -162,9 +164,10 @@ def canonical_context(context):
     """Return the exact fixed-order context bytes for one registered profile."""
     profile = _profile_for_context(context)
     _validate_context(context, profile)
-    domain = "node-feedback-return-context-v1"
+    domain = ("node-feedback-return-context-v2" if "selection_sha256" in context
+              else "node-feedback-return-context-v1")
     lines = [domain + "\n"]
-    for name in _context_fields(profile):
+    for name in _context_fields(profile, context):
         value = context[name]
         if type(value) is int:
             value = str(value)
@@ -436,7 +439,7 @@ def validate_receipt(
                 or not _valid_ascii_label(actor_login, ACTOR_RE, 39)
                 or not _valid_ascii_label(artifact_name)):
             _refuse()
-        context_fields = _context_fields(profile)
+        context_fields = _context_fields(profile, request)
         receipt_fields = RECEIPT_COMMON_FIELDS | frozenset(context_fields) | RECEIPT_EVIDENCE_FIELDS
         if not _exact_dict(receipt, receipt_fields):
             _refuse()

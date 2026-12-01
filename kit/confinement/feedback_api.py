@@ -225,7 +225,7 @@ def _check_run(api, request, profile, expected_actor_login, run_id, run_attempt,
             or run.get("head_branch") != branch
             or run.get("event") != "workflow_dispatch"
             or run.get("status") != "completed" or run.get("conclusion") not in conclusions
-            or run.get("display_title") != (RUN_TITLE_PREFIX + request["request_id"] if title is None else title)
+            or run.get("display_title") != (("DIAGNOSTIC " if "selection_sha256" in request else "") + RUN_TITLE_PREFIX + request["request_id"] if title is None else title)
             or actor.get("login") != expected_actor_login
             or not _safe_int(repository.get("id"), 1)
             or str(repository["id"]) != request["ci_repository_id"]
@@ -309,7 +309,7 @@ def _history(api, request, profile, run, expected_actor_login, now, *, live=Fals
         raise HistoryRefusal("history_all_api_pagination")
     matches = [
         item for item in items
-        if item.get("display_title") == RUN_TITLE_PREFIX + request["request_id"]
+        if item.get("display_title") == ("DIAGNOSTIC " if "selection_sha256" in request else "") + RUN_TITLE_PREFIX + request["request_id"]
     ]
     if not matches:
         raise HistoryRefusal("history_match_zero")
@@ -449,7 +449,7 @@ def _read_producer_marker(log, request, profile, run):
     record = _one_json_marker(log, PRODUCER_MARKER)
     context_fields = (
         node_lock_receipt.CONTEXT_FIELDS
-        if profile["profile_id"] == 1 else node_lock_receipt.FEEDBACK_CONTEXT_FIELDS
+        if profile["profile_id"] == 1 else feedback_request.selection_fields(request, node_lock_receipt.FEEDBACK_CONTEXT_FIELDS)
     )
     expected_fields = set(context_fields) | {
         "schema_version", "status", "job_name", "member_name", "ciphertext_digest", "member_size",
@@ -605,7 +605,7 @@ def _receipt_from_marker(log, expected, run, producer, artifact, producer_record
     profile_id = expected.get("profile_id")
     fields = (
         node_lock_receipt.CONTEXT_FIELDS
-        if profile_id == 1 else node_lock_receipt.FEEDBACK_CONTEXT_FIELDS
+        if profile_id == 1 else feedback_request.selection_fields(expected, node_lock_receipt.FEEDBACK_CONTEXT_FIELDS)
     )
     required = (
         node_lock_receipt.RECEIPT_COMMON_FIELDS

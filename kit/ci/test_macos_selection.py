@@ -99,6 +99,23 @@ class MacSelectionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     publication.validate_public(raw, dict(env, **{field: "changed"}))
 
+    def test_build_diagnostics_selects_tests_and_encrypted_payload_refuses_full_identity(self):
+        import macos_feedback_producer as producer
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            env = self.environment(root)
+            context, reviewed = self.context(root, env)
+            context["capture_failure"] = True
+            with patch.dict(os.environ, env, clear=True):
+                result = macos.run(context)
+                payload = producer.build_diagnostic_payload(result)
+                self.assertEqual(contract._extend_build_diagnostic_outcome(result, None), result)
+            value = json.loads(payload)
+            self.assertEqual(value["admission"], "never")
+            self.assertEqual(value["selection"]["target_ids"], ["t01"])
+            self.assertEqual(value["outcomes"], ["passed"])
+            self.assertNotIn(b"fixture-private", payload)
+
     def test_invalid_map_stops_before_any_worker_command(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

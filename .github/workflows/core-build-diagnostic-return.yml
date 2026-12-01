@@ -1,8 +1,16 @@
 name: core-build-diagnostic-return
-run-name: feedback-request-${{ inputs.request_id }}
+run-name: ${{ (inputs.platforms && inputs.platforms != 'all' || inputs.tests) && 'DIAGNOSTIC ' || '' }}feedback-request-${{ inputs.request_id }}
 on:
   workflow_dispatch:
     inputs:
+      platforms:
+        description: Machines (all retains the existing Mac workflow; explicit macos is diagnostic)
+        type: string
+        default: all
+      tests:
+        description: Anonymous target IDs; diagnostic only, never admission
+        type: string
+        default: ''
       request_id:
         description: Canonical one-use feedback request identifier
         required: true
@@ -354,6 +362,7 @@ jobs:
             CI_SERVER_URL="$CI_SERVER_URL" CI_EVENT_NAME="$CI_EVENT_NAME" CI_WORKSPACE="$CI_WORKSPACE" \
             GITHUB_REPOSITORY="$CI_REPOSITORY" GITHUB_REPOSITORY_ID="$GITHUB_REPOSITORY_ID" \
             GITHUB_SHA="$GITHUB_SHA" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
+            GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \
             GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" GITHUB_JOB="$GITHUB_JOB" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             GITHUB_ENV="$GITHUB_ENV" GITHUB_OUTPUT="$GITHUB_OUTPUT" GITHUB_PATH="$GITHUB_PATH" \
@@ -407,6 +416,7 @@ jobs:
             PYTHONDONTWRITEBYTECODE=1 CI_SHA="$CI_SHA" GITHUB_SHA="$GITHUB_SHA" \
             GITHUB_REPOSITORY="$CI_REPOSITORY" GITHUB_REPOSITORY_ID="$GITHUB_REPOSITORY_ID" \
             GITHUB_EVENT_NAME="$CI_EVENT_NAME" GITHUB_REF="$CI_REF" \
+            GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \
             GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" GITHUB_JOB="$GITHUB_JOB" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" RUNNER_TEMP="$RUNNER_TEMP" \
             GITHUB_OUTPUT="$GITHUB_OUTPUT" KD_FEEDBACK_REQUEST_B64="$KD_FEEDBACK_REQUEST_B64" \

@@ -118,6 +118,8 @@ def _request_from_environment(environ, *, now):
         _refuse()
     try:
         request = feedback_request.parse_request(raw, now=now)
+        from selection.feedback import validate
+        validate(request, environ)
     except Exception:
         _refuse()
     return request, feedback_request.validate_request(request, now=now)
@@ -398,7 +400,8 @@ def _run_is_consistent(run, run_id, control_sha, profile, request, actor):
         or run.get("path") != profile["workflow_path"]
         or run.get("head_branch") != "main" or run.get("event") != "workflow_dispatch"
         or run.get("status") != "in_progress" or run.get("conclusion") is not None
-        or run.get("display_title") != feedback_api.RUN_TITLE_PREFIX + request["request_id"]
+        or run.get("display_title") != ("DIAGNOSTIC " if "selection_sha256" in request else "")
+            + feedback_api.RUN_TITLE_PREFIX + request["request_id"]
         or type(run.get("actor")) is not dict or run["actor"].get("login") != actor
         or type(run.get("repository")) is not dict
         or str(run["repository"].get("id")) != request["ci_repository_id"]
@@ -701,7 +704,7 @@ def audit_live(environ=None, api_factory=None, *, now=None, sleep=None, monotoni
         _refuse(first_failure or "unavailable")
     context_fields = (
         node_lock_receipt.CONTEXT_FIELDS
-        if profile["profile_id"] == 1 else node_lock_receipt.FEEDBACK_CONTEXT_FIELDS
+        if profile["profile_id"] == 1 else feedback_request.selection_fields(request, node_lock_receipt.FEEDBACK_CONTEXT_FIELDS)
     )
     receipt = {name: request[name] for name in context_fields if name in request}
     receipt.update({
