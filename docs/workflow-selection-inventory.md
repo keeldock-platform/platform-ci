@@ -2,12 +2,15 @@
 
 Reviewed against origin/main 59fd4d0ce6b53c0b4b5d1ff4263341a7538a2785.
 The table covers every workflow in this repository, including reusable jobs.
-`core-three-platform` is the expanded machine path; `linux-source-admission` also supports the shared split. Its `all` matrix and full
-pipeline remain unchanged; opt-in machines and target IDs are diagnostic.
+Five workflows support the shared split: `core-three-platform`,
+`linux-source-admission`, `core-linux-quick-return`, `macos-core-contract` and
+`core-build-diagnostic-return`. Seven legacy workflows remain explicit protocol
+boundaries accepted for this PR; follow-up work covers the Windows capsule and
+development-bundle revisions. The other 27 workflows have no selectable private
+product-test execution. The core `all` matrix and full pipeline remain unchanged;
+opt-in machines and target IDs are diagnostic.
 
 ## Integration decision
-
-### Linux admission migration
 
 ### Linux quick-return migration
 

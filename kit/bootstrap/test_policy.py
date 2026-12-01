@@ -1427,7 +1427,10 @@ class WorkflowPolicyTests(unittest.TestCase):
         workflow = MACOS_CORE_CONTRACT_WORKFLOW.read_text(encoding="utf-8")
         self.assertEqual(hashlib.sha256(workflow.encode("utf-8")).hexdigest(), MACOS_CORE_CONTRACT_WORKFLOW_SHA256)
         self.assertTrue(validate_workflow_text(workflow, "platform", "macos-core-contract"))
-        self.assertTrue(workflow.startswith("name: macos-core-contract\non:\n  workflow_dispatch:\n"))
+        self.assertTrue(workflow.startswith(
+            "name: macos-core-contract\nrun-name: ${{ (inputs.tests != '' || "
+            "(inputs.platforms && inputs.platforms != 'all')) && 'DIAGNOSTIC macos-core-contract' "
+            "|| 'macos-core-contract' }}\non:\n  workflow_dispatch:\n"))
         self.assertIn("env:\n  KD_CACHE_POLICY_MODE: none\npermissions: {}", workflow)
         self.assertIn("github.ref == 'refs/heads/main'", workflow)
         self.assertIn("environment: source-read", workflow)
