@@ -20,6 +20,19 @@ def job_blocks():
 
 
 class LiteralContainerTests(unittest.TestCase):
+    def test_android_kvm_access_survives_provisioning_udev_restarts(self):
+        unused_text, jobs = job_blocks()
+        for job in ("core", "synthetic-qualify"):
+            with self.subTest(job=job):
+                block = jobs[job].split("- name: Enable hosted KVM", 1)[1].split("- name:", 1)[0]
+                self.assertIn('KERNEL=="kvm", GROUP="kvm", MODE="0666"', block)
+                self.assertIn("sudo -n tee /etc/udev/rules.d/99-ci-kvm.rules", block)
+                commands = ("udevadm control --reload-rules", "udevadm trigger --name-match=kvm",
+                            "udevadm settle", "chmod a+rw /dev/kvm",
+                            "test -r /dev/kvm && test -w /dev/kvm")
+                positions = [block.index(command) for command in commands]
+                self.assertEqual(positions, sorted(positions))
+
     def test_each_literal_job_uses_the_verified_digest_and_exact_trusted_steps(self):
         text, jobs = job_blocks()
         pins = json.loads((ROOT / "kit/ci/machines/container-pins.json").read_text())

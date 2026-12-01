@@ -174,6 +174,12 @@ jobs:
         run: |
           set -euo pipefail
           test -c /dev/kvm
+          # Package provisioning restarts udev; persist access across device events.
+          printf '%s\n' 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | \
+            sudo -n tee /etc/udev/rules.d/99-ci-kvm.rules >/dev/null
+          sudo -n udevadm control --reload-rules
+          sudo -n udevadm trigger --name-match=kvm
+          sudo -n udevadm settle
           sudo -n chmod a+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
       - name: Run reviewed main-only private pack
@@ -337,6 +343,12 @@ jobs:
         run: |
           set -euo pipefail
           test -c /dev/kvm
+          # Package provisioning restarts udev; persist access across device events.
+          printf '%s\n' 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | \
+            sudo -n tee /etc/udev/rules.d/99-ci-kvm.rules >/dev/null
+          sudo -n udevadm control --reload-rules
+          sudo -n udevadm trigger --name-match=kvm
+          sudo -n udevadm settle
           sudo -n chmod a+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
       - name: Qualify synthetic capture and execution

@@ -272,8 +272,9 @@ cannot admit until the source contains the script (it arrives with the next core
 
 macOS capacity is limited: the three macOS-hosted machines (macos, macos-intel, ios)
 run in a dedicated matrix job with `max-parallel: 1`, so they queue behind each other
-instead of competing for the five concurrent macOS slots the Free plan allows;
-GitHub holds a job for up to 24 hours waiting for a runner. Each job's timeout (in
+instead of competing for the five concurrent macOS slots the Free plan allows.
+GitHub's provider capacity can still cancel a job before it acquires a runner;
+execution timeouts cannot extend that acquisition window. Each job's timeout (in
 `machines/catalog.py`, with its derivation) is at least 2.5x the longest measured run
 for that machine class and applies to execution only, not queue time. Runs never cancel
 each other: the concurrency group is unique per run attempt with
@@ -322,8 +323,10 @@ encrypted command capture. A missing script fails the fixed
 installation through the source lock, project generation, unsigned simulator or
 x86_64 emulator build, boot, install, launch and liveness smoke. No generated
 project is required in Git. Android requires readable/writable hosted `/dev/kvm`;
-the job enables it before source execution and supplies the hosted SDK/NDK and
-Java 17 paths only to the captured child. No Apple account or signing secret is used.
+the job installs a persistent udev access rule before provisioning, so package-driven
+udev restarts do not undo access. The captured mobile driver requires a passing
+`emulator -accel-check` before either synthetic or source execution and supplies the
+hosted SDK/NDK and Java 17 paths only to the captured child. No Apple account or signing secret is used.
 Device UI journeys remain separate work.
 Before invoking the script the wrapper installs locked Node dependencies with
 lifecycle scripts disabled in both the repository root and `runtime/`. The script

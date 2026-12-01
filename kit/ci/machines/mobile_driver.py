@@ -158,6 +158,8 @@ def main(options):
     app, machine = Path(options["app"]), options["machine"]
     assert machine in ("ios", "android")
     env = environment(options)
+    if machine == "android":
+        command(["emulator", "-accel-check"], app, env)
     if options["synthetic"]:
         (ios if machine == "ios" else android)(app, env)
     else:
