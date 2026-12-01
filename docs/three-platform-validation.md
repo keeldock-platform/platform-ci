@@ -53,7 +53,9 @@ must refuse admission. No secret, environment, permission or approval binding ch
 Synthetic publication observers use `diagnostic.audit.require_synthetic_job_inventory`
 to validate the three synthetic jobs and the skipped source jobs, including the new
 `Validate source scope` job. The guard also accepts the previous skipped-job inventory
-when checking historical evidence.
+when checking historical evidence. GitHub returns the source job's unevaluated name
+expression when its dependency is skipped; only that exact reviewed expression is
+accepted, and only with a skipped conclusion, no runner and no steps.
 
 The dispatch-input trust boundary is the public workflow → trusted Python parser →
 captured Cargo argv. Source credentials still reach only the acquisition bridge.

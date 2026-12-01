@@ -219,8 +219,11 @@ class WorkflowTests(unittest.TestCase):
                    for name in ("Validate source scope", "core")]
         audit.require_synthetic_job_inventory(jobs + skipped)
         audit.require_synthetic_job_inventory(jobs + skipped[1:])
+        unevaluated = dict(skipped[1], name=audit.SKIPPED_CORE_NAME)
+        audit.require_synthetic_job_inventory(jobs + [skipped[0], unevaluated])
         for invalid in (jobs, jobs + skipped + [{"name": "surprise"}],
                         jobs + [dict(skipped[0], conclusion="success"), skipped[1]],
+                        jobs + [skipped[0], dict(unevaluated, conclusion="success")],
                         jobs + skipped + [skipped[0]], jobs[1:] + skipped):
             with self.subTest(jobs=invalid), self.assertRaises(ValueError):
                 audit.require_synthetic_job_inventory(invalid)

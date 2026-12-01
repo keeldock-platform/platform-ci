@@ -2,6 +2,11 @@
 
 from diagnostic.selection import RUNNERS, parse
 
+SKIPPED_CORE_NAME = (
+    "matrix.runner && format('{0} ({1})',\n"
+    "    needs.source-selection.outputs.label, matrix.runner) || 'core'"
+)
+
 
 def require_full_manifest(manifest):
     """Refuse partial or legacy unscoped evidence before considering full results."""
@@ -27,7 +32,8 @@ def require_synthetic_job_inventory(jobs):
     # Historical runs predate the source-selection job and are still auditable.
     source = source_job_names(parse())
     allowed = ({"core"}, source, {"Validate source scope", "core"},
-               {"Validate source scope"} | source)
+               {"Validate source scope"} | source,
+               {"Validate source scope", SKIPPED_CORE_NAME})
     if (len(names) != len(set(names)) or not active <= set(names)
             or skipped not in allowed):
         raise ValueError("diagnostic-job-inventory")
