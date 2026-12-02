@@ -98,7 +98,7 @@ class QualificationTests(unittest.TestCase):
                 script = ("import sys,threading; print('WAIT_START', flush=True); "
                           "sys.stdin.buffer.read()")
                 if not held_stdin:
-                    script += "; print('CLOSE_START', flush=True); threading.Event().wait(60)"
+                    script += "; print('CLOSE_START', flush=True); threading.Event().wait()"
                 process = subject.subprocess.Popen(
                     [sys.executable, "-c", script], stdin=subject.subprocess.PIPE,
                     stdout=subject.subprocess.PIPE, stderr=lease.streams[1],
