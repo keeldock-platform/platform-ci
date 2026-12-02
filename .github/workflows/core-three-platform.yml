@@ -21,6 +21,7 @@ on:
       - kit/ci/verifier_probe/verifier_windows_test.go
       - kit/ci/production_profile.py
       - kit/ci/test_production_profile.py
+      - kit/ci/cleanup_work/**
       - kit/ci/linux_qualification.py
       - kit/ci/test_linux_qualification.py
       - kit/ci/trusted_acquisition.go

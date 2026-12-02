@@ -22,6 +22,7 @@ import threading
 import urllib.request
 import zipfile
 import production_profile
+import cleanup_work
 import linux_qualification
 import process_ownership
 from runtime_format import driver as runtime_format
@@ -444,7 +445,7 @@ def helper_checks(capture, directory):
     for name in ("test_three_platform.py", "test_production_profile.py",
                  "test_linux_qualification.py", "test_diagnostic.py", "test_machines.py",
                  "apt_downloads/test_policy.py", "owned_linux/test_supervisor.py",
-                 "runtime_format/test_driver.py"):
+                 "runtime_format/test_driver.py", "cleanup_work/test_metrics.py"):
         capture.run([sys.executable, "-B", str(ROOT / "kit/ci" / name)], directory)
 
 
@@ -485,6 +486,21 @@ def full_pipeline(capture, project, stage, context):
         for scope in ("kit", "host", "shell"):
             stage(scope + "-typecheck", lambda scope=scope: capture.run(["node", "node_modules/typescript/bin/tsc", "--noEmit", scope + "/index.ts"], project))
             stage(scope + "-test", lambda scope=scope: capture.run(["node", "--test", scope + "/test.mjs"], project))
+
+
+def manifest_binding(selection, source_mode, states, cleanup_sample):
+    binding = {key: os.environ.get(key) for key in
+               ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "RUNNER_OS")}
+    binding.update(mode="source" if source_mode else "synthetic", kit_sha=KIT_SHA,
+                   source_sha=os.environ.get("SOURCE_SHA", ""),
+                   base_sha=os.environ.get("BASE_SHA", ""),
+                   source_map_sha256=os.environ.get("REVIEWED_SOURCE_MAP_SHA256", ""),
+                   workflow_ref=os.environ.get("GITHUB_WORKFLOW_REF", ""),
+                   repository=os.environ.get("GITHUB_REPOSITORY", ""), stages=states)
+    binding.update(selection)
+    binding["machine"] = os.environ.get("VALIDATION_MACHINE", "")
+    binding["cleanup_work"] = cleanup_sample
+    return binding
 
 
 def execute():
@@ -577,12 +593,10 @@ def execute():
     else:
         full_pipeline(capture, project, stage, dict(
             source_mode=source_mode, directory=directory, probe=probe))
+    cleanup_sample = cleanup_work.sample(project)
     if source_mode:
         stage("source-close", lease.close)
-    binding = {key: os.environ.get(key) for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "RUNNER_OS")}
-    binding.update(mode="source" if source_mode else "synthetic", source_sha=os.environ.get("SOURCE_SHA", ""), base_sha=os.environ.get("BASE_SHA", ""), kit_sha=KIT_SHA, source_map_sha256=os.environ.get("REVIEWED_SOURCE_MAP_SHA256", ""), workflow_ref=os.environ.get("GITHUB_WORKFLOW_REF", ""), repository=os.environ.get("GITHUB_REPOSITORY", ""), stages=states)
-    binding.update(selection)
-    binding["machine"] = os.environ.get("VALIDATION_MACHINE", "")
+    binding = manifest_binding(selection, source_mode, states, cleanup_sample)
     sealed = False
     try:
         seal(capture, directory, recipient, binding)

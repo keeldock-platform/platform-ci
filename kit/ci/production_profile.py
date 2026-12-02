@@ -127,7 +127,7 @@ def node_checks(capture, root, stage):
         if scope == "shell":
             command = ["node"]
             if os.name == "nt":
-                command += ["--import", str((root / "tools/node-test/no-net-use.mjs").resolve())]
+                command += ["--import", (root / "tools/node-test/no-net-use.mjs").resolve().as_uri()]
             command += [str(root / "node_modules/vitest/vitest.mjs"), "run",
                         "--configLoader", "runner", "--root", ".", "--environment", "jsdom",
                         "--pool=threads", "--maxWorkers=2"]

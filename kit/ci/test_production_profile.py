@@ -1,6 +1,7 @@
 import json
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import subprocess
 import sys
 import tempfile
 import time
@@ -40,6 +41,21 @@ class BrowserCapture:
 
 
 class ProfileTests(unittest.TestCase):
+    def test_node_imports_file_url_with_spaces_and_fragment_characters(self):
+        with tempfile.TemporaryDirectory() as directory:
+            preload = Path(directory) / "owned run #1.mjs"
+            preload.write_text("globalThis.preloadFixture = true;\n")
+            result = subprocess.run(
+                ["node", "--import", preload.resolve().as_uri(), "--input-type=module", "-e",
+                 "if (globalThis.preloadFixture !== true) process.exit(7)"],
+                capture_output=True, timeout=10, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            refused = subprocess.run(
+                ["node", "--import", r"D:\owned run\preload.mjs", "--input-type=module", "-e", "0"],
+                capture_output=True, timeout=10, check=False)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn(b"ERR_UNSUPPORTED_ESM_URL_SCHEME", refused.stderr)
+
     def test_shell_uses_threads_and_windows_absolute_preload_before_entry(self):
         root = Path("fixture").resolve()
         scopes = {"shell": root / "runtime/apps/fixture"}
@@ -57,10 +73,29 @@ class ProfileTests(unittest.TestCase):
             self.assertNotIn("--pool=forks", argv)
             if windows:
                 self.assertEqual(argv[:3], ["node", "--import",
-                                 str(root / "tools/node-test/no-net-use.mjs")])
-                self.assertTrue(Path(argv[2]).is_absolute())
+                                 (root / "tools/node-test/no-net-use.mjs").as_uri()])
+                self.assertTrue(argv[2].startswith("file:///"))
             else:
                 self.assertNotIn("--import", argv)
+
+    def test_windows_preload_is_a_file_url_but_script_argv_remain_paths(self):
+        class ResolvedWindowsPath(PureWindowsPath):
+            def resolve(self):
+                return self
+        root = ResolvedWindowsPath(r"D:\owned run\source #1")
+        commands = []
+        def run(argv, cwd, timeout):
+            commands.append(argv)
+            return b"Tests 1 passed"
+        capture = type("Capture", (), {"run": staticmethod(run)})()
+        with patch.object(profile, "node_scopes", return_value={"shell": root / "app"}), \
+                patch.object(profile.os, "name", "nt"):
+            profile.node_checks(capture, root, lambda name, action: action())
+        command = commands[-1]
+        self.assertEqual(command[:3], ["node", "--import",
+                         "file:///D:/owned%20run/source%20%231/tools/node-test/no-net-use.mjs"])
+        self.assertEqual(command[3], str(root / "node_modules/vitest/vitest.mjs"))
+        self.assertIn("--pool=threads", command)
 
     def test_ambiguous_or_missing_scope_refuses(self):
         with self.assertRaises(AssertionError):
