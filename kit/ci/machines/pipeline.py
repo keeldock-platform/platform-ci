@@ -10,6 +10,7 @@ import os
 import sys
 
 import production_profile
+from runtime_format import driver as runtime_format
 
 SCOPES = ("root", "runtime")
 VERBS = (("format", ["fmt", "--all", "--check"]),
@@ -26,6 +27,8 @@ def npm(capture, project):
 
 
 def native(capture, cwd, args, verb):
+    if verb == "format":
+        return runtime_format.check(capture, cwd)
     result = capture.run(["cargo", "+1.99.1", *args], cwd, timeout=1800)
     if verb == "test":
         production_profile.rust_nonzero(result)

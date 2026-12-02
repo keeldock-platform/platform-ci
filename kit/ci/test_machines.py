@@ -298,12 +298,12 @@ class MachineTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     audit.require_synthetic_job_inventory(bad, chosen)
 
-    def test_default_pipeline_bytes_are_unchanged_for_the_original_three(self):
+    def test_default_pipeline_bytes_match_reviewed_formatter_routing(self):
         text = (wrapper.ROOT / "kit/ci/three_platform.py").read_text()
         node = next(node for node in ast.parse(text).body
                     if isinstance(node, ast.FunctionDef) and node.name == "full_pipeline")
         digest = hashlib.sha256(ast.get_source_segment(text, node).encode()).hexdigest()
-        self.assertEqual(digest, "a7b519a8030702ab93d8a3bfa452e351c4dd1ac4acb53e6c2326d06008544b8a")
+        self.assertEqual(digest, "47981cc7e1ee94161d5a0be14b8c687d9c5647890ec995eba02a029733574542")
         workflow = (wrapper.ROOT / ".github/workflows/core-three-platform.yml").read_text()
         self.assertNotIn("runner: [ubuntu-24.04, windows-2025, macos-15]", workflow)
         self.assertIn("matrix: ${{ fromJSON(needs.synthetic-selection.outputs.matrix) }}", workflow)

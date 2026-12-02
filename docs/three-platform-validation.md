@@ -372,8 +372,34 @@ respectively the original trusted step sequences through YAML anchors; acquisiti
 credential removal, capture and age encryption have one implementation. Validated
 selection outputs enable only the selected fixed jobs, while the native matrix
 excludes those distributions. An empty native selection skips that job entirely.
-The original three machines' `full_pipeline` function is unchanged (its SHA-256 is
-pinned in test_machines.py).
+The original three machines' `full_pipeline` keeps its stage inventory. Formatting
+routes through the same bounded Windows driver as the additional desktop machines;
+the reviewed function's SHA-256 is pinned in test_machines.py.
+
+Captured commands receive an absolute `KEELDOCK_POLICY_TEST_ROOT` made exclusively
+by their capture owner beneath the private job directory. Ambient values cannot
+override it. This sibling of the capture directory is excluded from the sealed
+diagnostic archive and public upload; trusted cleanup removes it with the job's
+owned data. Sandbox fixtures retain their explicit-root placement checks.
+
+Windows formatting enumerates locked offline Cargo metadata, including recursive
+local path dependencies, and deduplicates source targets. Bounded direct rustfmt
+commands preserve target editions and `--check`; a failed group fails the format
+stage after remaining groups run within the same overall budget. Commands and
+format differences stay inside the encrypted capture. Both desktop pipelines use
+the same driver. Non-Windows formatting keeps its original invocation.
+
+Source-close keeps its original 30-second wait and records timeout cause, elapsed
+close wait and lease reaping before sealing. The bridge writes fixed phase
+codes and elapsed milliseconds only to the redirected lease stderr: wait start,
+EOF observed (or input/context failure), close start, close completion/failure.
+Missing close completion remains failure; these diagnostics identify the slow
+phase without claiming an unobserved cleanup cause is repaired.
+
+Direct shell Vitest uses the threads pool. Windows Node argv puts the absolute
+acquired-source network-use guard preload before the Vitest entry. Mobile source
+scripts own their locked CLI invocation context; the synthetic launcher already
+uses npm-script context so generated native commands can re-enter after cwd changes.
 
 Resolved from the official Docker Hub namespaces via registry-1.docker.io on
 2026-12-01; OCI index bodies were checked against Docker-Content-Digest. Each index

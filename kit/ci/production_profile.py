@@ -2,6 +2,7 @@
 import json
 from datetime import datetime, timezone
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -124,8 +125,12 @@ def node_checks(capture, root, stage):
     for scope, cwd in scopes.items():
         stage(scope + "-typecheck", lambda cwd=cwd: capture.run(["npm", "run", "typecheck"], cwd, timeout=900))
         if scope == "shell":
-            command = ["node", str(root / "node_modules/vitest/vitest.mjs"), "run", "--configLoader", "runner",
-                       "--root", ".", "--environment", "jsdom", "--pool=forks", "--maxWorkers=2"]
+            command = ["node"]
+            if os.name == "nt":
+                command += ["--import", str((root / "tools/node-test/no-net-use.mjs").resolve())]
+            command += [str(root / "node_modules/vitest/vitest.mjs"), "run",
+                        "--configLoader", "runner", "--root", ".", "--environment", "jsdom",
+                        "--pool=threads", "--maxWorkers=2"]
         else:
             command = ["npm", "run", "test", "--", "--maxWorkers=2"]
         stage(scope + "-test", lambda cwd=cwd, command=command: nonzero_suite(capture.run(command, cwd, timeout=1800)))

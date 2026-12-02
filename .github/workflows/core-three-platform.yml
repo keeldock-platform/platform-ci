@@ -4,6 +4,7 @@ on:
     paths:
       - .github/workflows/core-three-platform.yml
       - kit/ci/three_platform.py
+      - kit/ci/runtime_format/**
       - kit/ci/machines/**
       - kit/ci/diagnostic/**
       - kit/ci/test_diagnostic.py

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,50 @@ import (
 
 	"github.com/keeldock-platform/ci-kit/internal/acquire"
 )
+
+func TestReleaseRecordsEOFAndSingleCloseWithoutDynamicValues(t *testing.T) {
+	for _, closeErr := range []error{nil, errors.New("private-fixture-value")} {
+		var evidence bytes.Buffer
+		calls := 0
+		err := release(context.Background(), strings.NewReader("private-fixture-value"),
+			func() error { calls++; return closeErr }, &evidence)
+		if calls != 1 || (err != nil) != (closeErr != nil) {
+			t.Fatal("release did not preserve terminal close")
+		}
+		codes := []string{"WAIT_START", "EOF_OBSERVED", "CLOSE_START", "CLOSE_COMPLETE"}
+		if closeErr != nil {
+			codes[3] = "CLOSE_FAILED"
+		}
+		lines := strings.Split(strings.TrimSpace(evidence.String()), "\n")
+		if len(lines) != len(codes) || strings.Contains(evidence.String(), "private") {
+			t.Fatal("invalid evidence")
+		}
+		for index, code := range codes {
+			if !strings.HasPrefix(lines[index], "LEASE "+code+" ") {
+				t.Fatal("phase missing or out of order")
+			}
+		}
+	}
+}
+
+func TestReleaseHeldInputReportsContextAndStillCloses(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	var evidence bytes.Buffer
+	calls := 0
+	err := release(ctx, reader, func() error { calls++; return nil }, &evidence)
+	if !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Fatal("context failure lost")
+	}
+	if !strings.Contains(evidence.String(), "LEASE WAIT_CONTEXT ") ||
+		!strings.Contains(evidence.String(), "LEASE CLOSE_COMPLETE ") ||
+		strings.Contains(evidence.String(), "EOF_OBSERVED") {
+		t.Fatal("held input misreported")
+	}
+}
 
 func fixtureEnvironment(t *testing.T) map[string]string {
 	t.Helper()

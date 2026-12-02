@@ -196,14 +196,38 @@ func run() error {
 	if err = os.Rename(filepath.Join(state, "acquired.pending"), filepath.Join(state, "acquired.json")); err != nil {
 		return failed("READY_RENAME", err)
 	}
+	return release(ctx, os.Stdin, checkout.Close, os.Stderr)
+}
+
+func release(
+	ctx context.Context, input io.Reader, closeCheckout func() error, evidence io.Writer,
+) error {
+	started := time.Now()
+	phase := func(code string) {
+		fmt.Fprintf(evidence, "LEASE %s %dms\n", code, time.Since(started).Milliseconds())
+	}
+	phase("WAIT_START")
 	done := make(chan error, 1)
-	go func() { _, err := io.Copy(io.Discard, os.Stdin); done <- err }()
+	go func() { _, err := io.Copy(io.Discard, input); done <- err }()
+	var err error
 	select {
 	case err = <-done:
+		if err == nil {
+			phase("EOF_OBSERVED")
+		} else {
+			phase("INPUT_FAILED")
+		}
 	case <-ctx.Done():
 		err = ctx.Err()
+		phase("WAIT_CONTEXT")
 	}
-	closeErr := checkout.Close()
+	phase("CLOSE_START")
+	closeErr := closeCheckout()
+	if closeErr == nil {
+		phase("CLOSE_COMPLETE")
+	} else {
+		phase("CLOSE_FAILED")
+	}
 	if err != nil {
 		return failed("LEASE_WAIT", err)
 	}

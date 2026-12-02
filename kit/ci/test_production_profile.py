@@ -40,6 +40,28 @@ class BrowserCapture:
 
 
 class ProfileTests(unittest.TestCase):
+    def test_shell_uses_threads_and_windows_absolute_preload_before_entry(self):
+        root = Path("fixture").resolve()
+        scopes = {"shell": root / "runtime/apps/fixture"}
+        for windows in (False, True):
+            commands = []
+            def run(argv, cwd, timeout):
+                commands.append(argv)
+                return b"Tests 1 passed"
+            capture = type("Capture", (), {"run": staticmethod(run)})()
+            with patch.object(profile, "node_scopes", return_value=scopes), \
+                    patch.object(profile.os, "name", "nt" if windows else "posix"):
+                profile.node_checks(capture, root, lambda name, action: action())
+            argv = commands[-1]
+            self.assertIn("--pool=threads", argv)
+            self.assertNotIn("--pool=forks", argv)
+            if windows:
+                self.assertEqual(argv[:3], ["node", "--import",
+                                 str(root / "tools/node-test/no-net-use.mjs")])
+                self.assertTrue(Path(argv[2]).is_absolute())
+            else:
+                self.assertNotIn("--import", argv)
+
     def test_ambiguous_or_missing_scope_refuses(self):
         with self.assertRaises(AssertionError):
             profile.one([])

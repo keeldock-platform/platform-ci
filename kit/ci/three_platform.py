@@ -24,6 +24,7 @@ import zipfile
 import production_profile
 import linux_qualification
 import process_ownership
+from runtime_format import driver as runtime_format
 from diagnostic import execution as diagnostic_execution
 from diagnostic import selection as diagnostic_selection
 from machines import catalog, environment as machine_environment
@@ -127,7 +128,9 @@ class Capture:
         self.directory = directory
         directory.mkdir(mode=0o700)
         self.records = []
-        self.environment = {}
+        self.test_root = directory.parent.resolve() / (directory.name + "-test-root")
+        self.test_root.mkdir(mode=0o700)
+        self.environment = {"KEELDOCK_POLICY_TEST_ROOT": str(self.test_root)}
         self.deadline = time.monotonic() + 105 * 60
 
     def run(self, argv, cwd, expected=0, timeout=120):
@@ -144,7 +147,10 @@ class Capture:
         record = dict(argv=argv, cwd=str(cwd), exit=None, cause="launch", seconds=0)
         self.records.append(record)
         with out.open("xb") as stdout, err.open("xb") as stderr:
-            assert set(self.environment) <= {"PATH", "CARGO_HOME", "CARGO_NET_OFFLINE", "PLAYWRIGHT_BROWSERS_PATH"}
+            allowed = {"PATH", "CARGO_HOME", "CARGO_NET_OFFLINE", "PLAYWRIGHT_BROWSERS_PATH",
+                       "KEELDOCK_POLICY_TEST_ROOT"}
+            assert set(self.environment) <= allowed
+            assert self.environment["KEELDOCK_POLICY_TEST_ROOT"] == str(self.test_root)
             assert "CARGO_NET_OFFLINE" not in self.environment or self.environment["CARGO_NET_OFFLINE"] == "true"
             owned = process_ownership.start(argv, cwd=cwd, env=dict(clean_environment(), **self.environment),
                                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -215,6 +221,14 @@ def remove_tree(path):
         os.chmod(filename, stat.S_IREAD | stat.S_IWRITE)
         function(filename)
     shutil.rmtree(path, onerror=writable)
+
+
+def cleanup_run(capture, project, source_mode, sealed):
+    remove_tree(capture.test_root)
+    if not source_mode:
+        remove_tree(project)
+    if sealed:
+        remove_tree(capture.directory)
 
 
 def prepare_bridge(capture, directory):
@@ -307,24 +321,36 @@ class SourceLease:
     def close(self):
         if self.process is None:
             return
-        if self.process.stdin:
-            try:
-                self.process.stdin.close()
-            except BrokenPipeError:
-                pass
+        close_started = time.monotonic()
         try:
+            if self.process.stdin:
+                try:
+                    self.process.stdin.close()
+                except BrokenPipeError:
+                    pass
             assert self.process.wait(timeout=30) == 0
+        except subprocess.TimeoutExpired:
+            self.record.update(cause="timeout", original_cause="timeout")
+            raise
         finally:
-            if self.process.poll() is None:
-                if os.name == "nt":
-                    subprocess.run(["taskkill", "/PID", str(self.process.pid), "/T", "/F"], stdout=self.streams[1], stderr=self.streams[1], timeout=15, check=False)
-                else:
-                    os.killpg(self.process.pid, signal.SIGKILL)
-                self.process.wait(timeout=15)
-            if self.record["exit"] is None:
-                self.record.update(exit=self.process.returncode, seconds=time.monotonic() - self.started)
-            for stream in self.streams:
-                stream.close()
+            self.record["close_seconds"] = time.monotonic() - close_started
+            try:
+                if self.process.poll() is None:
+                    if os.name == "nt":
+                        subprocess.run(
+                            ["taskkill", "/PID", str(self.process.pid), "/T", "/F"],
+                            stdout=self.streams[1], stderr=self.streams[1],
+                            timeout=15, check=False)
+                    else:
+                        os.killpg(self.process.pid, signal.SIGKILL)
+                    self.process.wait(timeout=15)
+            finally:
+                self.record["lease_reaped"] = self.process.poll() is not None
+                if self.record["exit"] is None:
+                    self.record.update(exit=self.process.returncode,
+                                       seconds=time.monotonic() - self.started)
+                for stream in self.streams:
+                    stream.close()
 
 
 def take_authority(environment):
@@ -417,7 +443,8 @@ def seal(capture, directory, recipient, binding):
 def helper_checks(capture, directory):
     for name in ("test_three_platform.py", "test_production_profile.py",
                  "test_linux_qualification.py", "test_diagnostic.py", "test_machines.py",
-                 "apt_downloads/test_policy.py", "owned_linux/test_supervisor.py"):
+                 "apt_downloads/test_policy.py", "owned_linux/test_supervisor.py",
+                 "runtime_format/test_driver.py"):
         capture.run([sys.executable, "-B", str(ROOT / "kit/ci" / name)], directory)
 
 
@@ -439,7 +466,11 @@ def full_pipeline(capture, project, stage, context):
                            ("check", ["check", "--workspace", "--all-targets", "--locked"]),
                            ("clippy", ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]),
                            ("test", ["test", "--workspace", "--locked", "--no-fail-fast"])):
-            stage(scope + "-" + verb, lambda cwd=cwd, args=args, verb=verb: (production_profile.rust_nonzero(capture.run(["cargo", "+1.99.1"] + args, cwd, timeout=1800)) if verb == "test" else capture.run(["cargo", "+1.99.1"] + args, cwd, timeout=1800)))
+            stage(scope + "-" + verb, lambda cwd=cwd, args=args, verb=verb:
+                  runtime_format.check(capture, cwd) if verb == "format" else
+                  (production_profile.rust_nonzero(capture.run(
+                      ["cargo", "+1.99.1"] + args, cwd, timeout=1800)) if verb == "test"
+                   else capture.run(["cargo", "+1.99.1"] + args, cwd, timeout=1800)))
     if not source_mode:
         stage("node-install", lambda: capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], project, timeout=600))
     if source_mode:
@@ -563,10 +594,7 @@ def execute():
         print("QUAL seal FAIL", flush=True)
     finally:
         try:
-            if not source_mode:
-                remove_tree(project)
-            if sealed:
-                remove_tree(capture.directory)
+            cleanup_run(capture, project, source_mode, sealed)
             print("QUAL cleanup PASS", flush=True)
         except Exception:
             print("QUAL cleanup FAIL", flush=True)
@@ -603,6 +631,7 @@ def provision_linux():
         return 1
     finally:
         write(capture.directory / "provision-manifest.json", json.dumps(capture.records))
+        remove_tree(capture.test_root)
 
 
 if __name__ == "__main__":
