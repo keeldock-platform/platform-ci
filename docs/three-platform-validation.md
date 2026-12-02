@@ -372,8 +372,6 @@ respectively the original trusted step sequences through YAML anchors; acquisiti
 credential removal, capture and age encryption have one implementation. Validated
 selection outputs enable only the selected fixed jobs, while the native matrix
 excludes those distributions. An empty native selection skips that job entirely.
-The original three machines' `full_pipeline` function is unchanged (its SHA-256 is
-pinned in test_machines.py).
 
 Resolved from the official Docker Hub namespaces via registry-1.docker.io on
 2026-12-01; OCI index bodies were checked against Docker-Content-Digest. Each index
