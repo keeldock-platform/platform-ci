@@ -13,24 +13,42 @@ def sample(root):
                   capped=False, sample_error=False)
     pending = [Path(root)]
     try:
-        if pending[0].is_symlink() or pending[0].is_junction() or not pending[0].is_dir():
+        if is_link(pending[0]) or not pending[0].is_dir():
             raise OSError("unavailable root")
-        while pending:
-            if bounded(counts, started):
-                break
-            directory = pending.pop()
-            try:
-                with os.scandir(directory) as entries:
-                    for entry in entries:
-                        if bounded(counts, started):
-                            break
-                        record(entry, counts, pending)
-            except OSError:
-                counts["sample_error"] = True
+        while pending and not bounded(counts, started):
+            scan_directory(pending.pop(), counts, pending, started)
     except OSError:
         counts["sample_error"] = True
     counts["sample_seconds"] = time.monotonic() - started
     return counts
+
+
+def scan_directory(directory, counts, pending, started):
+    try:
+        with os.scandir(directory) as entries:
+            scan_entries(entries, counts, pending, started)
+    except OSError:
+        counts["sample_error"] = True
+
+
+def scan_entries(entries, counts, pending, started):
+    while not bounded(counts, started):
+        try:
+            entry = next(entries)
+        except StopIteration:
+            return
+        record(entry, counts, pending)
+
+
+def is_link(path):
+    if path.is_symlink():
+        return True
+    if os.name != "nt":
+        return False
+    junction = getattr(path, "is_junction", None)
+    if junction is None:
+        raise OSError("unavailable metadata")
+    return junction()
 
 
 def bounded(counts, started):
@@ -42,7 +60,7 @@ def bounded(counts, started):
 
 def record(entry, counts, pending):
     counts["entries"] += 1
-    if entry.is_symlink() or entry.is_junction():
+    if is_link(entry):
         counts["links"] += 1
     elif entry.is_dir(follow_symlinks=False):
         counts["directories"] += 1

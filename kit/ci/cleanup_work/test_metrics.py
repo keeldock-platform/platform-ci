@@ -64,11 +64,24 @@ class CleanupMetricsTests(unittest.TestCase):
             entry.is_symlink.return_value = not junction
             entry.is_junction.return_value = junction
             counts, pending = dict(entries=0, links=0), []
-            metrics.record(entry, counts, pending)
+            with patch.object(metrics.os, "name", "nt"):
+                metrics.record(entry, counts, pending)
             self.assertEqual(counts, dict(entries=1, links=1))
             self.assertEqual(pending, [])
             entry.is_dir.assert_not_called()
             entry.is_file.assert_not_called()
+
+    def test_posix_does_not_require_a_windows_junction_api(self):
+        entry = Mock(spec=["is_symlink", "is_dir", "is_file"])
+        entry.is_symlink.return_value = False
+        entry.is_dir.return_value = False
+        entry.is_file.return_value = True
+        counts = dict(entries=0, files=0)
+        with patch.object(metrics.os, "name", "posix"):
+            metrics.record(entry, counts, [])
+        self.assertEqual(counts, dict(entries=1, files=1))
+        with patch.object(metrics.os, "name", "nt"), self.assertRaises(OSError):
+            metrics.is_link(entry)
 
     def test_unavailable_root_and_scan_error_have_no_dynamic_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
