@@ -75,9 +75,11 @@ class QualificationTests(unittest.TestCase):
                         lease.close()
                 process.stdin.close.assert_called_once()
                 self.assertEqual([call.kwargs["timeout"] for call in
-                                  process.wait.call_args_list], [30, 15])
+                                  process.wait.call_args_list],
+                                 [subject.CLEANUP_DIAGNOSTIC_SECONDS, 15])
                 self.assertEqual(lease.record["cause"], "timeout")
                 self.assertEqual(lease.record["original_cause"], "timeout")
+                self.assertFalse(lease.record["release_complete"])
                 self.assertGreaterEqual(lease.record["close_seconds"], 0)
                 self.assertTrue(lease.record["lease_reaped"])
                 self.assertTrue(all(stream.closed for stream in lease.streams))
@@ -105,9 +107,10 @@ class QualificationTests(unittest.TestCase):
                 held = os.dup(process.stdin.fileno()) if held_stdin else None
                 wait = process.wait
                 def short_wait(timeout):
-                    if timeout == 30 and not held_stdin:
+                    if timeout == subject.CLEANUP_DIAGNOSTIC_SECONDS and not held_stdin:
                         self.assertEqual(process.stdout.readline().strip(), b"CLOSE_START")
-                    return wait(timeout=0.2 if timeout == 30 else timeout)
+                    return wait(timeout=0.2 if timeout == subject.CLEANUP_DIAGNOSTIC_SECONDS
+                                else timeout)
                 try:
                     self.assertEqual(process.stdout.readline().strip(), b"WAIT_START")
                     with patch.object(process, "wait", side_effect=short_wait):

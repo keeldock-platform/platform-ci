@@ -21,7 +21,7 @@ import (
 	"github.com/keeldock-platform/ci-kit/internal/process"
 )
 
-const kitSHA = "e43788b1519db5f2e969f9dca3310c8d22c7db06"
+const kitSHA = "7c1b0351ca49e6ec7a371ba65b75095edcfb5f72"
 
 // These fixed codes are printed only into the parent's already redirected stderr.
 // Dynamic errors and input values must never be interpolated into that message.
@@ -196,7 +196,27 @@ func run() error {
 	if err = os.Rename(filepath.Join(state, "acquired.pending"), filepath.Join(state, "acquired.json")); err != nil {
 		return failed("READY_RENAME", err)
 	}
-	return release(ctx, os.Stdin, checkout.Close, os.Stderr)
+	return release(ctx, os.Stdin, func() error { return closeWithEvidence(checkout, os.Stderr) }, os.Stderr)
+}
+
+func closeWithEvidence(checkout *acquire.Checkout, evidence io.Writer) error {
+	released := false
+	var writeErr error
+	encoder := json.NewEncoder(evidence)
+	err := checkout.CloseWithMetrics(func(metrics acquire.CleanupMetrics) {
+		released = metrics.Phase == "RELEASE_COMPLETE"
+		// Only the owner's fixed schema enters the already redirected sealed stream.
+		if err := encoder.Encode(metrics); err != nil {
+			writeErr = err
+		}
+	})
+	if err != nil || writeErr != nil {
+		return failed("CHECKOUT_CLEANUP", errors.Join(err, writeErr))
+	}
+	if !released || checkout.Root != "" || checkout.Sources != nil {
+		return failed("CHECKOUT_RELEASE", nil)
+	}
+	return nil
 }
 
 func release(

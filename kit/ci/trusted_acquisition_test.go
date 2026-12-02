@@ -173,3 +173,29 @@ func TestArgumentAndHelperOperationRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanupEvidenceRefusesUnownedTreeAndIncompleteRelease(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "keep")
+	if err := os.WriteFile(marker, []byte("synthetic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, checkout := range []*acquire.Checkout{nil, {}, {Root: root}} {
+		var evidence bytes.Buffer
+		if closeWithEvidence(checkout, &evidence) == nil {
+			t.Fatal("incomplete release accepted")
+		}
+		if strings.Contains(evidence.String(), root) ||
+			strings.Contains(evidence.String(), "RELEASE_COMPLETE") {
+			t.Fatal("invalid cleanup evidence")
+		}
+		var first acquire.CleanupMetrics
+		if err := json.NewDecoder(&evidence).Decode(&first); err != nil ||
+			first.Phase != "VALIDATE_START" {
+			t.Fatal("owner phase not wired")
+		}
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("unowned data removed")
+	}
+}

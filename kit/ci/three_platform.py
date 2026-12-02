@@ -36,7 +36,9 @@ sys.path.insert(0, str(ROOT / "kit/confinement"))
 import log_canary
 
 RECIPIENT = "age1sd0qlq7jsjng2rcvjzq8nzpaaft2v3edfhuw96p9rly56w793e8s6anq45"
-KIT_SHA = "e43788b1519db5f2e969f9dca3310c8d22c7db06"
+KIT_SHA = "7c1b0351ca49e6ec7a371ba65b75095edcfb5f72"
+# Diagnostic ceiling for observing full-tree cleanup; Intel production budget is unproven.
+CLEANUP_DIAGNOSTIC_SECONDS = 180
 AGE = {
     ("Linux", "aarch64"): (
         "linux-arm64.tar.gz", "6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4"),
@@ -323,13 +325,19 @@ class SourceLease:
         if self.process is None:
             return
         close_started = time.monotonic()
+        self.record.update(close_allowance_seconds=CLEANUP_DIAGNOSTIC_SECONDS,
+                           close_allowance_kind="diagnostic", release_complete=False)
         try:
             if self.process.stdin:
                 try:
                     self.process.stdin.close()
                 except BrokenPipeError:
                     pass
-            assert self.process.wait(timeout=30) == 0
+            code = self.process.wait(timeout=CLEANUP_DIAGNOSTIC_SECONDS)
+            if code != 0:
+                self.record["cause"] = "close_nonzero"
+                raise AssertionError("source-close")
+            self.record["release_complete"] = True
         except subprocess.TimeoutExpired:
             self.record.update(cause="timeout", original_cause="timeout")
             raise
