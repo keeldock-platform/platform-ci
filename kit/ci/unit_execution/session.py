@@ -22,8 +22,8 @@ class Fence:
 class Session:
     """Prepared source-job owners; callers acquire their own source and authenticate the plan.
 
-    owner is the existing three_platform module. fence reads the coordinator's current dispatch
-    authority; provision is trusted control policy accepting only the closed profile set.
+    owner is the existing three_platform module. fence derives the same-job verified acquisition
+    and credential-free environment; hosted-ephemeral-vm is the owner-approved unit-route model.
     This adapter does not grant a runner, credential, network or release capability.
     """
 
@@ -51,11 +51,10 @@ class Session:
         if type(snapshot) is not Fence or self.request is None:
             raise ValueError("unit-dispatch-fence")
         identity, digest, platform = self.request
-        baseline = "hardened-reviewed-build" if platform.startswith("macos-") else "accepted"
         if (snapshot.identity != identity or snapshot.manifest_sha256 != digest
                 or snapshot.platform != platform or snapshot.active is not True
                 or snapshot.credentials_disposed is not True or snapshot.cache_mode != "none"
-                or snapshot.boundary != baseline):
+                or snapshot.boundary != "hosted-ephemeral-vm"):
             raise ValueError("unit-dispatch-fence")
 
     def prepare(self, profiles):

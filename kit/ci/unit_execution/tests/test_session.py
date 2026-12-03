@@ -18,7 +18,7 @@ class SessionTests(unittest.TestCase):
         self.request, self.gate, self.runtime = setup(self.directory.name, batch_size=2)
         self.events = []
         self.snapshot = Fence(self.request.identity, self.request.digest, "linux-debian",
-                              "accepted", True)
+                              "hosted-ephemeral-vm", True)
         self.owner = SimpleNamespace(
             RECIPIENT="synthetic-recipient",
             write=lambda *args: self.events.append("write"),
@@ -50,7 +50,8 @@ class SessionTests(unittest.TestCase):
     def test_expired_or_unqualified_boundary_cannot_authorize(self):
         baseline = self.snapshot
         for field, value in (("credentials_disposed", False), ("cache_mode", "restore"),
-                             ("boundary", "observed"), ("platform", "windows-x64")):
+                             ("boundary", "observed"), ("boundary", "accepted"),
+                             ("boundary", "hardened-reviewed-build"), ("platform", "windows-x64")):
             with self.subTest(field=field):
                 self.snapshot = replace(baseline, **{field: value})
                 self.session.request = None

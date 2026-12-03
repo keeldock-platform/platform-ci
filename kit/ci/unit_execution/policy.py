@@ -9,7 +9,7 @@ from .cwd import bind
 
 NATIVE = frozenset(("linux-debian", "linux-arch", "macos-arm64", "macos-x64",
                     "windows-x64", "windows-arm64", "server-linux-x64",
-                    "server-linux-arm64"))
+                    "server-linux-arm64", "ios-simulator", "android-emulator"))
 PROFILES = frozenset(("rust", "native-app"))
 
 
