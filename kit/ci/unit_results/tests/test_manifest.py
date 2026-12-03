@@ -44,9 +44,14 @@ class ManifestTests(unittest.TestCase):
         source["Selected"].append(copy.deepcopy(source["Selected"][0]))
         with self.assertRaisesRegex(ValueError, "duplicate"):
             owner.build(source, identity(), classification())
-        for platform in ("ios-simulator", "android-emulator", "unknown"):
+        for platform in ("unknown", "unsupported-mobile"):
             with self.subTest(platform=platform), self.assertRaises(ValueError):
                 owner.build(plan(platform=platform), identity(), classification())
+
+    def test_canonical_mobile_platforms_have_explicit_work_and_no_implicit_qualification(self):
+        for platform in ("ios-simulator", "android-emulator"):
+            expected = owner.build(plan(platform=platform), identity(), classification())
+            self.assertEqual(expected.data()["plan"]["Selected"][0]["Platform"], platform)
 
     def test_variant_shard_and_private_command_change_work_binding(self):
         base = manifest()

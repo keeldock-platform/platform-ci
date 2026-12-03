@@ -4,13 +4,14 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from kit.ci.machines.catalog import FULL
 
 MAX_WORK = 16384
 MAX_BYTES = 8 * 1024 * 1024
-# Compatibility vocabulary from ci-kit result-v1; simulator/emulator remain unqualified.
+# Canonical result-v1 vocabulary; native qualification remains required for every venue.
 PLATFORMS = frozenset(("linux-debian", "linux-arch", "macos-arm64", "macos-x64",
                        "windows-x64", "windows-arm64", "web-linux", "server-linux-x64",
-                       "server-linux-arm64"))
+                       "server-linux-arm64", "ios-simulator", "android-emulator"))
 IDENTITY_KEYS = frozenset(("concern", "source_sha", "base_sha", "control_sha", "kit_sha",
                            "composition_sha256", "selector_sha256", "request_id", "ci_repo",
                            "workflow_id", "run_id", "attempt", "url", "purpose"))
@@ -60,7 +61,7 @@ def _entries(plan):
     seen = set()
     for entry in entries:
         _entry(entry)
-        key = tuple(entry[k] for k in ("ID", "Platform", "Variant", "Shard"))
+        key = tuple(entry[k] for k in ("ID", "Platform", "Variant", "Shard")) + (entry.get("Venue"),)
         if key in seen:
             raise ValueError("unit-plan-duplicate")
         seen.add(key)
@@ -75,6 +76,8 @@ def _entry(entry):
             or type(entry.get("Commands")) is not list or not entry["Commands"]
             or type(entry.get("Tests")) is not list):
         raise ValueError("unit-plan-entry")
+    if "Venue" in entry and (type(entry["Venue"]) is not str or entry["Venue"] not in FULL):
+        raise ValueError("unit-plan-venue")
 
 
 def _classification(classification, entries):

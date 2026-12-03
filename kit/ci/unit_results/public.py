@@ -2,7 +2,7 @@
 
 import re
 
-from .manifest import canonical
+from .manifest import FULL, canonical
 
 FIELDS = frozenset(("source_sha", "base_sha", "control_sha", "run_id", "attempt",
                     "manifest_sha256"))
@@ -35,11 +35,14 @@ def verify(matrix, receipts, current, needs):
     canonical(receipts)
     expected = {}
     for row in matrix["include"]:
-        if (type(row) is not dict or set(row) != {"slot", "platform", "batch_size"}
+        if (type(row) is not dict or not {"slot", "platform", "batch_size"} <= set(row)
+                or set(row) - {"slot", "platform", "batch_size", "venue"}
                 or type(row["slot"]) is not str or not re.fullmatch(r"b[0-9]{5}", row["slot"])
                 or row["slot"] in expected or type(row["platform"]) is not str
                 or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", row["platform"])
                 or type(row["batch_size"]) is not int or not 1 <= row["batch_size"] <= 256):
+            raise ValueError("unit-public-row")
+        if "venue" in row and row["venue"] not in FULL:
             raise ValueError("unit-public-row")
         expected[row["slot"]] = row
     seen = set()

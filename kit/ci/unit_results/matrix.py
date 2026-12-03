@@ -15,11 +15,11 @@ def _batches(manifest, batch_size):
     validate(manifest, data["identity"])
     platforms = {}
     for index, entry in enumerate(data["plan"]["Selected"]):
-        platforms.setdefault(entry["Platform"], []).append(f"s{index:05d}")
+        platforms.setdefault((entry["Platform"], entry.get("Venue", "")), []).append(f"s{index:05d}")
     batches = []
-    for platform, slots in sorted(platforms.items()):
+    for (platform, venue), slots in sorted(platforms.items()):
         for start in range(0, len(slots), batch_size):
-            batches.append((platform, slots[start:start + batch_size]))
+            batches.append((platform, venue, slots[start:start + batch_size]))
     return batches
 
 
@@ -27,8 +27,9 @@ def matrix(manifest, batch_size=1, max_rows=MAX_ROWS):
     """Bound the whole job expansion; reserve other workflow jobs through max_rows."""
     if type(max_rows) is not int or not 1 <= max_rows <= MAX_ROWS:
         raise ValueError("unit-matrix-limit")
-    rows = [{"slot": f"b{i:05d}", "platform": platform, "batch_size": batch_size}
-            for i, (platform, _) in enumerate(_batches(manifest, batch_size))]
+    rows = [dict(slot=f"b{i:05d}", platform=platform, batch_size=batch_size,
+                 **({"venue": venue} if venue else {}))
+            for i, (platform, venue, _) in enumerate(_batches(manifest, batch_size))]
     if len(rows) > max_rows:
         raise ValueError("unit-matrix-limit")
     value = {"include": rows}
@@ -48,14 +49,17 @@ def resolve(manifest, slot, expected_sha256, batch_size=1):
     if index >= len(batches):
         raise ValueError("unit-matrix-slot")
     entries = manifest.data()["plan"]["Selected"]
-    return [(work_slot, entries[int(work_slot[1:])]) for work_slot in batches[index][1]]
+    return [(work_slot, entries[int(work_slot[1:])]) for work_slot in batches[index][2]]
 
 
 def resolve_row(manifest, row, expected_sha256):
     """Resolve the exact L3 dispatch row; no executor-local partition default is allowed."""
-    if type(row) is not dict or set(row) != {"slot", "platform", "batch_size"}:
+    if (type(row) is not dict or not {"slot", "platform", "batch_size"} <= set(row)
+            or set(row) - {"slot", "platform", "batch_size", "venue"}):
         raise ValueError("unit-matrix-row")
     entries = resolve(manifest, row["slot"], expected_sha256, row["batch_size"])
     if any(entry["Platform"] != row["platform"] for _, entry in entries):
+        raise ValueError("unit-matrix-row")
+    if any(entry.get("Venue") != row.get("venue") for _, entry in entries):
         raise ValueError("unit-matrix-row")
     return entries
