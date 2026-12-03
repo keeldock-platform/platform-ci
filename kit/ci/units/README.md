@@ -15,7 +15,8 @@ python3 -B -m unittest discover -s kit/ci/units/tests -p 'test_*.py' -v
 ```
 
 Exercise the real schema and semantic owners against these fixtures using an existing
-checkout of the exact kit revision and an already installed compatible Go toolchain:
+checkout of the exact kit revision and an already installed compatible Go toolchain.
+The owner tree must have no untracked or ignored files; provision dependencies separately.
 
 ```sh
 python3 -B kit/ci/units/check_owners.py --kit-root /path/to/ci-kit --output-dir /private/run

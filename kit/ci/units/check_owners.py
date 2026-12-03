@@ -20,7 +20,7 @@ def verify_checkout(root):
     if head != contract["kit_sha"]:
         raise ValueError("owner-revision")
     dirty = subprocess.check_output(
-        ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+        ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all", "--ignored"],
         text=True, timeout=10
     )
     if dirty:
