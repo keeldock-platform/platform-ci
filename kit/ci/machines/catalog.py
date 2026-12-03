@@ -86,7 +86,7 @@ def native_matrix(platforms):
 
 
 def macos_matrix(platforms):
-    """macOS-hosted machines run in their own serial job so scarce capacity queues."""
+    """macOS-hosted machines share a separately bounded three-machine wave."""
     return _group(platforms, True)
 
 

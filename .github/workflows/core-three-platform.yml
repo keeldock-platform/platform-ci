@@ -225,8 +225,8 @@ jobs:
     environment: source-read-core
     strategy:
       fail-fast: false
-      # Scarce macOS capacity: one hosted macOS job at a time; the rest queue, none fail for it.
-      max-parallel: 1
+      # Independent hosted machines share a bounded three-Mac wave.
+      max-parallel: 3
       matrix: ${{ fromJSON(needs.source-selection.outputs.macos_matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.source_timeout }}
@@ -383,7 +383,7 @@ jobs:
     if: ${{ needs.synthetic-selection.outputs.macos == 'true' }}
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 3
       matrix: ${{ fromJSON(needs.synthetic-selection.outputs.macos_matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.synthetic_timeout }}

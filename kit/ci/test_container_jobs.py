@@ -91,13 +91,27 @@ class LiteralContainerTests(unittest.TestCase):
         self.assertIn("python -B kit/ci/three_platform.py --provision-linux", steps)
         for job, anchor in (("core-macos", "core_steps"), ("synthetic-macos", "synthetic_steps")):
             self.assertIn("    steps: *" + anchor + "\n", jobs[job])
-            self.assertIn("      max-parallel: 1\n", jobs[job])
+            self.assertIn("      max-parallel: 3\n", jobs[job])
             self.assertIn("outputs.macos == 'true'", jobs[job])
             self.assertNotIn("    container:", jobs[job])
         for job in ("core", "core-macos"):
             self.assertIn("timeout-minutes: ${{ matrix.source_timeout }}", jobs[job])
         for job in ("synthetic-qualify", "synthetic-macos"):
             self.assertIn("timeout-minutes: ${{ matrix.synthetic_timeout }}", jobs[job])
+
+    def test_macos_wave_covers_three_independent_standard_runners(self):
+        text, jobs = job_blocks()
+        rows = catalog.macos_matrix(selection.parse()["platforms"])["include"]
+        self.assertEqual([(row["machine"], row["runner"]) for row in rows],
+                         [("macos", "macos-15"), ("macos-intel", "macos-15-intel"),
+                          ("ios", "macos-15")])
+        for job in ("core-macos", "synthetic-macos"):
+            self.assertIn("      max-parallel: " + str(len(rows)) + "\n", jobs[job])
+            self.assertIn("    runs-on: ${{ matrix.runner }}\n", jobs[job])
+        for prefix in ("core", "synthetic"):
+            self.assertIn("name: " + prefix + "-${{ env.VALIDATION_MACHINE || runner.os }}-",
+                          text)
+        self.assertNotIn("actions/cache", text)
 
     def test_native_macos_and_container_machines_partition_every_selection(self):
         for value in ("all", "arch", "fedora,opensuse", "linux,arch", "ios,debian,windows",
