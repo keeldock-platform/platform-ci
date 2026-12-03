@@ -9,6 +9,7 @@ from kit.ci.unit_execution.native import Gate, Runtime, run
 from kit.ci.unit_execution.policy import Budget, Request
 from kit.ci.unit_execution.tests.factory import Hooks
 from kit.ci.unit_results import manifest
+from kit.ci.unit_results.matrix import matrix
 from kit.ci.unit_results.tests import factory
 
 
@@ -34,11 +35,12 @@ def probe(directory):
         for entry in plan["Selected"]:
             entry["Commands"] = [command]
         expected = manifest.build(plan, factory.identity(), factory.classification())
-        request = Request(expected, factory.identity(), expected.sha256, "b00000", venue)
+        row = matrix(expected, batch_size=2)["include"][0]
+        request = Request(expected, factory.identity(), expected.sha256, row["slot"], venue, row)
         capture = owner.Capture(root / "capture")
         runtime = Runtime(project, capture, dict(s00000=Budget(10), s00001=Budget(10)), Hooks())
         gate = Gate(request.identity, request.digest,
-                    dict(preflight="success", plan="success", shared="success"))
+                    dict(preflight="success", plan="success", shared="success"), dict(row))
         result = run(request, gate, runtime)
         require_capture(result, capture)
         owner.cleanup_run(capture, project, False, True)

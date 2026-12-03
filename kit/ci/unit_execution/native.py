@@ -26,9 +26,11 @@ class Gate:
     identity: dict
     manifest_sha256: str
     outcomes: dict
+    row: dict
 
     def require(self, request):
         if (self.identity != request.identity or self.manifest_sha256 != request.digest
+                or self.row != request.row
                 or set(self.outcomes) != REQUIRED
                 or any(value != "success" for value in self.outcomes.values())):
             raise ValueError("unit-prerequisite")
@@ -39,9 +41,10 @@ def _invoke(runtime, commands, budget):
     original = capture.deadline
     capture.deadline = min(original, time.monotonic() + budget.seconds)
     try:
-        for argv, cwd, seconds in commands:
+        for argv, directory, seconds in commands:
             runtime.hooks.current()
-            capture.run(argv, cwd, timeout=min(seconds or budget.seconds, budget.seconds))
+            with directory.pin() as cwd:
+                capture.run(argv, cwd, timeout=min(seconds or budget.seconds, budget.seconds))
     finally:
         capture.deadline = original
 

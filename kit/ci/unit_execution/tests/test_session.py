@@ -15,7 +15,7 @@ class SessionTests(unittest.TestCase):
     def setUp(self):
         self.directory = TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.request, self.gate, self.runtime = setup(self.directory.name)
+        self.request, self.gate, self.runtime = setup(self.directory.name, batch_size=2)
         self.events = []
         self.snapshot = Fence(self.request.identity, self.request.digest, "linux-debian",
                               "accepted", True)

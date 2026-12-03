@@ -43,7 +43,8 @@ class MatrixTests(unittest.TestCase):
         source["Selected"][0]["Commands"][0]["argv"].append(canary)
         expected = build(source, identity(), classification())
         published = matrix(expected)
-        self.assertEqual(published, {"include": [{"slot": "b00000", "platform": "linux-debian"}]})
+        row = {"slot": "b00000", "platform": "linux-debian", "batch_size": 1}
+        self.assertEqual(published, {"include": [row]})
         self.assertNotIn(canary, json.dumps(published))
         self.assertEqual(matrix(expected), matrix(expected))
 

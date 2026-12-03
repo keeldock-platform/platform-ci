@@ -7,13 +7,14 @@ import unittest
 from kit.ci.unit_execution.native import run
 from kit.ci.unit_execution.policy import Budget
 from kit.ci.unit_execution.tests.factory import replace_plan, setup
+from kit.ci.unit_results.matrix import matrix
 
 
 class NativeTests(unittest.TestCase):
     def setUp(self):
         self.directory = TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.request, self.gate, self.runtime = setup(self.directory.name)
+        self.request, self.gate, self.runtime = setup(self.directory.name, batch_size=2)
 
     def test_exact_batch_uses_argv_cwd_and_one_rust_setup(self):
         original_deadline = self.runtime.capture.deadline
@@ -30,8 +31,9 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(self.runtime.hooks.events[-3:], ["close", "seal", "cleanup"])
 
     def test_selected_one_runs_no_sibling(self):
-        request = replace(self.request, batch_size=1, batch="b00001")
-        result = run(request, self.gate, self.runtime)
+        row = matrix(self.request.manifest)["include"][1]
+        request = replace(self.request, row=row, batch=row["slot"])
+        result = run(request, replace(self.gate, row=dict(row)), self.runtime)
         self.assertTrue(result["passed"])
         self.assertEqual([item["slot"] for item in result["outcomes"]], ["s00001"])
         self.assertEqual(len(self.runtime.capture.records), 1)

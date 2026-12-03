@@ -264,4 +264,9 @@ class WindowsJob:
 
 
 def start(argv, **kwargs):
+    descriptors = getattr(kwargs.get("cwd"), "pass_fds", ())
+    if os.name != "nt" and descriptors:
+        argv = kwargs["cwd"].launch(argv)
+        kwargs["cwd"] = None
+        kwargs["pass_fds"] = descriptors
     return (WindowsJob if os.name == "nt" else PosixGroup)(argv, **kwargs)

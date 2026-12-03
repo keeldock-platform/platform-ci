@@ -27,7 +27,7 @@ def matrix(manifest, batch_size=1, max_rows=MAX_ROWS):
     """Bound the whole job expansion; reserve other workflow jobs through max_rows."""
     if type(max_rows) is not int or not 1 <= max_rows <= MAX_ROWS:
         raise ValueError("unit-matrix-limit")
-    rows = [{"slot": f"b{i:05d}", "platform": platform}
+    rows = [{"slot": f"b{i:05d}", "platform": platform, "batch_size": batch_size}
             for i, (platform, _) in enumerate(_batches(manifest, batch_size))]
     if len(rows) > max_rows:
         raise ValueError("unit-matrix-limit")
@@ -49,3 +49,13 @@ def resolve(manifest, slot, expected_sha256, batch_size=1):
         raise ValueError("unit-matrix-slot")
     entries = manifest.data()["plan"]["Selected"]
     return [(work_slot, entries[int(work_slot[1:])]) for work_slot in batches[index][1]]
+
+
+def resolve_row(manifest, row, expected_sha256):
+    """Resolve the exact L3 dispatch row; no executor-local partition default is allowed."""
+    if type(row) is not dict or set(row) != {"slot", "platform", "batch_size"}:
+        raise ValueError("unit-matrix-row")
+    entries = resolve(manifest, row["slot"], expected_sha256, row["batch_size"])
+    if any(entry["Platform"] != row["platform"] for _, entry in entries):
+        raise ValueError("unit-matrix-row")
+    return entries

@@ -5,6 +5,7 @@ import time
 
 from kit.ci.unit_results.tests import factory as results
 from kit.ci.unit_results import manifest
+from kit.ci.unit_results.matrix import matrix
 from kit.ci.unit_execution.native import Gate, Runtime
 from kit.ci.unit_execution.policy import Budget, Request
 
@@ -55,18 +56,24 @@ class Hooks:
         self.event("cleanup")
 
 
-def setup(root, count=2):
+def setup(root, count=2, batch_size=None):
     project = Path(root).resolve() / "project"
     project.mkdir()
     (project / "sample").mkdir()
     expected = results.manifest(count)
-    request = Request(expected, results.identity(), expected.sha256, "b00000", "linux-debian")
+    rows = matrix(expected) if batch_size is None else matrix(expected, batch_size=batch_size)
+    row = rows["include"][0]
+    request = Request(expected, results.identity(), expected.sha256,
+                      row["slot"], row["platform"], dict(row))
     gate = Gate(results.identity(), expected.sha256,
-                dict(preflight="success", plan="success", shared="success"))
+                dict(preflight="success", plan="success", shared="success"), dict(row))
     budgets = {f"s{i:05d}": Budget(30, exclusive=("sample-resource",)) for i in range(count)}
     return request, gate, Runtime(project, Capture(), budgets, Hooks())
 
 
 def replace_plan(request, plan):
     expected = manifest.build(plan, request.identity, results.classification())
-    return Request(expected, request.identity, expected.sha256, request.batch, request.platform)
+    rows = matrix(expected, batch_size=request.row["batch_size"])["include"]
+    row = next(row for row in rows if row["slot"] == request.batch)
+    return Request(expected, request.identity, expected.sha256,
+                   row["slot"], row["platform"], dict(row))

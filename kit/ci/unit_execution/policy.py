@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from kit.ci.unit_results.manifest import validate
-from kit.ci.unit_results.matrix import resolve
+from kit.ci.unit_results.matrix import resolve_row
+from .cwd import bind
 
 NATIVE = frozenset(("linux-debian", "linux-arch", "macos-arm64", "macos-x64",
                     "windows-x64", "windows-arm64", "server-linux-x64",
@@ -31,7 +32,7 @@ class Request:
     digest: str
     batch: str
     platform: str
-    batch_size: int = 256
+    row: dict
 
 
 def command(project, value):
@@ -65,7 +66,10 @@ def selected(request, project, budgets, capacity):
     validate(request.manifest, request.identity, request.digest)
     if request.platform not in NATIVE or type(capacity) is not int or capacity < 1:
         raise ValueError("unit-native-venue")
-    entries = resolve(request.manifest, request.batch, request.digest, request.batch_size)
+    if (type(request.row) is not dict or request.row.get("slot") != request.batch
+            or request.row.get("platform") != request.platform):
+        raise ValueError("unit-matrix-row")
+    entries = resolve_row(request.manifest, request.row, request.digest)
     work = []
     for slot, entry in entries:
         if entry["Platform"] != request.platform:
@@ -74,7 +78,11 @@ def selected(request, project, budgets, capacity):
         if type(budget) is not Budget:
             raise ValueError("unit-budget")
         check_budget(budget, capacity)
-        commands = [command(project, value) for value in entry["Commands"]]
+        commands = []
+        for value in entry["Commands"]:
+            argv, path, seconds = command(project, value)
+            directory = bind(project, path.relative_to(project))
+            commands.append((argv, directory, seconds))
         work.append((slot, budget, commands))
     return work
 
