@@ -37,10 +37,12 @@ def matrix(manifest, batch_size=1, max_rows=MAX_ROWS):
     return value
 
 
-def resolve(manifest, slot, batch_size=1):
+def resolve(manifest, slot, expected_sha256, batch_size=1):
     """Independently recompute a public batch slot in the acquired private manifest."""
     if type(slot) is not str or re.fullmatch(r"b[0-9]{5}", slot) is None:
         raise ValueError("unit-matrix-slot")
+    if type(expected_sha256) is not str or manifest.sha256 != expected_sha256:
+        raise ValueError("unit-manifest-binding")
     batches = _batches(manifest, batch_size)
     index = int(slot[1:])
     if index >= len(batches):

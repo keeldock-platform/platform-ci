@@ -121,13 +121,15 @@ def build(plan, identity, classification):
                                "classification": classification}))
 
 
-def validate(manifest, identity):
+def validate(manifest, identity, expected_sha256=None):
     """Recheck a recovered sealed manifest against independently supplied current authority."""
     validate_identity(identity)
     if type(manifest) is not Manifest or type(manifest.payload) is not bytes:
         raise ValueError("unit-manifest")
     if len(manifest.payload) > MAX_BYTES:
         raise ValueError("unit-manifest-size")
+    if expected_sha256 is not None and manifest.sha256 != expected_sha256:
+        raise ValueError("unit-manifest-binding")
     try:
         data = manifest.data()
     except (ValueError, UnicodeError, RecursionError):

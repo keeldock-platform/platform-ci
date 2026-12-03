@@ -13,6 +13,7 @@ class Evidence:
     manifest: Manifest
     results: list
     identity: dict
+    expected_sha256: str
 
 
 def verify(needs, evidence):
@@ -34,4 +35,4 @@ def verify(needs, evidence):
         expected = "success" if name in required else "skipped"
         if type(outcome) is not dict or outcome.get("result") != expected:
             raise ValueError("unit-admission-upstream")
-    verify_results(evidence.manifest, evidence.results, evidence.identity)
+    verify_results(evidence.manifest, evidence.results, evidence.identity, evidence.expected_sha256)

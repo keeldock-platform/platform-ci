@@ -5,6 +5,7 @@ The canonical schema and semantic validator remain in ci-kit internal/protocol.
 """
 
 from datetime import datetime
+import re
 
 from .manifest import canonical, result_identities, validate
 
@@ -18,7 +19,9 @@ STAGES = frozenset(("preflight", "acquire", "plan", "setup", "checks", "cleanup"
 def _stage_time(value):
     if value is None:
         return None
-    if type(value) is not str or len(value) > 40:
+    pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    pattern += r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})"
+    if type(value) is not str or len(value) > 40 or re.fullmatch(pattern, value) is None:
         raise ValueError("unit-result-stage")
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -70,14 +73,16 @@ def _passed(result, platform):
     _stages(result["stages"], platform)
 
 
-def verify(manifest, results, identity):
+def verify(manifest, results, identity, expected_sha256):
     """Reject missing/extra/duplicate/stale or incomplete unit × variant × shard evidence.
 
     No result wrapper is introduced: each envelope identifies its work through the canonical
     selector_sha256, derived by result_identity after independently resolving its matrix slot.
     The current identity comes from trusted control/caller context, never from result contents.
     """
-    data = validate(manifest, identity)
+    if type(expected_sha256) is not str:
+        raise ValueError("unit-manifest-binding")
+    data = validate(manifest, identity, expected_sha256)
     entries = data["plan"]["Selected"]
     if type(results) is not list or len(results) != len(entries):
         raise ValueError("unit-result-completeness")

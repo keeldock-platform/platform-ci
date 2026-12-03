@@ -18,7 +18,7 @@ class MatrixTests(unittest.TestCase):
         expected = manifest(513)
         rows = matrix(expected, batch_size=3)["include"]
         self.assertEqual(len(rows), 171)
-        resolved = [item for row in rows for item in resolve(expected, row["slot"], batch_size=3)]
+        resolved = [item for row in rows for item in resolve(expected, row["slot"], expected.sha256, batch_size=3)]
         self.assertEqual([slot for slot, _ in resolved], [f"s{i:05d}" for i in range(513)])
         self.assertEqual([entry for _, entry in resolved], expected.data()["plan"]["Selected"])
 
@@ -32,7 +32,7 @@ class MatrixTests(unittest.TestCase):
         rows = matrix(expected, batch_size=2, max_rows=2)["include"]
         self.assertEqual(len(rows), 2)
         for row in rows:
-            entries = resolve(expected, row["slot"], batch_size=2)
+            entries = resolve(expected, row["slot"], expected.sha256, batch_size=2)
             self.assertEqual({entry["Platform"] for _, entry in entries}, {row["platform"]})
 
     def test_only_safe_opaque_slots_and_platforms_are_published(self):
@@ -47,9 +47,11 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(matrix(expected), matrix(expected))
 
     def test_unsafe_slots_and_limits_refuse_with_fixed_diagnostics(self):
+        with self.assertRaisesRegex(ValueError, "^unit-manifest-binding$"):
+            resolve(manifest(), "b00000", "f" * 64)
         for slot in ("b0", "b00001", "b00000\n", "../sample", "b00000;id", None, 0):
             with self.subTest(slot=slot), self.assertRaisesRegex(ValueError, "^unit-matrix-slot$"):
-                resolve(manifest(), slot)
+                resolve(manifest(), slot, manifest().sha256)
         for value in (0, -1, 257, True, "2"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 matrix(manifest(), batch_size=value)
