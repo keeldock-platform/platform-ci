@@ -40,7 +40,7 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(self.runtime.hooks.events[-3:], ["close", "seal", "cleanup"])
 
     def test_workspace_or_filter_disagreement_refuses_before_setup(self):
-        for tail in (["--workspace"], ["--all"], ["-p", "other"]):
+        for tail in (["--workspace"], ["--all"], ["-p", "other"], ["-pother"]):
             with self.subTest(tail=tail):
                 self.plan["Selected"][0]["Commands"][0]["argv"].extend(tail)
                 self.assertFalse(self.execute()["passed"])
@@ -97,6 +97,17 @@ class PortableTests(unittest.TestCase):
             return b"" if "nextest" in argv else b"test result: ok. 0 passed"
         capture.run = run
         self.assertTrue(self.execute()["passed"])
+
+    def test_empty_nextest_cannot_borrow_doctest_execution(self):
+        with self.assertRaises(ValueError):
+            portable.portable_results([b"test result: ok. 0 passed", b"1 passed"], {1})
+
+    def test_npm_workspace_redirection_refuses_before_execution(self):
+        cwd = self.runtime.project / "sample"
+        (cwd / "package.json").write_text(json.dumps(dict(scripts={"test": "synthetic"})))
+        for extra in ("--workspace=other", "--workspaces", "--prefix=../other"):
+            with self.assertRaises(ValueError):
+                portable.npm_script(["npm", "run", "test", "--", extra], cwd)
 
 
 if __name__ == "__main__":

@@ -47,6 +47,9 @@ def npm_script(argv, cwd):
         raise ValueError("unit-npm-script")
     if len(argv) > 3 and argv[3] != "--":
         raise ValueError("unit-npm-command")
+    if any(arg in ("--workspace", "--workspaces", "-w", "--prefix", "--if-present")
+           or arg.startswith(("--workspace=", "--prefix=")) for arg in argv[3:]):
+        raise ValueError("unit-npm-scope")
 
 
 def cargo_args(argv):
@@ -58,7 +61,8 @@ def cargo_args(argv):
             or any(arg in ("--workspace", "--all", "--exclude", "--package", "--manifest-path",
                            "--config", "--filter-expr") for arg in args)
             or any(arg.startswith(("--package=", "-p=", "--manifest-path=", "--config=",
-                                   "--filter-expr=")) for arg in args)):
+                                   "--filter-expr=")) for arg in args)
+            or any(arg.startswith("-p") and arg != "-p" for arg in args)):
         raise ValueError("unit-cargo-scope")
     index = args.index("-p") + 1
     if index == len(args) or re.fullmatch(r"[A-Za-z0-9_-]+", args[index]) is None:
