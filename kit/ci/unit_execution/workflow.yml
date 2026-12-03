@@ -1,0 +1,84 @@
+name: unit-execution-fixtures
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: unit-execution-fixtures-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+          CONTROL_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$CONTROL_REPOSITORY" == 'keeldock-platform/platform-ci' ]]
+          git init -q .
+          git remote add origin "https://github.com/${CONTROL_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
+      - name: Check source-free prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s kit/ci/units/tests -p 'test_*.py'
+          python3 -B -m unittest discover -s kit/ci/unit_results/tests -p 'test_*.py'
+          python3 -B -m unittest discover -s kit/ci/unit_execution/tests -p 'test_*.py'
+  native:
+    needs: shared
+    if: ${{ needs.shared.result == 'success' }}
+    strategy:
+      fail-fast: true
+      max-parallel: 3
+      matrix:
+        runner: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+          CONTROL_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$CONTROL_REPOSITORY" == 'keeldock-platform/platform-ci' ]]
+          git init -q .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${CONTROL_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]]
+      - name: Probe native capture with synthetic commands
+        shell: bash
+        env:
+          FIXTURE_DIRECTORY: ${{ runner.temp }}
+        run: python3 -B -m kit.ci.unit_execution.probe "$FIXTURE_DIRECTORY"
+  final:
+    name: unit-execution-fixture-result
+    needs: [shared, native]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Require every selected fixture job
+        shell: bash
+        env:
+          SHARED_RESULT: ${{ needs.shared.result }}
+          NATIVE_RESULT: ${{ needs.native.result }}
+        run: |
+          set -euo pipefail
+          [[ "$SHARED_RESULT" == success && "$NATIVE_RESULT" == success ]]

@@ -12,7 +12,7 @@ class PolicyTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             argv = ["node", "test.mjs", "$(false)", "; exit 9"]
-            self.assertEqual(command(root, dict(cwd=".", argv=argv)), (argv, root, 120))
+            self.assertEqual(command(root, dict(cwd=".", argv=argv)), (argv, root, None))
 
     def test_escape_absolute_windows_and_symlink_cwd_refuse(self):
         with TemporaryDirectory() as directory:

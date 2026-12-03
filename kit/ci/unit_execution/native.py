@@ -41,7 +41,7 @@ def _invoke(runtime, commands, budget):
     try:
         for argv, cwd, seconds in commands:
             runtime.hooks.current()
-            capture.run(argv, cwd, timeout=min(seconds, budget.seconds))
+            capture.run(argv, cwd, timeout=min(seconds or budget.seconds, budget.seconds))
     finally:
         capture.deadline = original
 

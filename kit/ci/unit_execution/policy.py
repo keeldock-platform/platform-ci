@@ -54,8 +54,8 @@ def command(project, value):
     if (type(argv) is not list or not 0 < len(argv) <= 256
             or any(type(arg) is not str or not arg or "\x00" in arg for arg in argv)):
         raise ValueError("unit-command")
-    seconds = value.get("timeout_seconds", 120)
-    if type(seconds) is not int or not 1 <= seconds <= 21600:
+    seconds = value.get("timeout_seconds")
+    if seconds is not None and (type(seconds) is not int or not 1 <= seconds <= 21600):
         raise ValueError("unit-command-timeout")
     return list(argv), path, seconds
 
