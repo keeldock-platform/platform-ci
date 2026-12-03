@@ -1,0 +1,12 @@
+name: CI policy
+on:
+  pull_request:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  policy:
+    permissions:
+      contents: read
+    uses: keeldock-platform/ci-kit/.github/workflows/ci-policy.yml@fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303
+    with:
+      kit_sha: fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303

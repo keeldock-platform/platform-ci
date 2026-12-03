@@ -1,0 +1,153 @@
+name: Reusable validation transport
+on:
+  workflow_call:
+    inputs:
+      concern:
+        required: true
+        type: string
+      source_sha:
+        required: true
+        type: string
+      base_sha:
+        required: true
+        type: string
+      mode:
+        required: true
+        type: string
+      purpose:
+        required: true
+        type: string
+      platforms:
+        required: true
+        type: string
+      selector:
+        required: true
+        type: string
+      request_id:
+        required: true
+        type: string
+      kit_api:
+        required: true
+        type: string
+      request_digest:
+        required: true
+        type: string
+    secrets:
+      SOURCE_MAP:
+        required: true
+      SOURCE_READ_01:
+        required: true
+      SOURCE_READ_02:
+        required: false
+      SOURCE_READ_03:
+        required: false
+      SOURCE_READ_04:
+        required: false
+      SOURCE_READ_05:
+        required: false
+      SOURCE_READ_06:
+        required: false
+      SOURCE_READ_07:
+        required: false
+      SOURCE_READ_08:
+        required: false
+      SOURCE_READ_09:
+        required: false
+      SOURCE_READ_10:
+        required: false
+      SOURCE_READ_11:
+        required: false
+      SOURCE_READ_12:
+        required: false
+      SOURCE_READ_13:
+        required: false
+      SOURCE_READ_14:
+        required: false
+      SOURCE_READ_15:
+        required: false
+      SOURCE_READ_16:
+        required: false
+      SOURCE_READ_17:
+        required: false
+      SOURCE_READ_18:
+        required: false
+      SOURCE_READ_19:
+        required: false
+      SOURCE_READ_20:
+        required: false
+      SOURCE_READ_21:
+        required: false
+      SOURCE_READ_22:
+        required: false
+      SOURCE_READ_23:
+        required: false
+      SOURCE_READ_24:
+        required: false
+      SOURCE_READ_25:
+        required: false
+      SOURCE_READ_26:
+        required: false
+      SOURCE_READ_27:
+        required: false
+      SOURCE_READ_28:
+        required: false
+      SOURCE_READ_29:
+        required: false
+      SOURCE_READ_30:
+        required: false
+      SOURCE_READ_31:
+        required: false
+      SOURCE_READ_32:
+        required: false
+permissions: {}
+jobs:
+  validate:
+    permissions:
+      actions: read
+    uses: keeldock-platform/ci-kit/.github/workflows/validate.yml@fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303
+    with:
+      concern: ${{ inputs.concern }}
+      source_sha: ${{ inputs.source_sha }}
+      base_sha: ${{ inputs.base_sha }}
+      mode: ${{ inputs.mode }}
+      purpose: ${{ inputs.purpose }}
+      platforms: ${{ inputs.platforms }}
+      selector: ${{ inputs.selector }}
+      request_id: ${{ inputs.request_id }}
+      kit_api: ${{ inputs.kit_api }}
+      request_digest: ${{ inputs.request_digest }}
+      kit_sha: fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303
+    secrets:
+      SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
+      SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
+      SOURCE_READ_02: ${{ secrets.SOURCE_READ_02 }}
+      SOURCE_READ_03: ${{ secrets.SOURCE_READ_03 }}
+      SOURCE_READ_04: ${{ secrets.SOURCE_READ_04 }}
+      SOURCE_READ_05: ${{ secrets.SOURCE_READ_05 }}
+      SOURCE_READ_06: ${{ secrets.SOURCE_READ_06 }}
+      SOURCE_READ_07: ${{ secrets.SOURCE_READ_07 }}
+      SOURCE_READ_08: ${{ secrets.SOURCE_READ_08 }}
+      SOURCE_READ_09: ${{ secrets.SOURCE_READ_09 }}
+      SOURCE_READ_10: ${{ secrets.SOURCE_READ_10 }}
+      SOURCE_READ_11: ${{ secrets.SOURCE_READ_11 }}
+      SOURCE_READ_12: ${{ secrets.SOURCE_READ_12 }}
+      SOURCE_READ_13: ${{ secrets.SOURCE_READ_13 }}
+      SOURCE_READ_14: ${{ secrets.SOURCE_READ_14 }}
+      SOURCE_READ_15: ${{ secrets.SOURCE_READ_15 }}
+      SOURCE_READ_16: ${{ secrets.SOURCE_READ_16 }}
+      SOURCE_READ_17: ${{ secrets.SOURCE_READ_17 }}
+      SOURCE_READ_18: ${{ secrets.SOURCE_READ_18 }}
+      SOURCE_READ_19: ${{ secrets.SOURCE_READ_19 }}
+      SOURCE_READ_20: ${{ secrets.SOURCE_READ_20 }}
+      SOURCE_READ_21: ${{ secrets.SOURCE_READ_21 }}
+      SOURCE_READ_22: ${{ secrets.SOURCE_READ_22 }}
+      SOURCE_READ_23: ${{ secrets.SOURCE_READ_23 }}
+      SOURCE_READ_24: ${{ secrets.SOURCE_READ_24 }}
+      SOURCE_READ_25: ${{ secrets.SOURCE_READ_25 }}
+      SOURCE_READ_26: ${{ secrets.SOURCE_READ_26 }}
+      SOURCE_READ_27: ${{ secrets.SOURCE_READ_27 }}
+      SOURCE_READ_28: ${{ secrets.SOURCE_READ_28 }}
+      SOURCE_READ_29: ${{ secrets.SOURCE_READ_29 }}
+      SOURCE_READ_30: ${{ secrets.SOURCE_READ_30 }}
+      SOURCE_READ_31: ${{ secrets.SOURCE_READ_31 }}
+      SOURCE_READ_32: ${{ secrets.SOURCE_READ_32 }}
