@@ -44,8 +44,8 @@ on:
         type: string
 permissions: {}
 concurrency:
-  group: kd-${{ inputs.concern }}-${{ inputs.purpose }}
-  cancel-in-progress: true
+  group: kd-${{ inputs.concern }}-${{ inputs.purpose }}-${{ github.run_id }}
+  cancel-in-progress: false
 jobs:
   validate:
     permissions:

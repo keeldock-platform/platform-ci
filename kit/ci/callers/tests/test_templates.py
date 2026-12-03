@@ -18,6 +18,8 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(fields, FIELDS)
         for field in FIELDS:
             self.assertIn(f"      {field}: ${{{{ inputs.{field} }}}}", text)
+        self.assertIn("  cancel-in-progress: false", text)
+        self.assertIn("${{ github.run_id }}", text)
 
     def test_every_remote_use_and_kit_argument_is_pinned(self):
         compatibility = json.loads((ROOT / "compatibility.json").read_text())

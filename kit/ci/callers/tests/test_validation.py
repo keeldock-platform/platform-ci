@@ -67,6 +67,22 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(context, authority, evidence, needs)
 
+    def test_source_policy_is_required_at_the_entry_point(self):
+        context, authority, evidence, needs = candidate(callers()[0])
+        for sources in (None, replace(authority.sources, caller_environment=""),
+                        replace(authority.sources, available=frozenset())):
+            with self.subTest(sources=sources), self.assertRaises(ValueError):
+                validate(context, replace(authority, sources=sources), evidence, needs)
+
+    def test_unit_entry_refuses_unreconciled_legacy_kit_identity(self):
+        from kit.ci.callers.validate import COMPATIBILITY
+
+        context, authority, evidence, needs = candidate(callers()[0])
+        identity = dict(authority.identity, kit_sha=COMPATIBILITY["transport_sha"])
+        with self.assertRaisesRegex(ValueError, "caller-kit-generation"):
+            validate(context, replace(authority, identity=identity),
+                     replace(evidence, identity=identity), needs)
+
 
 if __name__ == "__main__":
     unittest.main()

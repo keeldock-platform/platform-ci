@@ -32,6 +32,9 @@ def check(context, authority):
     if type(authority) is not Authority or type(context) is not dict:
         raise ValueError("caller-authority")
     validate_identity(authority.identity)
+    if any(type(value) is not str for value in (authority.repository_id, authority.ref,
+                                               authority.workflow)):
+        raise ValueError("caller-policy")
     identity = authority.identity
     expected = {
         "repository": identity["ci_repo"], "repository_id": authority.repository_id,
@@ -70,6 +73,9 @@ def credential_slots(sources, available):
             or type(available) is not frozenset):
         raise ValueError("caller-credentials")
     slots = list(sources.values())
+    if any(type(alias) is not str or re.fullmatch(r"[a-z][a-z0-9-]{0,63}", alias) is None
+           for alias in sources):
+        raise ValueError("caller-credentials")
     if any(type(slot) is not str or re.fullmatch(r"SOURCE_READ_(?:0[1-9]|[12][0-9]|3[0-2])",
                                               slot) is None for slot in slots):
         raise ValueError("caller-credentials")
