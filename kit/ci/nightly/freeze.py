@@ -20,6 +20,8 @@ class State:
     covered_due: object = None
     selector_sha256: str = ""
     policy_sha256: str = ""
+    fault_sequence: int = 0
+    clock_high_water: object = None
 
 
 @dataclass(frozen=True, repr=False)
@@ -33,18 +35,37 @@ class Recovery:
 
 def freeze(state, reason, now):
     """Persist this returned value before evaluating another affected candidate."""
-    utc(now)
+    now = utc(now)
     if type(state) is not State:
         state = State()
-    return replace(state, frozen=True, reason=reason, frozen_at=utc(now))
+    if type(state.fault_sequence) is not int or state.fault_sequence < 0:
+        raise ValueError("nightly-fault-sequence")
+    if _clock_regressed(state, now):
+        reason = "nightly-clock-regression"
+    clocks = [utc(value) for value in (now, state.frozen_at, state.clock_high_water)
+              if value is not None]
+    fence = max(clocks)
+    return replace(state, frozen=True, reason=reason, frozen_at=fence,
+                   fault_sequence=state.fault_sequence + 1, clock_high_water=fence)
+
+
+def _clock_regressed(state, now):
+    if type(state) is not State:
+        return False
+    return any(utc(now) < utc(value) for value in (state.clock_high_water, state.frozen_at)
+               if value is not None)
 
 
 def reconcile(state, obligation, now):
     """A missing deadline freezes; a previous day's green cannot satisfy a new obligation."""
-    current(obligation, now)
     now = utc(now)
+    if _clock_regressed(state, now):
+        return freeze(state, "nightly-clock-regression", now)
+    current(obligation, now)
     if type(state) is not State:
         return freeze(State(), "nightly-unavailable", now)
+    if state.frozen is False and state.clock_high_water is None:
+        return freeze(state, "nightly-state-invalid", now)
     if state.covered_due is not None:
         covered = utc(state.covered_due)
         midnight = covered.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -54,7 +75,7 @@ def reconcile(state, obligation, now):
             return freeze(state, "nightly-missing", now)
     if now >= utc(obligation.deadline) and state.covered_due != obligation.due:
         return freeze(state, "nightly-missing", now)
-    return state
+    return replace(state, clock_high_water=now)
 
 
 def observe(state, evidence, authority, obligation, recovery):
@@ -62,6 +83,8 @@ def observe(state, evidence, authority, obligation, recovery):
     if type(authority) is not FullAuthority or type(obligation) is not Window:
         raise ValueError("nightly-authority")
     state = reconcile(state, obligation, authority.now)
+    if _clock_regressed(state, authority.now):
+        return state
     try:
         verify_full(evidence, replace(authority, not_before=obligation.due))
         if utc(evidence.completed_at) > utc(obligation.deadline):
@@ -73,6 +96,8 @@ def observe(state, evidence, authority, obligation, recovery):
 
 def recover(state, evidence, authority, obligation, recovery):
     """A fresh full recovery may close a missed night after its completion deadline."""
+    if _clock_regressed(state, authority.now):
+        return freeze(state, "nightly-clock-regression", authority.now)
     current(obligation, authority.now)
     if type(state) is not State:
         state = State()
@@ -82,12 +107,17 @@ def recover(state, evidence, authority, obligation, recovery):
             raise ValueError("nightly-requalification-required")
     except (ValueError, TypeError, AttributeError):
         return freeze(state, "nightly-requalification-required", authority.now)
-    return State(False, "covered", None, obligation.due,
-                 authority.identity["selector_sha256"], fingerprint(authority))
+    selector = authority.identity["selector_sha256"]
+    return replace(state, frozen=False, reason="covered", frozen_at=None,
+                   covered_due=obligation.due, selector_sha256=selector,
+                   policy_sha256=fingerprint(authority), clock_high_water=utc(authority.now))
 
 
 def _recovered(state, evidence, authority, recovery):
     if type(recovery) is not Recovery:
+        return False
+    if (type(state.fault_sequence) is not int or state.fault_sequence < 0
+            or authority.fault_sequence != state.fault_sequence):
         return False
     digest(recovery.qualified_selector_sha256)
     if (recovery.classified is not True or recovery.fixed is not True
@@ -104,14 +134,16 @@ def selection_miss(state, now):
 
 
 def admit(state, candidate, context):
-    """Compose current candidate verification; historical nightly green grants no SHA evidence."""
+    """Verify current evidence and return clock state for atomic coordinator persistence."""
     if type(context) is not Admission:
         raise ValueError("nightly-admission")
+    if _clock_regressed(state, context.authority.now):
+        raise ValueError("nightly-clock-regression")
     validate_identity(context.authority.identity)
+    state = reconcile(state, context.obligation, context.authority.now)
     if scope(context.reason) == "full":
         verify_full(candidate, context.authority)
-        return
-    state = reconcile(state, context.obligation, context.authority.now)
+        return state
     if (state.frozen is not False or context.cutover_qualified is not True
             or state.covered_due is None
             or utc(context.authority.now) >= utc(state.covered_due) + timedelta(days=2)
@@ -121,6 +153,7 @@ def admit(state, candidate, context):
     if candidate.identity != context.authority.identity:
         raise ValueError("nightly-candidate-binding")
     verify_units(context.needs, candidate)
+    return state
 
 
 @dataclass(frozen=True, repr=False)

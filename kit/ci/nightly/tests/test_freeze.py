@@ -58,9 +58,11 @@ class FreezeTests(unittest.TestCase):
 
     def test_old_or_future_obligation_cannot_hide_a_missed_night(self):
         state, _, context, _ = self.ready()
-        for shift in (-1, 1):
-            with self.assertRaises(ValueError):
-                freeze.reconcile(state, context.obligation, hour(3) + timedelta(days=shift))
+        regressed = freeze.reconcile(state, context.obligation, hour(3) - timedelta(days=1))
+        self.assertTrue(regressed.frozen)
+        self.assertEqual(regressed.reason, "nightly-clock-regression")
+        with self.assertRaises(ValueError):
+            freeze.reconcile(state, context.obligation, hour(3) + timedelta(days=1))
 
     def test_skipped_nights_freeze_even_before_todays_deadline(self):
         state, _, _, _ = self.ready()
@@ -103,8 +105,11 @@ class FreezeTests(unittest.TestCase):
             freeze.admit(state, evidence.units, context)
         old = freeze.recover(state, evidence, context.authority, context.obligation, recovery)
         self.assertTrue(old.frozen)
-        fresh = replace(evidence, started_at=hour(4), completed_at=hour(5))
-        authority = replace(context.authority, now=hour(6))
+        identity = dict(context.authority.identity, run_id="999")
+        identity["url"] = "https://github.com/" + identity["ci_repo"] + "/actions/runs/999"
+        fresh, authority, _ = full(identity, state.fault_sequence)
+        fresh = replace(fresh, started_at=hour(4), completed_at=hour(5))
+        authority = replace(authority, now=hour(6))
         for bad in (None, replace(recovery, classified=False), replace(recovery, fixed=False),
                     replace(recovery, qualified_selector_sha256="b" * 64)):
             with self.subTest(recovery=bad):
@@ -116,8 +121,9 @@ class FreezeTests(unittest.TestCase):
     def test_fresh_full_can_recover_after_missed_deadline(self):
         state, evidence, context, recovery = self.ready()
         state = freeze.freeze(state, "nightly-missing", hour(9))
+        evidence, authority, _ = full(fault_sequence=state.fault_sequence)
         evidence = replace(evidence, started_at=hour(10), completed_at=hour(11))
-        authority = replace(context.authority, now=hour(12))
+        authority = replace(authority, now=hour(12))
         state = freeze.recover(state, evidence, authority, context.obligation, recovery)
         self.assertFalse(state.frozen)
 
@@ -125,7 +131,7 @@ class FreezeTests(unittest.TestCase):
         state, _, context, _ = self.ready()
         state = freeze.selection_miss(state, hour(3))
         identity = dict(context.authority.identity, selector_sha256="b" * 64)
-        evidence, authority, recovery = full(identity)
+        evidence, authority, recovery = full(identity, state.fault_sequence)
         evidence = replace(evidence, started_at=hour(4), completed_at=hour(5))
         authority = replace(authority, now=hour(6))
         state = freeze.recover(state, evidence, authority, context.obligation, recovery)

@@ -20,6 +20,7 @@ class FullCoverage:
     native: dict
     started_at: object
     completed_at: object
+    fault_sequence: object = None
 
 
 @dataclass(frozen=True, repr=False)
@@ -31,6 +32,7 @@ class FullAuthority:
     images: dict
     not_before: object
     now: object
+    fault_sequence: object = None
 
 
 def _images(value):
@@ -63,6 +65,10 @@ def verify(evidence, authority):
         raise ValueError("nightly-full")
     if type(evidence.units) is not Evidence or evidence.units.identity != authority.identity:
         raise ValueError("nightly-full-binding")
+    if (type(evidence.fault_sequence) is not int or evidence.fault_sequence < 0
+            or type(authority.fault_sequence) is not int
+            or evidence.fault_sequence != authority.fault_sequence):
+        raise ValueError("nightly-fault-binding")
     digest(authority.census_sha256)
     census = validate(evidence.census, authority.identity, authority.census_sha256)
     selected = validate(evidence.units.manifest, authority.identity,

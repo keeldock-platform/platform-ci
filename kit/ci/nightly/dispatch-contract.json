@@ -1,11 +1,20 @@
 {
-  "version": 1,
+  "version": 2,
   "enabled": false,
   "authority_owner": "existing-coordinator",
   "state_owner": "existing-coordinator-private-state",
   "state_commit": "atomic-under-existing-coordinator-lock-before-next-admission",
   "state_absent": "frozen",
   "state_authentication": "trusted-control-only-never-job-output",
+  "fault_ordering": {
+    "counter": "persisted-monotonic-State.fault_sequence-incremented-on-every-fault",
+    "dispatch_binding": "snapshot-sequence-at-dispatch-authenticated-with-exact-run-identity",
+    "evidence": "FullCoverage.fault_sequence-matches-independent-FullAuthority.fault_sequence",
+    "recovery": "exact-current-fault-sequence-and-start-strictly-after-fault",
+    "replay": "never-relabel-existing-run-with-new-sequence",
+    "clock": "persist-clock-high-water-and-refuse-any-regression",
+    "migration": "missing-sequence-or-clock-state-stays-frozen-until-fresh-bound-full"
+  },
   "schedule": {
     "trigger_enabled": false,
     "cadence": "every-UTC-night",
@@ -35,6 +44,7 @@
     "prediction_miss": "kit.ci.nightly.freeze.selection_miss",
     "fresh_full_recovery": "kit.ci.nightly.freeze.recover",
     "candidate_admission": "kit.ci.nightly.freeze.admit",
+    "admission_state": "persist-returned-State-clock-high-water-under-existing-lock",
     "selector_requalification": "independent-ten-zero-miss-waves-at-current-selector-digest",
     "cutover": "disabled-until-independent-qualified-coordinator-cutover",
     "release": "fresh-full-current-run-immutable-composition-before-packaging",
