@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "cli_version": "synthetic",
+  "command": "list",
+  "scope": "hosted",
+  "state": "ready",
+  "ok": true,
+  "exit_code": 0,
+  "admission_eligible": false,
+  "identity": {
+    "concern": null,
+    "source_sha": null,
+    "base_sha": null,
+    "control_sha": null,
+    "kit_sha": null,
+    "composition_sha256": null,
+    "selector_sha256": null,
+    "request_id": null,
+    "ci_repo": null,
+    "workflow_id": null,
+    "run_id": null,
+    "attempt": null,
+    "url": null,
+    "purpose": null
+  },
+  "coverage": {"expected_platforms": [], "completed_platforms": []},
+  "stages": [],
+  "error": null,
+  "operation": null,
+  "local": null
+}

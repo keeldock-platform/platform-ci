@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "sample",
+  "owner": "synthetic-maintainers",
+  "paths": ["sample/**"],
+  "test_paths": [],
+  "inputs": [],
+  "platforms": ["linux-debian"],
+  "required_in": ["affected", "full", "candidate"],
+  "timeout_seconds": 300,
+  "resources": {"weight": 1},
+  "needs": [],
+  "depends_on": [],
+  "optional_contracts": [],
+  "cache": {"policy": "none"},
+  "outputs": {"visibility": "private-runner-only"},
+  "pack": "synthetic",
+  "cost_class": "normal",
+  "checks": {
+    "unit": {
+      "paths": ["sample/src/**"],
+      "test_paths": ["sample/tests/**"],
+      "inputs": [],
+      "platforms": ["linux-debian"],
+      "commands": {"default": [{"cwd": "sample", "argv": ["node", "test.mjs"]}]},
+      "needs": [],
+      "depends_on": [],
+      "variants": [],
+      "reports": ["sample/reports/results.xml"]
+    }
+  }
+}
