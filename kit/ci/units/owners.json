@@ -1,6 +1,6 @@
 {
   "kit_repository": "keeldock-platform/ci-kit",
-  "kit_sha": "0d5b59ec236ac00aff2f173657adaa1e3c73ceb7",
+  "kit_sha": "462e823273bb9b3fec043e9860b6c2fff22962f1",
   "descriptor_schema": "schemas/unit-v1.json",
   "descriptor_validator": "internal/catalog/catalog.go",
   "graph_projection": "internal/planner/nx.go",
@@ -20,14 +20,14 @@
       "1461bc1f5728f95c38d69803f2ed9325c87051a638ec7b889a8d41bab8802f3b",
     "internal/catalog/catalog.go":
       "669ef62d67400ff3d018e9e33dc0e639b223a75a00abe9ac6490d75007527a7a",
-    "internal/planner/nx.go": "b8d18324cb588cbf674381371254338bf66e16bd6346b1a1d65a3f3ac8bfbb5b",
+    "internal/planner/nx.go": "145a2cc26f6d143d550940d6e1e2a30f92ddeef227621fec7a81b8495dc0aa2f",
     "internal/planner/adapter.cjs":
-      "f0f50818c9f714195623050c73d5b3cb11cb4429266c65fc57069ca2b940a6c3",
-    "planner/adapter.cjs": "f0f50818c9f714195623050c73d5b3cb11cb4429266c65fc57069ca2b940a6c3",
+      "8cdf3067b6d05270f07710b107fe934dcd5a4524c62e19600bffa2b877c50567",
+    "planner/adapter.cjs": "8cdf3067b6d05270f07710b107fe934dcd5a4524c62e19600bffa2b877c50567",
     "planner/package-lock.json": "69eedf90c64d7b3d5c85ba3c605b59487333f1dbc2e8915ecefc7970efe281d6",
     "internal/protocol/result.go":
-      "9f366afdccfb49fcc87eb03d3882e594941ee4aa9c013e51f82ccbf6e917ed09",
-    "schemas/result-v1.json": "98a2aa8988fd40d75d0217c26b1dd79ac6f0dd1470255dfed3accf0bacc55326",
+      "b4b85e5ff42088b92066fda07c43413751370d80ae2c195093313e7243d8a2ef",
+    "schemas/result-v1.json": "8cbb014f72787b0f6de9a280134bc4cd71db9dc20498463a80f79d54e315b99f",
     "schemas/embed.go": "16dbcd1c1851459a28fd85a13e60bca5429a139feaddd3b709c860172bd335cc",
     "cmd/kd-ci/main.go": "7093781e4cdd7049d80d8c9b5e412a7bb845a5b24c21c8a5eb42eba03f0d3f88",
     "go.mod": "6eb01dc2b75256b1ad95abb61c263d62a537776d8e57574ffdf2a60e9ccea4a6",
