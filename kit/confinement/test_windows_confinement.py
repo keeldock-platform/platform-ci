@@ -20,7 +20,7 @@ WRAPPER = ROOT / "kit/confinement/windows_confinement.ps1"
 RUNNER = ROOT / "kit/confinement/windows_source_run.ps1"
 PROBE = ROOT / "kit/confinement/windows_probe.rs"
 WORKFLOW = ROOT / ".github/workflows/windows-confinement.yml"
-DIAGNOSTIC_WORKFLOW = ROOT / ".github/workflows/windows-confinement-diagnostic.yml"
+DIAGNOSTIC_WORKFLOW = ROOT / 'kit/ci/workflow_archive/probes/windows-confinement-diagnostic.yml'
 CONFINED_STAGES = (
     "cmd_exec",
     "acl_ro_read",

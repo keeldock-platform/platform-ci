@@ -20,6 +20,7 @@ from macos_public_audit import (
     _fetch_cache_entries,
     _read_annotations,
     cache_inventory_digest,
+    diagnostic_catalog,
 )
 import diagnostic_contract
 import network_probe
@@ -1827,7 +1828,7 @@ def _hosted_preamble(lines, grammar, job_name, identity, workflow_path):
         canonical.append(expected)
 
     expected_workflow = None
-    if grammar.kind == "synthetic":
+    if grammar.kind == "synthetic" and _legacy_synthetic_workflow_path(identity):
         expected_workflow = (
             "Uses: keeldock-platform/platform-ci/%s@%s (%s)"
             % (workflow_path, identity.get("ref"), identity.get("control_sha"))
@@ -1841,8 +1842,11 @@ def _hosted_preamble(lines, grammar, job_name, identity, workflow_path):
         _refuse()
 
     maybe_environment()
+    current_synthetic = (grammar.kind == "synthetic"
+                         and not _legacy_synthetic_workflow_path(identity))
     if grammar.kind == "synthetic":
-        expected_inputs = {"control_wave_id": identity.get("wave_id")}
+        expected_inputs = ({"diagnostic": "devlane-synthetic"} if current_synthetic
+                           else {"control_wave_id": identity.get("wave_id")})
     else:
         expected_inputs = {
             "profile": identity.get("profile"),
@@ -1862,7 +1866,7 @@ def _hosted_preamble(lines, grammar, job_name, identity, workflow_path):
     maybe_environment()
     input_group_present = index < len(lines) and lines[index] == LOG_MARKER + "[group] Inputs"
     if not input_group_present:
-        if (grammar.kind != "encrypted" or not (
+        if not current_synthetic and (grammar.kind != "encrypted" or not (
                 (job_runner == "ubuntu-24.04" and identity.get("platform", "linux") == "linux")
                 or (job_runner == "macos-15" and identity.get("platform") == "macos"))):
             _refuse()
@@ -1900,7 +1904,8 @@ def _hosted_preamble(lines, grammar, job_name, identity, workflow_path):
         canonical.extend(input_lines)
         canonical.append(LOG_MARKER + "[endgroup]")
 
-    expected_job_name = ("devlane-synthetic / devlane-synthetic"
+    expected_job_name = ("devlane-synthetic--devlane-synthetic" if current_synthetic else
+                         "devlane-synthetic / devlane-synthetic"
                          if grammar.kind == "synthetic" else job_name)
     job_line = take()
     if job_line != "Complete job name: " + expected_job_name:
@@ -2176,9 +2181,19 @@ def validate_job_log_surface(log, job_name, identity, *, completed=True, workflo
                        else _legacy_synthetic_workflow_path(identity))
     workflow_path = (str(REPOSITORY_ROOT / legacy_workflow)
                      if legacy_workflow and kind == "encrypted" else
-                     ".github/workflows/devlane-synthetic.yml" if kind == "synthetic" else
+                     diagnostic_catalog.MODES["devlane-synthetic"]["old"]
+                     if legacy_workflow and kind == "synthetic" else
+                     ".github/workflows/windows-confinement-diagnostic.yml"
+                     if kind == "synthetic" else
                      ".github/workflows/devlane-encrypted.yml")
     grammar_path = str(REPOSITORY_ROOT / legacy_workflow) if legacy_workflow else workflow_path
+    if kind == "synthetic" and not legacy_workflow:
+        try:
+            diagnostic_catalog.recover((REPOSITORY_ROOT / workflow_path).read_text(),
+                                       "devlane-synthetic")
+        except (ValueError, OSError):
+            _refuse()
+        grammar_path = diagnostic_catalog.MODES["devlane-synthetic"]["archive"]
     job_key = job_name if kind == "encrypted" else "devlane-synthetic"
     grammar = _Grammar(grammar_path, job_key, identity, kind)
     first_line = text.splitlines()[0] if text else ""

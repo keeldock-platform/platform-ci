@@ -1,10 +1,3507 @@
 name: windows-confinement-diagnostic
 on:
   workflow_dispatch:
+    inputs:
+      diagnostic:
+        description: Exact source-free proof owner
+        type: choice
+        required: true
+        default: windows-confinement-diagnostic
+        options:
+          - appium-ci
+          - baselines-prepare
+          - capsule-vectors
+          - ci-future-stages
+          - desktop-tauri-smoke
+          - devlane-synthetic
+          - performance-shadow
+          - windows-handoff-synthetic
+          - attestation-probe
+          - linux-confinement-diagnostic
+          - macos-cache-proof
+          - macos-capability
+          - macos-reviewed-build
+          - macos-rust-toolchain-smoke
+          - windows-attestation-permission-probe
+          - windows-native-preflight
+          - windows-confinement-diagnostic
 permissions: {}
+concurrency:
+  group: diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
 jobs:
-  windows-confinement-spike:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+  diagnostic-selection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Refuse unknown diagnostic or control identity
+        shell: bash
+        env:
+          DIAGNOSTIC: ${{ inputs.diagnostic }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 1
+          [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
+          [[ "$GITHUB_REPOSITORY" == keeldock-platform/platform-ci ]] || exit 1
+          [[ "$GITHUB_SERVER_URL" == https://github.com ]] || exit 1
+          case "$DIAGNOSTIC" in
+          appium-ci|baselines-prepare|capsule-vectors|ci-future-stages|desktop-tauri-smoke|devlane-synthetic|performance-shadow|windows-handoff-synthetic|attestation-probe|linux-confinement-diagnostic|macos-cache-proof|macos-capability|macos-reviewed-build|macos-rust-toolchain-smoke|windows-attestation-permission-probe|windows-native-preflight|windows-confinement-diagnostic) ;;
+          *) exit 1 ;;
+          esac
+
+  appium-ci--appium-matrix:
+    name: "appium-ci--appium-matrix"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'appium-ci' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      jobs: ${{ steps.matrix.outputs.jobs }}
+    steps:
+      - name: Fetch exact public control
+        env:
+          CI_REPOSITORY: ${{ github.repository }}
+          CI_REF: ${{ github.ref }}
+          CI_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_REPOSITORY" == "keeldock-platform/platform-ci" && "$CI_REF" == "refs/heads/main" ]]
+          [[ "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q .
+          git remote add origin "https://github.com/${CI_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse --verify HEAD)" == "$CI_SHA" ]]
+      - name: Create the closed Appium runner matrix
+        id: matrix
+        run: |
+          set -euo pipefail
+          jobs="$(python3 -B kit/ci/future_stage.py matrix --inventory kit/ci/future-stage-inventory.json --checkpoint appium)"
+          printf 'jobs=%s\n' "$jobs" >> "$GITHUB_OUTPUT"
+
+  appium-ci--appium-runner-probe:
+    name: "appium-ci--appium-runner-probe"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'appium-ci' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.appium-ci--appium-matrix.result == 'success') }}
+    needs: ["diagnostic-selection", "appium-ci--appium-matrix"]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.appium-ci--appium-matrix.outputs.jobs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - name: Fetch exact public control
+        env:
+          CI_REPOSITORY: ${{ github.repository }}
+          CI_REF: ${{ github.ref }}
+          CI_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_REPOSITORY" == "keeldock-platform/platform-ci" && "$CI_REF" == "refs/heads/main" ]]
+          [[ "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q .
+          git remote add origin "https://github.com/${CI_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse --verify HEAD)" == "$CI_SHA" ]]
+      - name: Probe Appium inventory and publish a failing future-stage check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          FUTURE_STAGE_ID: ${{ matrix.job_id }}
+          FUTURE_STAGE_SHA: ${{ github.sha }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          set +e
+          python3 -B kit/ci/future_stage.py probe \
+            --inventory kit/ci/future-stage-inventory.json \
+            --job "$FUTURE_STAGE_ID" --root . --source-sha "$FUTURE_STAGE_SHA" \
+            --output "$RUNNER_TEMP/future-stage-result.json" --publish \
+            | tee "$RUNNER_TEMP/future-stage-result.txt"
+          probe_status=$?
+          set -e
+          cat "$RUNNER_TEMP/future-stage-result.txt" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$probe_status" -eq 0 || "$probe_status" -eq 78 ]]; then
+            exit 78
+          fi
+          exit "$probe_status"
+
+  baselines-prepare--baselines-prepare:
+    name: "${{ inputs.diagnostic == 'baselines-prepare' && format('baselines-prepare--baselines-prepare-{0}', matrix.platform) || 'baselines-prepare--baselines-prepare' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'baselines-prepare' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-24.04
+          - platform: windows
+            runner: windows-2025
+          - platform: macos
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      CI_PLATFORM: ${{ matrix.platform }}
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Validate source-free control tree
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1; then
+            python_bin="$(command -v python3)"
+          elif command -v python >/dev/null 2>&1; then
+            python_bin="$(command -v python)"
+          else
+            exit 1
+          fi
+          "$python_bin" -B kit/bootstrap/test_policy.py
+          "$python_bin" -B kit/bootstrap/test_public_tree.py
+          "$python_bin" -B kit/baselines/test_baselines_prepare.py
+          "$python_bin" -B kit/bootstrap/check_candidate.py --root . --pool platform --sha "$CI_SHA"
+      - name: Run source-free baselines preparation
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1; then
+            python_bin="$(command -v python3)"
+          elif command -v python >/dev/null 2>&1; then
+            python_bin="$(command -v python)"
+          else
+            exit 1
+          fi
+          "$python_bin" -B kit/baselines/baselines_prepare.py --root . --platform "$CI_PLATFORM" --control-sha "$CI_SHA"
+
+  capsule-vectors--windows-generate:
+    name: "capsule-vectors--windows-generate"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'capsule-vectors' && (success()) }}
+    needs: ["diagnostic-selection"]
+    runs-on: windows-2025
+    timeout-minutes: 35
+    permissions: {}
+    outputs:
+      vector_b64: ${{ steps.generate.outputs.vector_b64 }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      CI_WORKSPACE: ${{ github.workspace }}
+    steps:
+      - name: Refuse any dispatch outside reviewed main
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:CI_EVENT_NAME -ne 'workflow_dispatch' -or $env:CI_REF -ne 'refs/heads/main') { exit 1 }
+          if ($env:CI_REPOSITORY -ne 'keeldock-platform/platform-ci' -or $env:CI_SERVER_URL -ne 'https://github.com') { exit 1 }
+          if ($env:CI_SHA -notmatch '^[a-f0-9]{40}$') { exit 1 }
+      - name: Fetch reviewed public control
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          git init --quiet . 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git config core.autocrlf false 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git remote add origin "$($env:CI_SERVER_URL)/$($env:CI_REPOSITORY).git" 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git fetch --quiet --no-tags --depth=1 origin $env:CI_REF 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git checkout --quiet --detach FETCH_HEAD 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $actualSha = git rev-parse --verify HEAD 2>$null
+          if ($LASTEXITCODE -ne 0 -or $actualSha.Trim() -ne $env:CI_SHA) { exit 1 }
+      - name: Validate public control
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -B kit/bootstrap/test_policy_windows.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -B kit/bootstrap/test_public_tree.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -B kit/bootstrap/check_candidate.py --root $env:CI_WORKSPACE --pool platform --sha $env:CI_SHA
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Compile and generate independent vectors
+        id: generate
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Write-CapsuleRefusal([string]$Reason) {
+            if (@('compiler_missing', 'compile_failed', 'vector_generation_failed', 'vector_mismatch', 'encoding') -notcontains $Reason) {
+              $Reason = 'vector_generation_failed'
+            }
+            [Console]::Out.WriteLine('capsule-frame=refused reason=' + $Reason)
+          }
+          function Forward-CapsuleRefusal($Lines, [string]$Fallback) {
+            if ($Lines.Count -eq 1) {
+              $match = [regex]::Match([string]$Lines[0], '^capsule-frame=refused reason=(compiler_missing|compile_failed|vector_generation_failed|vector_mismatch|encoding)$')
+              if ($match.Success) {
+                Write-CapsuleRefusal $match.Groups[1].Value
+                return
+              }
+            }
+            Write-CapsuleRefusal $Fallback
+          }
+          try {
+            $compileOutput = @(& pwsh -NoProfile -File kit/confinement/capsule_frame.ps1 -Mode compile 2>$null)
+            $compileExitCode = $LASTEXITCODE
+          } catch {
+            Write-CapsuleRefusal 'compiler_missing'
+            exit 1
+          }
+          if ($compileExitCode -ne 0) {
+            Forward-CapsuleRefusal $compileOutput 'compile_failed'
+            exit 1
+          }
+          if ($compileOutput.Count -ne 1 -or [string]$compileOutput[0] -ne 'capsule-frame-compile=observed result=compiled') {
+            Write-CapsuleRefusal 'compile_failed'
+            exit 1
+          }
+          try {
+            $vectorOutput = @(& pwsh -NoProfile -File kit/confinement/capsule_frame.ps1 -Mode vectors 2>$null)
+            $vectorExitCode = $LASTEXITCODE
+          } catch {
+            Write-CapsuleRefusal 'compiler_missing'
+            exit 1
+          }
+          if ($vectorExitCode -ne 0) {
+            Forward-CapsuleRefusal $vectorOutput 'vector_generation_failed'
+            exit 1
+          }
+          if ($vectorOutput.Count -ne 1 -or $vectorOutput[0] -isnot [string]) {
+            Write-CapsuleRefusal 'vector_mismatch'
+            exit 1
+          }
+          $vectorText = [string]$vectorOutput[0]
+          if ($vectorText -match '[^\x00-\x7F]') {
+            Write-CapsuleRefusal 'encoding'
+            exit 1
+          }
+          if ($vectorText.Contains("`r") -or $vectorText.Contains("`n")) {
+            Write-CapsuleRefusal 'vector_mismatch'
+            exit 1
+          }
+          if ($vectorText.Length -gt 262143 -or
+              -not $vectorText.StartsWith('{"format":"KDWH-v1-protocol-vectors","producer":"independent-csharp","status":"generated",', [StringComparison]::Ordinal) -or
+              -not $vectorText.EndsWith('}}}', [StringComparison]::Ordinal)) {
+            Write-CapsuleRefusal 'vector_mismatch'
+            exit 1
+          }
+          try {
+            $vectorPath = Join-Path $env:RUNNER_TEMP 'capsule_frame_vectors.json'
+            [System.IO.File]::WriteAllText($vectorPath, $vectorText + "`n", [System.Text.Encoding]::ASCII)
+            $bytes = [System.Text.Encoding]::ASCII.GetBytes($vectorText)
+            $memory = [System.IO.MemoryStream]::new()
+            $zip = [System.IO.Compression.GZipStream]::new($memory, [System.IO.Compression.CompressionMode]::Compress, $true)
+            $zip.Write($bytes, 0, $bytes.Length)
+            $zip.Dispose()
+            $encoded = [Convert]::ToBase64String($memory.ToArray())
+            "vector_b64=$encoded" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          } catch {
+            Write-CapsuleRefusal 'vector_generation_failed'
+            exit 1
+          }
+      - name: Preserve generated vectors for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: capsule-frame-vectors
+          path: ${{ runner.temp }}/capsule_frame_vectors.json
+          if-no-files-found: error
+          retention-days: 1
+
+  capsule-vectors--ubuntu-compare:
+    name: "capsule-vectors--ubuntu-compare"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'capsule-vectors' && (success()) }}
+    needs: ["diagnostic-selection", "capsule-vectors--windows-generate"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions: {}
+    env:
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      KD_CAPSULE_VECTOR_B64: ${{ needs.capsule-vectors--windows-generate.outputs.vector_b64 }}
+    steps:
+      - name: Fetch same reviewed public control
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$CI_REPOSITORY" = 'keeldock-platform/platform-ci'
+          test "$CI_REF" = 'refs/heads/main'
+          git init --quiet .
+          git config core.autocrlf false
+          git remote add origin "$CI_SERVER_URL/$CI_REPOSITORY.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse --verify HEAD)" = "$CI_SHA"
+      - name: Compare with reviewed vectors and platform AES-GCM
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B kit/confinement/capsule_frame_vector_gate.py
+
+  capsule-vectors--verdict:
+    name: "capsule-vectors--verdict"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'capsule-vectors' && (always()) }}
+    needs: ["diagnostic-selection", "capsule-vectors--windows-generate", "capsule-vectors--ubuntu-compare"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      GENERATE_RESULT: ${{ needs.capsule-vectors--windows-generate.result }}
+      COMPARE_RESULT: ${{ needs.capsule-vectors--ubuntu-compare.result }}
+    steps:
+      - name: Emit one capsule vector verdict
+        shell: bash
+        run: |
+          if [[ "$GENERATE_RESULT" = 'success' && "$COMPARE_RESULT" = 'success' ]]; then
+            echo 'capsule-vectors=observed result=matched'
+          else
+            echo 'capsule-vectors=refused reason=gate'
+            exit 1
+          fi
+
+  ci-future-stages--future-stage-matrix:
+    name: "ci-future-stages--future-stage-matrix"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'ci-future-stages' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      jobs: ${{ steps.matrix.outputs.jobs }}
+    steps:
+      - name: Fetch exact public control
+        env:
+          CI_REPOSITORY: ${{ github.repository }}
+          CI_REF: ${{ github.ref }}
+          CI_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_REPOSITORY" == "keeldock-platform/platform-ci" && "$CI_REF" == "refs/heads/main" ]]
+          [[ "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q .
+          git remote add origin "https://github.com/${CI_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse --verify HEAD)" == "$CI_SHA" ]]
+      - name: Create the closed CP1 to CP3 matrix
+        id: matrix
+        run: |
+          set -euo pipefail
+          jobs="$(python3 -B kit/ci/future_stage.py matrix --inventory kit/ci/future-stage-inventory.json --checkpoint CP1 --checkpoint CP2 --checkpoint CP3 --checkpoint ci27 --checkpoint ci28 --checkpoint ci29 --checkpoint ci30 --checkpoint ci31)"
+          printf 'jobs=%s\n' "$jobs" >> "$GITHUB_OUTPUT"
+
+  ci-future-stages--future-stage:
+    name: "ci-future-stages--future-stage"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'ci-future-stages' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.ci-future-stages--future-stage-matrix.result == 'success') }}
+    needs: ["diagnostic-selection", "ci-future-stages--future-stage-matrix"]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.ci-future-stages--future-stage-matrix.outputs.jobs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - name: Fetch exact public control
+        env:
+          CI_REPOSITORY: ${{ github.repository }}
+          CI_REF: ${{ github.ref }}
+          CI_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_REPOSITORY" == "keeldock-platform/platform-ci" && "$CI_REF" == "refs/heads/main" ]]
+          [[ "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q .
+          git remote add origin "https://github.com/${CI_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse --verify HEAD)" == "$CI_SHA" ]]
+      - name: Probe inventory and publish a failing future-stage check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          FUTURE_STAGE_ID: ${{ matrix.job_id }}
+          FUTURE_STAGE_SHA: ${{ github.sha }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          set +e
+          python3 -B kit/ci/future_stage.py probe \
+            --inventory kit/ci/future-stage-inventory.json \
+            --job "$FUTURE_STAGE_ID" --root . --source-sha "$FUTURE_STAGE_SHA" \
+            --output "$RUNNER_TEMP/future-stage-result.json" --publish \
+            | tee "$RUNNER_TEMP/future-stage-result.txt"
+          probe_status=$?
+          set -e
+          cat "$RUNNER_TEMP/future-stage-result.txt" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$probe_status" -eq 0 || "$probe_status" -eq 78 ]]; then
+            exit 78
+          fi
+          exit "$probe_status"
+
+  desktop-tauri-smoke--desktop-smoke:
+    name: "${{ inputs.diagnostic == 'desktop-tauri-smoke' && format('desktop-tauri-smoke--desktop-smoke-{0}', matrix.runner) || 'desktop-tauri-smoke--desktop-smoke' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'desktop-tauri-smoke' && (success()) }}
+    needs: ["diagnostic-selection"]
+    concurrency: {"group": "desktop-tauri-smoke-${{ github.ref }}", "cancel-in-progress": false}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - macos-15
+          - windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.runner == 'macos-15' && 120 || 90 }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the public fixture
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set up the pinned Node runtime
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.22.1"
+          check-latest: false
+          package-manager-cache: false
+      - name: Install the pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.1 --profile minimal
+          printf 'RUSTUP_TOOLCHAIN=1.99.1\n' >> "$GITHUB_ENV"
+      - name: Install Linux native build prerequisites
+        if: ${{ matrix.runner == 'ubuntu-24.04' }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          sudo -n env DEBIAN_FRONTEND=noninteractive \
+            python3 -B kit/ci/apt_downloads/install.py 1050 \
+            build-essential curl file libayatana-appindicator3-dev libgtk-3-dev libssl-dev \
+            librsvg2-dev libwebkit2gtk-4.1-dev libxdo-dev wget
+      - name: Record macOS toolchain versions
+        if: ${{ matrix.runner == 'macos-15' }}
+        run: |
+          set -euo pipefail
+          xcode-select -p
+          xcodebuild -version
+          xcrun --find clang
+          clang --version | sed -n '1p'
+          rustc --version
+          cargo --version
+          node --version
+          npm --version
+      - name: Build the fixture on macOS and Linux
+        if: ${{ matrix.runner != 'windows-2025' }}
+        working-directory: kit/devlane/fixtures/desktop-tauri-smoke
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            rustc --version
+            cargo --version
+            node --version
+            npm --version
+          fi
+          npm ci --ignore-scripts
+          npm run build
+          cargo build --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          npm run tauri build -- --debug --no-bundle
+      - name: Record Windows toolchain versions and build the fixture
+        if: ${{ matrix.runner == 'windows-2025' }}
+        shell: pwsh
+        working-directory: kit/devlane/fixtures/desktop-tauri-smoke
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw 'MSVC installation was not found' }
+          $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
+          $environmentLines = & $env:ComSpec /d /s /c ('call "' + $vcvars + '" >nul && set')
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC environment setup failed' }
+          foreach ($line in $environmentLines) {
+            $separator = $line.IndexOf('=')
+            if ($separator -gt 0) {
+              $name = $line.Substring(0, $separator)
+              $value = $line.Substring($separator + 1)
+              [Environment]::SetEnvironmentVariable($name, $value, 'Process')
+            }
+          }
+          $compiler = Join-Path $vsPath 'VC\Tools\MSVC'
+          $compilerVersion = (Get-ChildItem $compiler -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
+          Write-Output "msvc-version=$compilerVersion"
+          cl.exe /Bv
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
+          $sdkVersions = (Get-ChildItem $sdkRoot -Directory | Select-Object -ExpandProperty Name) -join ','
+          Write-Output "windows-sdk=$sdkVersions"
+          $webViewRoot = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'
+          if (Test-Path $webViewRoot) {
+            $webViewVersions = (Get-ChildItem $webViewRoot -Directory | Select-Object -ExpandProperty Name) -join ','
+            Write-Output "webview2-runtime=$webViewVersions"
+          } else {
+            Write-Output 'webview2-runtime=not-found'
+          }
+          rustc --version
+          cargo --version
+          node --version
+          npm.cmd --version
+          npm.cmd ci --ignore-scripts
+          npm.cmd run build
+          cargo.exe build --locked --manifest-path src-tauri/Cargo.toml
+          cargo.exe test --locked --manifest-path src-tauri/Cargo.toml
+          npm.cmd run tauri build -- --debug --no-bundle
+
+  devlane-synthetic--devlane-synthetic:
+    name: "devlane-synthetic--devlane-synthetic"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'devlane-synthetic' && (success()) }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REPOSITORY_ID: ${{ github.repository_id }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      CI_WORKSPACE: ${{ github.workspace }}
+    steps:
+      - name: Fetch public control and validate protected-branch dispatch
+        timeout-minutes: 90
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import os
+          import re
+          import signal
+          import subprocess
+          import sys
+          import time
+
+          def refuse(code):
+              print("devlane_bootstrap_refusal=" + code, file=sys.stderr)
+              raise SystemExit(1)
+
+          started_at = time.monotonic()
+          runner_temp = os.environ["RUNNER_TEMP"]
+          start_file = os.path.join(runner_temp, "devlane-deadline-start-" + os.environ.get("GITHUB_RUN_ID", ""))
+          try:
+              descriptor = os.open(start_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+              with os.fdopen(descriptor, "w", encoding="ascii") as output:
+                  output.write("%.17g\n" % started_at)
+                  output.flush()
+                  os.fsync(output.fileno())
+          except OSError:
+              refuse("bootstrap-start-marker")
+
+          work_deadline = started_at + 5100
+          reap_seconds = 5
+          child_environment = {
+              "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+              "LC_ALL": "C",
+              "GIT_CONFIG_GLOBAL": "/dev/null",
+              "GIT_CONFIG_NOSYSTEM": "1",
+              "GIT_TERMINAL_PROMPT": "0",
+              "PYTHONDONTWRITEBYTECODE": "1",
+          }
+
+          def terminate_and_reap(process):
+              try:
+                  os.killpg(process.pid, signal.SIGTERM)
+              except ProcessLookupError:
+                  pass
+              try:
+                  process.communicate(timeout=2)
+              except subprocess.TimeoutExpired:
+                  pass
+              try:
+                  os.killpg(process.pid, signal.SIGKILL)
+              except ProcessLookupError:
+                  pass
+              try:
+                  process.communicate(timeout=3)
+              except subprocess.TimeoutExpired:
+                  refuse("bootstrap-reap-unconfirmed")
+
+          def run(argv, *, capture=False):
+              remaining = work_deadline - time.monotonic()
+              if remaining <= reap_seconds:
+                  refuse("bootstrap-work-deadline")
+              timeout = min(540, remaining - reap_seconds)
+              try:
+                  process = subprocess.Popen(
+                      argv, cwd=os.environ["CI_WORKSPACE"], env=child_environment,
+                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL,
+                      close_fds=True, start_new_session=True,
+                  )
+                  remaining = work_deadline - time.monotonic()
+                  if remaining <= reap_seconds:
+                      terminate_and_reap(process)
+                      refuse("bootstrap-work-deadline")
+                  timeout = min(timeout, 540, remaining - reap_seconds)
+                  try:
+                      output, _errors = process.communicate(timeout=timeout)
+                  except subprocess.TimeoutExpired:
+                      terminate_and_reap(process)
+                      refuse("bootstrap-command-timeout")
+              except OSError:
+                  refuse("bootstrap-command-failed")
+              if process.returncode != 0:
+                  refuse("bootstrap-command-failed")
+              return output if capture else b""
+
+          if (os.environ.get("CI_REPOSITORY") != "keeldock-platform/platform-ci"
+                  or os.environ.get("CI_REPOSITORY_ID") != "1430960557"
+                  or os.environ.get("CI_SERVER_URL") != "https://github.com"
+                  or os.environ.get("CI_EVENT_NAME") != "workflow_dispatch"
+                  or not re.fullmatch(r"refs/heads/[A-Za-z0-9._/-]{1,200}", os.environ.get("CI_REF", ""))
+                  or not re.fullmatch(r"[a-f0-9]{40}", os.environ.get("CI_SHA", ""))):
+              refuse("dispatch-identity")
+
+          workspace = os.environ["CI_WORKSPACE"]
+          origin = os.environ["CI_SERVER_URL"].rstrip("/") + "/" + os.environ["CI_REPOSITORY"] + ".git"
+          run(["git", "-C", workspace, "init", "-q"])
+          run(["git", "-C", workspace, "config", "core.autocrlf", "false"])
+          run(["git", "-C", workspace, "remote", "add", "origin", origin])
+          if run(["git", "-C", workspace, "remote", "get-url", "origin"], capture=True).decode("utf-8").strip() != origin:
+              refuse("bootstrap-origin-mismatch")
+          run(["git", "-C", workspace, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", os.environ["CI_SHA"]])
+          run(["git", "-C", workspace, "checkout", "--quiet", "--detach", "FETCH_HEAD"])
+          actual_sha = run(["git", "-C", workspace, "rev-parse", "--verify", "HEAD"], capture=True).decode("ascii").strip()
+          if actual_sha != os.environ["CI_SHA"]:
+              refuse("bootstrap-sha-mismatch")
+          deadline_script = os.path.join(workspace, "kit/devlane/deadline.py")
+          deadline_file = os.path.join(runner_temp, "devlane-deadline.json")
+          run([
+              sys.executable, "-B", deadline_script, "create", "--file", deadline_file,
+              "--budget-seconds", "5100", "--cleanup-reserve-seconds", "300", "--job-seconds", "5400",
+              "--started-at-file", start_file,
+          ])
+          PY
+      - name: Prepare hosted Linux isolation state
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          refuse() {
+            printf 'devlane_host_preflight=refused code=%s\n' "$1" >&2
+            exit 1
+          }
+          command -v timeout >/dev/null 2>&1 || refuse timeout-unavailable
+          sudo -n true >/dev/null 2>&1 || refuse sudo-unavailable
+          if ! timeout --signal=TERM --kill-after=5s 90s sudo -n swapoff -a >/dev/null 2>&1; then
+            refuse swapoff-failed
+          fi
+          if ! python3 -B -c 'from pathlib import Path; lines=Path("/proc/swaps").read_text(encoding="ascii").splitlines(); expected=["Filename", "Type", "Size", "Used", "Priority"]; raise SystemExit(0 if len(lines) == 1 and lines[0].split() == expected else 1)'; then
+            refuse swap-remains
+          fi
+          printf 'devlane_swap=disabled\n'
+      - name: Reserve work time for pinned Node action
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          python3 -B kit/devlane/deadline.py guard-action --file "$RUNNER_TEMP/devlane-deadline.json" \
+            --step-timeout-seconds 600 --margin-seconds 60
+      - name: Set up pinned Node toolchain
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        timeout-minutes: 10
+        with:
+          node-version: "24.22.1"
+          check-latest: false
+          cache: ""
+          package-manager-cache: false
+      - name: Install fixed Rust acceptance toolchain
+        run: |
+          set -euo pipefail
+          python3 -B kit/devlane/deadline.py run --file "$RUNNER_TEMP/devlane-deadline.json" -- \
+            rustup toolchain install 1.88.0 --profile minimal --component rustfmt >/dev/null 2>&1
+          python3 -B kit/devlane/deadline.py run --file "$RUNNER_TEMP/devlane-deadline.json" -- \
+            rustup toolchain install 1.99.1 --profile minimal --component rustfmt >/dev/null 2>&1
+          python3 -B kit/devlane/deadline.py run --file "$RUNNER_TEMP/devlane-deadline.json" -- \
+            python3 -B kit/devlane/test_e2e.py --deadline-file "$RUNNER_TEMP/devlane-deadline.json" \
+            --generate-rust-fixture "$RUNNER_TEMP/devlane-rust-fixture"
+      - name: Claim a synthetic bundle permit
+        run: |
+          set -euo pipefail
+          export CI_RUN_ID="$GITHUB_RUN_ID" CI_RUN_ATTEMPT=1 CI_CONTROL_RUN_ID="$GITHUB_RUN_ID" DEVLANE_PLATFORM=linux
+          export DEVLANE_PROFILE=core-node DEVLANE_WAVE_ID=synthetic-wave-0001 DEVLANE_BUNDLE_ID="synthetic-bundle-$GITHUB_RUN_ID"
+          export DEVLANE_EXPIRES="$(( $(date +%s) + 3000 ))"
+          mkdir -m 700 "$RUNNER_TEMP/devlane-bundle-permit"
+          python3 -B kit/devlane/permit.py claim --file "$RUNNER_TEMP/devlane-bundle-permit/permit.json" >/dev/null
+          printf 'devlane_cache_permit=claimed\n'
+      - name: Reserve work time for permit cache save
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          python3 -B kit/devlane/deadline.py guard-action --file "$RUNNER_TEMP/devlane-deadline.json" \
+            --step-timeout-seconds 120 --margin-seconds 60
+      - name: Save the synthetic permit through the Actions cache
+        timeout-minutes: 2
+        uses: actions/cache/save@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: ${{ runner.temp }}/devlane-bundle-permit/permit.json
+          key: devlane-permit-v1-synthetic-bundle-${{ github.run_id }}
+      - name: Discard the local synthetic permit
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/devlane-bundle-permit"
+          [[ ! -e "$RUNNER_TEMP/devlane-bundle-permit" ]]
+      - name: Reserve work time for permit cache restore
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          python3 -B kit/devlane/deadline.py guard-action --file "$RUNNER_TEMP/devlane-deadline.json" \
+            --step-timeout-seconds 120 --margin-seconds 60
+      - name: Restore the synthetic permit with the encrypted-lane path and key shape
+        timeout-minutes: 2
+        uses: actions/cache/restore@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: ${{ runner.temp }}/devlane-bundle-permit/permit.json
+          key: devlane-permit-v1-synthetic-bundle-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - name: Verify the restored permit and refuse a second claim
+        run: |
+          set -euo pipefail
+          export CI_RUN_ID="$GITHUB_RUN_ID" CI_RUN_ATTEMPT=1 CI_CONTROL_RUN_ID="$GITHUB_RUN_ID" DEVLANE_PLATFORM=linux
+          export DEVLANE_PROFILE=core-node DEVLANE_WAVE_ID=synthetic-wave-0001 DEVLANE_BUNDLE_ID="synthetic-bundle-$GITHUB_RUN_ID"
+          DEVLANE_EXPIRES="$(python3 -B -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["expires"])' "$RUNNER_TEMP/devlane-bundle-permit/permit.json")"
+          export DEVLANE_EXPIRES
+          python3 -B kit/devlane/permit.py verify-claim --file "$RUNNER_TEMP/devlane-bundle-permit/permit.json" >/dev/null
+          if python3 -B kit/devlane/permit.py claim --file "$RUNNER_TEMP/devlane-bundle-permit/permit.json" >/dev/null 2>&1; then
+            exit 1
+          fi
+          printf 'devlane_cache_permit=restored-and-single-use\n'
+      - name: Run full source-free production-path acceptance
+        run: |
+          set -euo pipefail
+          ulimit -S -c 0
+          ulimit -H -c 0
+          quiet() {
+            local stage="$1"; shift
+            local out="$RUNNER_TEMP/devlane-acceptance.log"
+            if "$@" >"$out" 2>&1; then rm -f -- "$out"; return 0; fi
+            printf 'devlane_acceptance=refused stage=%s\n' "$stage"
+            python3 -B kit/devlane/acceptance_diagnostics.py --stage "$stage" --file "$out" || true
+            rm -f -- "$out"
+            return 1
+          }
+          bounded() { python3 -B kit/devlane/deadline.py run --file "$RUNNER_TEMP/devlane-deadline.json" \
+            --timeout-cleanup-reserve-seconds 300 -- "$@"; }
+          quiet crypto-dependency-probe bounded python3 -B -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM; assert AESGCM is not None'
+          quiet rust-v2-preparation-tests bounded python3 -B kit/devlane/test_rust_preparation_v2.py
+          quiet rust-v2-lock-tests bounded python3 -B kit/devlane/test_rust_lock_generation.py
+          quiet rust-v2-source-tests bounded python3 -B kit/devlane/test_source_projection.py
+          quiet powershell-static-regression bounded python3 -B kit/devlane/test_powershell_static.py
+          cargo_path="$(rustup which --toolchain 1.99.1 cargo)"
+          rustc_path="$(rustup which --toolchain 1.99.1 rustc)"
+          quiet rust-v2-public-runtime bounded sudo -n unshare --mount --pid --fork --mount-proc \
+            python3 -B kit/devlane/rust_preparation_smoke.py --cargo-path "$cargo_path" \
+            --rustc-path "$rustc_path" --control-sha "$CI_SHA" \
+            --deadline-file "$RUNNER_TEMP/devlane-deadline.json" \
+            --owner-uid "$(id -u)" --owner-gid "$(id -g)"
+          quiet acceptance-unit-tests bounded python3 -B kit/devlane/test_acceptance.py
+          quiet coordinator-contract-tests bounded python3 -B kit/devlane/test_coordinator.py
+          quiet rust-matrix-runner-tests bounded python3 -B kit/devlane/test_rust_test_runner.py
+          quiet rust-report-tests bounded python3 -B kit/devlane/test_rust_report.py
+          quiet node-adapter-tests bounded node --test kit/devlane/test_adapters.mjs
+          quiet audit-contract-tests bounded python3 -B kit/devlane/test_audit_contracts.py
+          quiet rehearsal-tests bounded python3 -B kit/devlane/test_rehearsal.py
+          quiet production-path-e2e bounded python3 -B kit/devlane/test_e2e.py --deadline-file "$RUNNER_TEMP/devlane-deadline.json" \
+            --rust-fixture "$RUNNER_TEMP/devlane-rust-fixture"
+          printf 'devlane_acceptance=pass\n'
+      - name: Probe the loopback-only Linux network boundary
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/devlane-linux-probe.log"
+          if ! python3 -B kit/devlane/deadline.py run --file "$RUNNER_TEMP/devlane-deadline.json" -- \
+              python3 -B kit/devlane/test_linux_runtime.py >"$out" 2>&1; then cat "$out"; exit 1; fi
+          printf 'devlane_linux_probe=pass\n'
+
+  performance-shadow--performance-shadow:
+    name: "performance-shadow--performance-shadow"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'performance-shadow' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch exact public control
+        env:
+          CI_REPOSITORY: ${{ github.repository }}
+          CI_REF: ${{ github.ref }}
+          CI_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_REPOSITORY" == "keeldock-platform/platform-ci" && "$CI_REF" == "refs/heads/main" ]]
+          [[ "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q .
+          git remote add origin "https://github.com/${CI_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse --verify HEAD)" == "$CI_SHA" ]]
+      - name: Check the pinned control tree and measure the 10,000-row harness
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          python3 -B kit/bootstrap/test_public_tree.py
+          python3 -B kit/ci/perf_shadow.py --samples 10000 \
+            | tee "$RUNNER_TEMP/performance-shadow.json"
+          cat "$RUNNER_TEMP/performance-shadow.json" >> "$GITHUB_STEP_SUMMARY"
+
+  windows-handoff-synthetic--handoff-unit:
+    name: "${{ inputs.diagnostic == 'windows-handoff-synthetic' && format('windows-handoff-synthetic--handoff-unit-{0}', matrix.runner) || 'windows-handoff-synthetic--handoff-unit' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-handoff-synthetic' && (success()) }}
+    needs: ["diagnostic-selection"]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Fetch public candidate
+        run: |
+          set -euo pipefail
+          [[ "$CI_EVENT_NAME" == "workflow_dispatch" ]]
+          [[ "$CI_REPOSITORY" == "keeldock-platform/platform-ci" ]]
+          [[ "$CI_SERVER_URL" == "https://github.com" ]]
+          [[ "$CI_REF" =~ ^refs/heads/[A-Za-z0-9._/-]{1,200}$ ]]
+          [[ "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_SHA" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Run handoff scanner and synthetic tree tests
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1; then
+            python_bin="$(command -v python3)"
+          elif command -v python >/dev/null 2>&1; then
+            python_bin="$(command -v python)"
+          else
+            exit 1
+          fi
+          "$python_bin" -B kit/handoff/test_source_free.py
+      - name: Generate local synthetic tree
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1; then
+            python_bin="$(command -v python3)"
+          elif command -v python >/dev/null 2>&1; then
+            python_bin="$(command -v python)"
+          else
+            exit 1
+          fi
+          "$python_bin" -B kit/handoff/source_free.py create --root "$RUNNER_TEMP/synthetic-handoff-tree"
+
+  attestation-probe--require-main:
+    name: "attestation-probe--require-main"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'attestation-probe' && (success()) }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Refuse any event or ref other than manual main
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EVENT_NAME -ne 'workflow_dispatch' -or $env:EVENT_REF -ne 'refs/heads/main') {
+            Write-Output 'probe=refused reason=trigger'
+            exit 1
+          }
+          Write-Output 'probe=ref-check status=passed'
+      - name: Checkout public workflow source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the source-free verifier helper
+        run: python3 -B kit/confinement/test_attestation_probe.py
+      - name: Prepare verifier helper artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = Join-Path $env:RUNNER_TEMP 'attestation-probe-helper'
+          New-Item -ItemType Directory -Path $target -Force | Out-Null
+          Copy-Item -LiteralPath 'kit/confinement/attestation_probe.py' -Destination (Join-Path $target 'attestation_probe.py')
+      - name: Upload verifier helper
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: attestation-probe-helper-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/attestation-probe-helper/attestation_probe.py
+          if-no-files-found: error
+          retention-days: 1
+
+
+  attestation-probe--attest-proposed:
+    name: "${{ inputs.diagnostic == 'attestation-probe' && format('attestation-probe--attest-proposed-{0}', matrix.runner) || 'attestation-probe--attest-proposed' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'attestation-probe' && (success()) }}
+    needs: ["diagnostic-selection", "attestation-probe--require-main"]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      attestations: write
+      id-token: write
+    env:
+      PROBE_RUNNER: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Create fixed synthetic subject
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $directory = Join-Path $env:RUNNER_TEMP 'attestation-probe'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          $subject = Join-Path $directory 'subject.bin'
+          $bytes = [System.Text.Encoding]::ASCII.GetBytes(("attestation probe subject v1`nrun=" + $env:GITHUB_RUN_ID + "`nrun_attempt=" + $env:GITHUB_RUN_ATTEMPT + "`njob=" + $env:GITHUB_JOB + "`nrunner=" + $env:PROBE_RUNNER + "`n"))
+          [System.IO.File]::WriteAllBytes($subject, $bytes)
+      - name: Create signed statement
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attestation-probe/subject.bin
+          predicate-type: https://example.invalid/attestation-probe/v1
+          predicate: '{"probe":"source-free-attestation-probe-v1"}'
+          push-to-registry: false
+          create-storage-record: true
+          show-summary: false
+      - name: Package signed statement
+        shell: pwsh
+        env:
+          PROBE_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:PROBE_BUNDLE)) { throw 'bundle-unavailable' }
+          $directory = Join-Path $env:RUNNER_TEMP 'attestation-probe-package'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'attestation-probe/subject.bin') -Destination (Join-Path $directory 'subject.bin')
+          Copy-Item -LiteralPath $env:PROBE_BUNDLE -Destination (Join-Path $directory 'bundle.json')
+      - name: Upload signed statement
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-proposed-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/attestation-probe-package
+          if-no-files-found: error
+          retention-days: 1
+
+
+  attestation-probe--attest-minimal:
+    name: "${{ inputs.diagnostic == 'attestation-probe' && format('attestation-probe--attest-minimal-{0}', matrix.runner) || 'attestation-probe--attest-minimal' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'attestation-probe' && (success()) }}
+    needs: ["diagnostic-selection", "attestation-probe--require-main"]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      id-token: write
+    env:
+      PROBE_RUNNER: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Create fixed synthetic subject
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $directory = Join-Path $env:RUNNER_TEMP 'attestation-probe'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          $subject = Join-Path $directory 'subject.bin'
+          $bytes = [System.Text.Encoding]::ASCII.GetBytes(("attestation probe subject v1`nrun=" + $env:GITHUB_RUN_ID + "`nrun_attempt=" + $env:GITHUB_RUN_ATTEMPT + "`njob=" + $env:GITHUB_JOB + "`nrunner=" + $env:PROBE_RUNNER + "`n"))
+          [System.IO.File]::WriteAllBytes($subject, $bytes)
+      - name: Create signed statement
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attestation-probe/subject.bin
+          predicate-type: https://example.invalid/attestation-probe/v1
+          predicate: '{"probe":"source-free-attestation-probe-v1"}'
+          push-to-registry: false
+          create-storage-record: true
+          show-summary: false
+      - name: Package signed statement
+        shell: pwsh
+        env:
+          PROBE_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:PROBE_BUNDLE)) { throw 'bundle-unavailable' }
+          $directory = Join-Path $env:RUNNER_TEMP 'attestation-probe-package'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'attestation-probe/subject.bin') -Destination (Join-Path $directory 'subject.bin')
+          Copy-Item -LiteralPath $env:PROBE_BUNDLE -Destination (Join-Path $directory 'bundle.json')
+      - name: Upload signed statement
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-minimal-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/attestation-probe-package
+          if-no-files-found: error
+          retention-days: 1
+
+
+  attestation-probe--without-id-token:
+    name: "${{ inputs.diagnostic == 'attestation-probe' && format('attestation-probe--without-id-token-{0}', matrix.runner) || 'attestation-probe--without-id-token' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'attestation-probe' && (success()) }}
+    needs: ["diagnostic-selection", "attestation-probe--require-main"]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+    env:
+      PROBE_RUNNER: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Create fixed synthetic subject
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'attestation-probe'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          $subject = Join-Path $directory 'subject.bin'
+          $bytes = [System.Text.Encoding]::ASCII.GetBytes(("attestation probe subject v1`nrun=" + $env:GITHUB_RUN_ID + "`nrun_attempt=" + $env:GITHUB_RUN_ATTEMPT + "`njob=" + $env:GITHUB_JOB + "`nrunner=" + $env:PROBE_RUNNER + "`n"))
+          [System.IO.File]::WriteAllBytes($subject, $bytes)
+      - name: Attempt signed statement without identity token permission
+        id: attest
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attestation-probe/subject.bin
+          predicate-type: https://example.invalid/attestation-probe/v1
+          predicate: '{"probe":"source-free-attestation-probe-v1"}'
+          push-to-registry: false
+          create-storage-record: true
+          show-summary: false
+      - name: Package successful reduced statement
+        if: steps.attest.outcome == 'success'
+        env:
+          PROBE_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:PROBE_BUNDLE)) { throw 'bundle-unavailable' }
+          $directory = Join-Path $env:RUNNER_TEMP 'attestation-probe-package'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'attestation-probe/subject.bin') -Destination (Join-Path $directory 'subject.bin')
+          Copy-Item -LiteralPath $env:PROBE_BUNDLE -Destination (Join-Path $directory 'bundle.json')
+      - name: Upload successful reduced statement
+        if: steps.attest.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-without-id-token-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/attestation-probe-package
+          if-no-files-found: error
+          retention-days: 1
+      - name: Classify identity token reduction
+        id: classify
+        if: always()
+        shell: pwsh
+        env:
+          ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+        run: |
+          $result = 'ambiguous'
+          if ($env:ATTEST_OUTCOME -eq 'success') {
+            $result = 'succeeded'
+          } elseif ($env:ATTEST_OUTCOME -eq 'failure') {
+            $result = 'failed'
+          }
+          $capability = 'oidc-ambiguous'
+          if ([string]::IsNullOrWhiteSpace($env:ACTIONS_ID_TOKEN_REQUEST_URL) -and [string]::IsNullOrWhiteSpace($env:ACTIONS_ID_TOKEN_REQUEST_TOKEN)) {
+            $capability = 'oidc-unavailable'
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:ACTIONS_ID_TOKEN_REQUEST_URL) -and -not [string]::IsNullOrWhiteSpace($env:ACTIONS_ID_TOKEN_REQUEST_TOKEN)) {
+            $capability = 'oidc-present'
+          }
+          "result=$result" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          $directory = Join-Path $env:RUNNER_TEMP 'attestation-probe-result'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $directory 'result.txt'), "$result`n", [System.Text.Encoding]::ASCII)
+          Write-Output "permission-observation action=$result capability=$capability missing=id-token:write"
+      - name: Upload identity token classification
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: classification-without-id-token-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/attestation-probe-result/result.txt
+          if-no-files-found: error
+          retention-days: 1
+
+
+  attestation-probe--without-attestations:
+    name: "${{ inputs.diagnostic == 'attestation-probe' && format('attestation-probe--without-attestations-{0}', matrix.runner) || 'attestation-probe--without-attestations' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'attestation-probe' && (success()) }}
+    needs: ["diagnostic-selection", "attestation-probe--require-main"]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    env:
+      PROBE_RUNNER: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Create fixed synthetic subject
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'attestation-probe'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          $subject = Join-Path $directory 'subject.bin'
+          $bytes = [System.Text.Encoding]::ASCII.GetBytes(("attestation probe subject v1`nrun=" + $env:GITHUB_RUN_ID + "`nrun_attempt=" + $env:GITHUB_RUN_ATTEMPT + "`njob=" + $env:GITHUB_JOB + "`nrunner=" + $env:PROBE_RUNNER + "`n"))
+          [System.IO.File]::WriteAllBytes($subject, $bytes)
+      - name: Attempt signed statement without attestation permission
+        id: attest
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attestation-probe/subject.bin
+          predicate-type: https://example.invalid/attestation-probe/v1
+          predicate: '{"probe":"source-free-attestation-probe-v1"}'
+          push-to-registry: false
+          create-storage-record: true
+          show-summary: false
+      - name: Package successful reduced statement
+        if: steps.attest.outcome == 'success'
+        env:
+          PROBE_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:PROBE_BUNDLE)) { throw 'bundle-unavailable' }
+          $directory = Join-Path $env:RUNNER_TEMP 'attestation-probe-package'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'attestation-probe/subject.bin') -Destination (Join-Path $directory 'subject.bin')
+          Copy-Item -LiteralPath $env:PROBE_BUNDLE -Destination (Join-Path $directory 'bundle.json')
+      - name: Upload successful reduced statement
+        if: steps.attest.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-without-attestations-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/attestation-probe-package
+          if-no-files-found: error
+          retention-days: 1
+      - name: Classify attestation write reduction
+        id: classify
+        if: always()
+        shell: pwsh
+        env:
+          ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+          PROBE_REPOSITORY: ${{ github.repository }}
+          PROBE_TOKEN: ${{ github.token }}
+        run: |
+          $result = 'ambiguous'
+          if ($env:ATTEST_OUTCOME -eq 'success') {
+            $result = 'succeeded'
+          } elseif ($env:ATTEST_OUTCOME -eq 'failure') {
+            $result = 'failed'
+          }
+          $capability = 'api-ambiguous'
+          if ($env:PROBE_REPOSITORY -match '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') {
+            $headers = @{ Authorization = "Bearer $env:PROBE_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+            try {
+              Invoke-RestMethod -Uri "https://api.github.com/repos/$env:PROBE_REPOSITORY/attestations" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"attestations":[]}' -ErrorAction Stop | Out-Null
+            } catch {
+              $response = $_.Exception.Response
+              $accepted = ''
+              if ($null -ne $response) {
+                try { $accepted = @($response.Headers.GetValues('X-Accepted-GitHub-Permissions')) -join ',' } catch { $accepted = '' }
+              }
+              $message = $_.ErrorDetails.Message
+              if ($null -ne $response -and [int]$response.StatusCode -eq 403 -and $accepted -match '(^|,)\s*attestations=write\s*(,|$)' -and $message -match '"message"\s*:\s*"Resource not accessible by integration"') {
+                $capability = 'api-write-denied'
+              }
+            }
+          }
+          "result=$result" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          $directory = Join-Path $env:RUNNER_TEMP 'attestation-probe-result'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $directory 'result.txt'), "$result`n", [System.Text.Encoding]::ASCII)
+          Write-Output "permission-observation action=$result capability=$capability missing=attestations:write"
+      - name: Upload attestation write classification
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: classification-without-attestations-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/attestation-probe-result/result.txt
+          if-no-files-found: error
+          retention-days: 1
+
+
+  attestation-probe--verify:
+    name: "${{ inputs.diagnostic == 'attestation-probe' && 'attestation-probe--verify-statements' || 'attestation-probe--verify' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'attestation-probe' && (always() && needs.attestation-probe--require-main.result == 'success') }}
+    needs: ["diagnostic-selection", "attestation-probe--require-main", "attestation-probe--attest-proposed", "attestation-probe--attest-minimal", "attestation-probe--without-id-token", "attestation-probe--without-attestations"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPOSITORY: ${{ github.repository }}
+      GH_RUN_ID: ${{ github.run_id }}
+      GH_RUN_ATTEMPT: ${{ github.run_attempt }}
+      EVENT_NAME: ${{ github.event_name }}
+      EVENT_REF: ${{ github.ref }}
+      GH_SERVER_URL: ${{ github.server_url }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Discover verified certificate field names
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Output "::add-mask::$env:GH_TOKEN"
+          $root = Join-Path $env:RUNNER_TEMP 'attestation-probe-discovery'
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          try {
+            if ($env:EVENT_NAME -ne 'workflow_dispatch' -or $env:EVENT_REF -ne 'refs/heads/main') { throw 'trigger' }
+            if ($env:GH_SERVER_URL -ne 'https://github.com') { throw 'server' }
+            if ($env:GH_REPOSITORY -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'repository' }
+            $helperDirectory = Join-Path $root 'helper'
+            New-Item -ItemType Directory -Path $helperDirectory -Force | Out-Null
+            & gh run download $env:GH_RUN_ID --repo $env:GH_REPOSITORY --name "attestation-probe-helper-$env:GH_RUN_ATTEMPT" --dir $helperDirectory 1>$null 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'helper' }
+            $helper = Join-Path $helperDirectory 'attestation_probe.py'
+          } catch {
+            foreach ($runner in @('ubuntu-24.04', 'windows-2025')) {
+              Write-Output "probe=leaf-summary runner=$runner leaf_fields=unavailable"
+            }
+            exit 0
+          }
+          foreach ($runner in @('ubuntu-24.04', 'windows-2025')) {
+            try {
+              $artifactName = "probe-minimal-$runner-$env:GH_RUN_ATTEMPT"
+              $directory = Join-Path $root $artifactName
+              New-Item -ItemType Directory -Path $directory -Force | Out-Null
+              & gh run download $env:GH_RUN_ID --repo $env:GH_REPOSITORY --name $artifactName --dir $directory 1>$null 2>$null
+              if ($LASTEXITCODE -ne 0) { throw 'artifact' }
+              $subject = Join-Path $directory 'subject.bin'
+              $bundle = Join-Path $directory 'bundle.json'
+              $verified = Join-Path $directory 'verified.json'
+              $subjectInfo = Get-Item -LiteralPath $subject
+              $bundleInfo = Get-Item -LiteralPath $bundle
+              if ($subjectInfo.Length -gt 256 -or $bundleInfo.Length -le 0 -or $bundleInfo.Length -gt 1048576) { throw 'size' }
+              $expectedText = "attestation probe subject v1`nrun=$env:GH_RUN_ID`nrun_attempt=$env:GH_RUN_ATTEMPT`njob=attestation-probe--attest-minimal`nrunner=$runner`n"
+              $expectedBytes = [System.Text.Encoding]::ASCII.GetBytes($expectedText)
+              if ([Convert]::ToBase64String([System.IO.File]::ReadAllBytes($subject)) -cne [Convert]::ToBase64String($expectedBytes)) { throw 'subject' }
+              & gh attestation verify $subject --bundle $bundle --repo $env:GH_REPOSITORY --signer-workflow "$env:GH_REPOSITORY/.github/workflows/windows-confinement-diagnostic.yml" --predicate-type 'https://example.invalid/attestation-probe/v1' --cert-oidc-issuer 'https://token.actions.githubusercontent.com' --deny-self-hosted-runners --format json 1> $verified 2>$null
+              if ($LASTEXITCODE -ne 0) { throw 'signature' }
+              $fields = & python3 $helper discover --verified-file $verified
+              if ($LASTEXITCODE -ne 0) { throw 'fields' }
+              $fieldText = ($fields | Out-String).Trim()
+              if ($fieldText -notmatch '^leaf_fields=(none|[A-Za-z][A-Za-z0-9_]{0,47}(,[A-Za-z][A-Za-z0-9_]{0,47}){0,31})$') { throw 'field-shape' }
+              Write-Output "probe=leaf-summary runner=$runner $fieldText"
+            } catch {
+              Write-Output "probe=leaf-summary runner=$runner leaf_fields=unavailable"
+            }
+          }
+      - name: Verify signed statements and negative cases
+        env:
+          PROPOSED_RESULT: ${{ needs.attestation-probe--attest-proposed.result }}
+          MINIMAL_RESULT: ${{ needs.attestation-probe--attest-minimal.result }}
+          NO_ID_TOKEN_RESULT: ${{ needs.attestation-probe--without-id-token.result }}
+          NO_ATTESTATIONS_RESULT: ${{ needs.attestation-probe--without-attestations.result }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Output "::add-mask::$env:GH_TOKEN"
+          $mapping = 'unavailable'
+          $reason = 'none'
+          $ubuntuPermissions = 'unavailable'
+          $windowsPermissions = 'unavailable'
+          try {
+            if ($env:EVENT_NAME -ne 'workflow_dispatch' -or $env:EVENT_REF -ne 'refs/heads/main') { throw 'trigger' }
+            if ($env:GH_SERVER_URL -ne 'https://github.com') { throw 'issuer-origin' }
+            if ($env:PROPOSED_RESULT -ne 'success' -or $env:MINIMAL_RESULT -ne 'success' -or $env:NO_ID_TOKEN_RESULT -ne 'success' -or $env:NO_ATTESTATIONS_RESULT -ne 'success') { throw 'permission-matrix' }
+            if ($env:GH_REPOSITORY -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'repository' }
+            $root = Join-Path $env:RUNNER_TEMP 'attestation-probe-verification'
+            New-Item -ItemType Directory -Path $root -Force | Out-Null
+            $reductions = @{}
+            foreach ($runner in @('ubuntu-24.04', 'windows-2025')) {
+              foreach ($missing in @('id-token', 'attestations')) {
+                $classificationName = "classification-without-$missing-$runner-$env:GH_RUN_ATTEMPT"
+                $classificationDirectory = Join-Path $root $classificationName
+                New-Item -ItemType Directory -Path $classificationDirectory -Force | Out-Null
+                & gh run download $env:GH_RUN_ID --repo $env:GH_REPOSITORY --name $classificationName --dir $classificationDirectory 1>$null 2>$null
+                if ($LASTEXITCODE -ne 0) { throw 'classification-artifact' }
+                $resultPath = Join-Path $classificationDirectory 'result.txt'
+                if ((Get-Item -LiteralPath $resultPath).Length -gt 16) { throw 'classification-size' }
+                $result = (Get-Content -LiteralPath $resultPath -Raw).Trim()
+                if ($result -notin @('failed', 'succeeded', 'ambiguous')) { throw 'classification-value' }
+                $reductions["$runner/$missing"] = $result
+              }
+            }
+            $helperArtifact = Join-Path $root 'helper'
+            New-Item -ItemType Directory -Path $helperArtifact -Force | Out-Null
+            $helperArtifactName = "attestation-probe-helper-$env:GH_RUN_ATTEMPT"
+            & gh run download $env:GH_RUN_ID --repo $env:GH_REPOSITORY --name $helperArtifactName --dir $helperArtifact 1>$null 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'helper-artifact' }
+            $helper = Join-Path $helperArtifact 'attestation_probe.py'
+            $jobsFile = Join-Path $root 'jobs.json'
+            & gh api "repos/$env:GH_REPOSITORY/actions/runs/$env:GH_RUN_ID/attempts/$env:GH_RUN_ATTEMPT/jobs?per_page=100" 1> $jobsFile 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'jobs-api' }
+            $jobNames = @(
+              'attestation-probe--attest-proposed-ubuntu-24.04',
+              'attestation-probe--attest-proposed-windows-2025',
+              'attestation-probe--attest-minimal-ubuntu-24.04',
+              'attestation-probe--attest-minimal-windows-2025'
+            )
+            foreach ($runner in @('ubuntu-24.04', 'windows-2025')) {
+              foreach ($missing in @('id-token', 'attestations')) {
+                if ($reductions["$runner/$missing"] -eq 'succeeded') { $jobNames += "attestation-probe--without-$missing-$runner" }
+              }
+            }
+            $jobIds = @{}
+            foreach ($jobName in $jobNames) {
+              $jobId = & python3 $helper job-id --jobs-file $jobsFile --name $jobName
+              if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($jobId | Out-String).Trim())) { throw 'job-id' }
+              $jobIds[$jobName] = ($jobId | Out-String).Trim()
+            }
+            $statementSpecs = @(
+              @{ artifact = "probe-proposed-ubuntu-24.04-$env:GH_RUN_ATTEMPT"; label = 'proposed-ubuntu'; job = 'attestation-probe--attest-proposed-ubuntu-24.04'; job_key = 'attestation-probe--attest-proposed'; runner = 'ubuntu-24.04' },
+              @{ artifact = "probe-proposed-windows-2025-$env:GH_RUN_ATTEMPT"; label = 'proposed-windows'; job = 'attestation-probe--attest-proposed-windows-2025'; job_key = 'attestation-probe--attest-proposed'; runner = 'windows-2025' },
+              @{ artifact = "probe-minimal-ubuntu-24.04-$env:GH_RUN_ATTEMPT"; label = 'minimal-ubuntu'; job = 'attestation-probe--attest-minimal-ubuntu-24.04'; job_key = 'attestation-probe--attest-minimal'; runner = 'ubuntu-24.04' },
+              @{ artifact = "probe-minimal-windows-2025-$env:GH_RUN_ATTEMPT"; label = 'minimal-windows'; job = 'attestation-probe--attest-minimal-windows-2025'; job_key = 'attestation-probe--attest-minimal'; runner = 'windows-2025' }
+            )
+            foreach ($runner in @('ubuntu-24.04', 'windows-2025')) {
+              foreach ($missing in @('id-token', 'attestations')) {
+                if ($reductions["$runner/$missing"] -eq 'succeeded') {
+                  $statementSpecs += @{ artifact = "probe-without-$missing-$runner-$env:GH_RUN_ATTEMPT"; label = "attestation-probe--without-$missing-$runner"; job = "attestation-probe--without-$missing-$runner"; job_key = "without-$missing"; runner = $runner }
+                }
+              }
+            }
+            $verifiedFiles = @{}
+            foreach ($entry in $statementSpecs) {
+              $artifactName = $entry.artifact
+              $directory = Join-Path $root $artifactName
+              New-Item -ItemType Directory -Path $directory -Force | Out-Null
+              & gh run download $env:GH_RUN_ID --repo $env:GH_REPOSITORY --name $artifactName --dir $directory 1>$null 2>$null
+              if ($LASTEXITCODE -ne 0) { throw 'statement-artifact' }
+              $subject = Join-Path $directory 'subject.bin'
+              $bundle = Join-Path $directory 'bundle.json'
+              $verified = Join-Path $directory 'verified.json'
+              $subjectInfo = Get-Item -LiteralPath $subject
+              $bundleInfo = Get-Item -LiteralPath $bundle
+              if ($subjectInfo.Length -gt 256 -or $bundleInfo.Length -le 0 -or $bundleInfo.Length -gt 1048576) { throw 'subject-or-bundle-size' }
+              $expectedText = "attestation probe subject v1`nrun=$env:GH_RUN_ID`nrun_attempt=$env:GH_RUN_ATTEMPT`njob=$($entry.job_key)`nrunner=$($entry.runner)`n"
+              $expectedBytes = [System.Text.Encoding]::ASCII.GetBytes($expectedText)
+              $actualBytes = [System.IO.File]::ReadAllBytes($subject)
+              if ([Convert]::ToBase64String($actualBytes) -cne [Convert]::ToBase64String($expectedBytes)) { throw 'subject-mismatch' }
+              & gh attestation verify $subject --bundle $bundle --repo $env:GH_REPOSITORY --signer-workflow "$env:GH_REPOSITORY/.github/workflows/windows-confinement-diagnostic.yml" --predicate-type 'https://example.invalid/attestation-probe/v1' --cert-oidc-issuer 'https://token.actions.githubusercontent.com' --deny-self-hosted-runners --format json 1> $verified 2>$null
+              if ($LASTEXITCODE -ne 0) { throw 'signature-verification' }
+              $verifiedFiles[$entry.label] = $verified
+              $digest = (Get-FileHash -LiteralPath $subject -Algorithm SHA256).Hash.ToLowerInvariant()
+              Write-Output "probe=verified-subject runner=$($entry.label) sha256=$digest"
+            }
+            $commonArguments = @('--audience', 'sigstore', '--issuer', 'https://token.actions.githubusercontent.com', '--run-id', $env:GH_RUN_ID, '--run-attempt', $env:GH_RUN_ATTEMPT)
+            $mapResults = @{}
+            foreach ($entry in $statementSpecs) {
+              $result = & python3 $helper evaluate --verified-file $verifiedFiles[$entry.label] @commonArguments --job-id $jobIds[$entry.job]
+              if ($LASTEXITCODE -ne 0) { throw 'claim-evaluation' }
+              $mapResults[$entry.label] = ($result | Out-String).Trim()
+              Write-Output "probe=leaf-summary runner=$($entry.label) $($mapResults[$entry.label])"
+            }
+            $ubuntuTamperSubject = Join-Path $root 'tampered-subject.bin'
+            $minimalUbuntuArtifact = "probe-minimal-ubuntu-24.04-$env:GH_RUN_ATTEMPT"
+            Copy-Item -LiteralPath (Join-Path (Join-Path $root $minimalUbuntuArtifact) 'subject.bin') -Destination $ubuntuTamperSubject
+            [System.IO.File]::AppendAllText($ubuntuTamperSubject, 'tampered', [System.Text.Encoding]::ASCII)
+            & gh attestation verify $ubuntuTamperSubject --bundle (Join-Path (Join-Path $root $minimalUbuntuArtifact) 'bundle.json') --repo $env:GH_REPOSITORY --signer-workflow "$env:GH_REPOSITORY/.github/workflows/windows-confinement-diagnostic.yml" --predicate-type 'https://example.invalid/attestation-probe/v1' --cert-oidc-issuer 'https://token.actions.githubusercontent.com' --deny-self-hosted-runners 1>$null 2>$null
+            if ($LASTEXITCODE -eq 0) { throw 'tampered-subject-accepted' }
+            if (@($mapResults.Values | Where-Object { $_ -notmatch '^mapping=available leaf_fields=' }).Count -gt 0) { throw 'claims-unavailable' }
+            $crossJob = & python3 $helper evaluate --verified-file $verifiedFiles['minimal-ubuntu'] @commonArguments --job-id $jobIds['attestation-probe--attest-minimal-windows-2025']
+            if ($LASTEXITCODE -ne 0 -or ($crossJob | Out-String).Trim() -notmatch '^mapping=mismatch leaf_fields=') { throw 'cross-job-not-rejected' }
+            $otherAttempt = if ($env:GH_RUN_ATTEMPT -eq '1') { '2' } else { [string]([int]$env:GH_RUN_ATTEMPT + 1) }
+            $attemptCheck = & python3 $helper evaluate --verified-file $verifiedFiles['minimal-ubuntu'] --audience 'sigstore' --issuer 'https://token.actions.githubusercontent.com' --run-id $env:GH_RUN_ID --run-attempt $otherAttempt --job-id $jobIds['attestation-probe--attest-minimal-ubuntu-24.04']
+            if ($LASTEXITCODE -ne 0 -or ($attemptCheck | Out-String).Trim() -notmatch '^mapping=mismatch leaf_fields=') { throw 'attempt-not-distinguished' }
+            if (@($reductions.Values | Where-Object { $_ -ne 'succeeded' }).Count -gt 0) { throw 'permission-unattributed' }
+            throw 'permission-selection-unavailable'
+          } catch {
+            $mapping = 'unavailable'
+            if ($_.Exception.Message -in @('claims-unavailable', 'permission-unattributed', 'permission-selection-unavailable')) {
+              $reason = $_.Exception.Message
+            } else {
+              $reason = 'operational'
+            }
+            $ubuntuPermissions = 'unavailable'
+            $windowsPermissions = 'unavailable'
+          }
+          Write-Output "KD-ATTESTATION-PROBE mapping=$mapping reason=$reason minimal_permissions[ubuntu-24.04]=$ubuntuPermissions minimal_permissions[windows-2025]=$windowsPermissions"
+          if ($mapping -ne 'available') { exit 1 }
+
+  linux-confinement-diagnostic--linux-confinement:
+    name: "linux-confinement-diagnostic--linux-confinement"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'linux-confinement-diagnostic' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      CI_WORKSPACE: ${{ github.workspace }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Check reviewed control tree
+        run: |
+          set -euo pipefail
+          python3 -B kit/bootstrap/test_policy.py
+          python3 -B kit/bootstrap/test_public_tree.py
+          python3 -B kit/confinement/test_linux_harness.py
+          python3 -B kit/bootstrap/check_candidate.py --root "$CI_WORKSPACE" --pool platform --sha "$CI_SHA"
+      - name: Run Linux synthetic confinement proof
+        run: |
+          set -euo pipefail
+          sudo -n -- env PYTHONDONTWRITEBYTECODE=1 python3 -B kit/confinement/linux_harness.py --control-sha "$CI_SHA"
+
+  macos-cache-proof--macos-cache-public-snapshot:
+    name: "macos-cache-proof--macos-cache-public-snapshot"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-cache-proof' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      actions: read
+    outputs:
+      cache_snapshot: ${{ steps.snapshot.outputs.cache_snapshot }}
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Snapshot cache inventory
+        id: snapshot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B kit/confinement/macos_public_audit.py cache-proof-snapshot
+
+  macos-cache-proof--macos-cache-seed:
+    name: "macos-cache-proof--macos-cache-seed"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-cache-proof' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection", "macos-cache-proof--macos-cache-public-snapshot"]
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    env:
+      KD_CACHE_POLICY_MODE: write
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Prepare public cache fixture
+        run: |
+          set -euo pipefail
+          fixture_dir="$RUNNER_TEMP/macos-public-cache"
+          mkdir -p "$fixture_dir"
+          printf '%s\n' 'Public macOS cache fixture v1' > "$fixture_dir/fixture.txt"
+      - name: Save public cache fixture
+        id: save
+        uses: actions/cache/save@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: ${{ runner.temp }}/macos-public-cache/fixture.txt
+          key: macos-public-cache-seed-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Confirm seed step completed
+        env:
+          SAVE_OUTCOME: ${{ steps.save.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ "$SAVE_OUTCOME" != "success" ]]; then
+            exit 1
+          fi
+          printf 'macos-cache-seed=step-complete schema=1 run-id=%s run-attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+
+  macos-cache-proof--macos-cache-positive:
+    name: "macos-cache-proof--macos-cache-positive"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-cache-proof' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection", "macos-cache-proof--macos-cache-seed"]
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    env:
+      KD_CACHE_POLICY_MODE: read
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Restore the known public cache fixture
+        id: restore
+        uses: actions/cache/restore@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: ${{ runner.temp }}/macos-public-cache/fixture.txt
+          key: macos-public-cache-seed-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+      - name: Verify exact fixture bytes after a cache hit
+        env:
+          CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [[ "$CACHE_HIT" != "true" ]]; then
+            exit 1
+          fi
+          expected="$RUNNER_TEMP/macos-public-cache-expected.txt"
+          printf '%s\n' 'Public macOS cache fixture v1' > "$expected"
+          cmp -s "$expected" "$RUNNER_TEMP/macos-public-cache/fixture.txt"
+          printf 'macos-cache-positive=restored schema=1 run-id=%s run-attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+
+  macos-cache-proof--macos-cache-none-probe:
+    name: "macos-cache-proof--macos-cache-none-probe"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-cache-proof' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection", "macos-cache-proof--macos-cache-positive"]
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Fetch the exact pinned public cache client
+        run: |
+          set -euo pipefail
+          client_dir="$RUNNER_TEMP/macos-cache-client"
+          if [[ -e "$client_dir" || -L "$client_dir" ]]; then
+            exit 1
+          fi
+          git init -q "$client_dir" 2>/dev/null
+          git -C "$client_dir" config core.autocrlf false 2>/dev/null
+          git -C "$client_dir" remote add origin "${CI_SERVER_URL%/}/actions/cache.git" 2>/dev/null
+          git -C "$client_dir" fetch --quiet --no-tags --depth=1 origin 3edfce9056124e459a23f683a21433670d47daca 2>/dev/null
+          git -C "$client_dir" checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_client_sha="$(git -C "$client_dir" rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_client_sha" != "3edfce9056124e459a23f683a21433670d47daca" ]]; then
+            exit 1
+          fi
+          printf 'macos-cache-client-source=verified schema=1 action-sha=%s\n' "$actual_client_sha"
+      - name: Require fixture is absent before the denied read
+        run: |
+          set -euo pipefail
+          if [[ -e "$RUNNER_TEMP/macos-public-cache/fixture.txt" ]]; then
+            exit 1
+          fi
+      - name: Request the known fixture through the pinned cache client
+        id: denied-restore
+        uses: ./kit/confinement/macos_cache_client
+        with:
+          mode: read
+          path: ${{ runner.temp }}/macos-public-cache/fixture.txt
+          key: macos-public-cache-seed-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify the none-scoped read did not restore bytes
+        env:
+          CACHE_HIT: ${{ steps.denied-restore.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [[ ( -n "$CACHE_HIT" && "$CACHE_HIT" != "false" ) || -e "$RUNNER_TEMP/macos-public-cache/fixture.txt" ]]; then
+            exit 1
+          fi
+          printf 'macos-cache-none-read=local-absent schema=1 run-id=%s run-attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+      - name: Prepare a distinct public write probe
+        run: |
+          set -euo pipefail
+          fixture_dir="$RUNNER_TEMP/macos-public-cache-write"
+          mkdir -p "$fixture_dir"
+          printf '%s\n' 'Public macOS cache write probe v1' > "$fixture_dir/fixture.txt"
+      - name: Request a save through the pinned cache client
+        id: denied-save
+        uses: ./kit/confinement/macos_cache_client
+        with:
+          mode: write
+          path: ${{ runner.temp }}/macos-public-cache-write/fixture.txt
+          key: macos-public-cache-none-write-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Confirm save request completed
+        env:
+          SAVE_OUTCOME: ${{ steps.denied-save.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ "$SAVE_OUTCOME" != "success" ]]; then
+            exit 1
+          fi
+          printf 'macos-cache-none-save=request-finished schema=1 run-id=%s run-attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+
+  macos-cache-proof--macos-cache-public-audit:
+    name: "macos-cache-proof--macos-cache-public-audit"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-cache-proof' && (always()) }}
+    needs: ["diagnostic-selection", "macos-cache-proof--macos-cache-public-snapshot", "macos-cache-proof--macos-cache-seed", "macos-cache-proof--macos-cache-positive", "macos-cache-proof--macos-cache-none-probe"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      actions: read
+      checks: read
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      MACOS_CACHE_SNAPSHOT: ${{ needs.macos-cache-proof--macos-cache-public-snapshot.outputs.cache_snapshot }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Audit cache proof and public surfaces
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B kit/confinement/macos_public_audit.py cache-proof-audit
+
+  macos-cache-proof--macos-cache-cleanup:
+    name: "macos-cache-proof--macos-cache-cleanup"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-cache-proof' && (always()) }}
+    needs: ["diagnostic-selection", "macos-cache-proof--macos-cache-public-snapshot", "macos-cache-proof--macos-cache-seed", "macos-cache-proof--macos-cache-positive", "macos-cache-proof--macos-cache-none-probe", "macos-cache-proof--macos-cache-public-audit"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      actions: write
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Remove only this run attempt cache fixtures
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B kit/confinement/macos_public_audit.py cache-proof-cleanup
+
+  macos-capability--macos-public-snapshot:
+    name: "macos-capability--macos-public-snapshot"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-capability' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      actions: read
+    outputs:
+      cache_snapshot: ${{ steps.snapshot.outputs.cache_snapshot }}
+    env:
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      CI_WORKSPACE: ${{ github.workspace }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Snapshot cache inventory
+        id: snapshot
+        run: python3 -B kit/confinement/macos_public_audit.py snapshot
+
+  macos-capability--macos-capability:
+    name: "macos-capability--macos-capability"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-capability' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection", "macos-capability--macos-public-snapshot"]
+    permissions: {}
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      CI_WORKSPACE: ${{ github.workspace }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Validate source-free control tree
+        run: |
+          set -euo pipefail
+          python3 -B kit/bootstrap/test_policy.py
+          python3 -B kit/bootstrap/test_public_tree.py
+          python3 -B kit/confinement/test_linux_harness.py
+          /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 -I -S -B -m unittest discover -s kit/confinement -p "test_macos*.py"
+          python3 -B kit/bootstrap/check_candidate.py --root "$CI_WORKSPACE" --pool platform --sha "$CI_SHA"
+      - name: Run source-free capability experiment
+        id: proof
+        run: |
+          set -euo pipefail
+          sudo -n -- env -i \
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            LANG=C \
+            LC_ALL=C \
+            CI_EVENT_NAME="$CI_EVENT_NAME" \
+            CI_REF="$CI_REF" \
+            CI_REPOSITORY="$CI_REPOSITORY" \
+            CI_SERVER_URL="$CI_SERVER_URL" \
+            CI_SHA="$CI_SHA" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            ImageOS="$ImageOS" \
+            ImageVersion="$ImageVersion" \
+            RUNNER_HOME="$HOME" \
+            GITHUB_ENV="$GITHUB_ENV" \
+            GITHUB_OUTPUT="$GITHUB_OUTPUT" \
+            GITHUB_PATH="$GITHUB_PATH" \
+            GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
+            PYTHONDONTWRITEBYTECODE=1 \
+            RUNNER_TEMP="$RUNNER_TEMP" \
+            CI_WORKSPACE="$CI_WORKSPACE" \
+            /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 -I -S -B kit/confinement/macos_deny_default.py --control-sha "$CI_SHA"
+
+  macos-capability--macos-public-surface-audit:
+    name: "macos-capability--macos-public-surface-audit"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-capability' && (always()) }}
+    needs: ["diagnostic-selection", "macos-capability--macos-public-snapshot", "macos-capability--macos-capability"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      actions: read
+      checks: read
+    env:
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      CI_WORKSPACE: ${{ github.workspace }}
+      GITHUB_TOKEN: ${{ github.token }}
+      MACOS_CACHE_SNAPSHOT: ${{ needs.macos-capability--macos-public-snapshot.outputs.cache_snapshot }}
+      MACOS_NATIVE_RECEIPT_B64URL: ${{ needs.macos-capability--macos-capability.outputs.receipt }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Audit public surfaces
+        run: python3 -B kit/confinement/macos_harness.py --control-sha "$CI_SHA"
+
+  macos-reviewed-build--macos-public-snapshot:
+    name: "macos-reviewed-build--macos-public-snapshot"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-reviewed-build' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      actions: read
+    outputs:
+      cache_snapshot: ${{ steps.snapshot.outputs.cache_snapshot }}
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Snapshot cache inventory
+        id: snapshot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B kit/confinement/macos_public_audit.py reviewed-snapshot
+
+  macos-reviewed-build--macos-reviewed-smoke:
+    name: "macos-reviewed-build--macos-reviewed-smoke"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-reviewed-build' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection", "macos-reviewed-build--macos-public-snapshot"]
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      CI_WORKSPACE: ${{ github.workspace }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Validate source-free control tree
+        run: |
+          set -euo pipefail
+          python3 -B kit/bootstrap/test_policy.py
+          python3 -B kit/bootstrap/test_public_tree.py
+          /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 -I -S -B -m unittest discover -s kit/confinement -p "test_macos*.py"
+          python3 -B kit/bootstrap/check_candidate.py --root "$CI_WORKSPACE" --pool platform --sha "$CI_SHA"
+      - name: Prove source-free network observer
+        run: |
+          set -euo pipefail
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          if [[ ! "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,18}$ || ! "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,18}$ ]]; then
+            exit 1
+          fi
+          sudo -n -- env -i \
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            LANG=C \
+            LC_ALL=C \
+            CI_SHA="$CI_SHA" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            PYTHONDONTWRITEBYTECODE=1 \
+            /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 -I -S -B kit/confinement/macos_network_observer.py selftest
+      - name: Run source-free reviewed build smoke
+        run: |
+          set -euo pipefail
+          if [[ -z "${ImageOS:-}" || -z "${ImageVersion:-}" ]]; then
+            exit 1
+          fi
+          sudo -n -- env -i \
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            LANG=C \
+            LC_ALL=C \
+            CI_EVENT_NAME="$CI_EVENT_NAME" \
+            CI_REF="$CI_REF" \
+            CI_REPOSITORY="$CI_REPOSITORY" \
+            CI_SERVER_URL="$CI_SERVER_URL" \
+            CI_SHA="$CI_SHA" \
+            CI_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            ImageOS="$ImageOS" \
+            ImageVersion="$ImageVersion" \
+            RUNNER_HOME="$HOME" \
+            RUNNER_TEMP="$RUNNER_TEMP" \
+            CI_WORKSPACE="$CI_WORKSPACE" \
+            PYTHONDONTWRITEBYTECODE=1 \
+            /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 -I -S -B kit/confinement/macos_reviewed_build.py --control-sha "$CI_SHA"
+      - name: Write trusted summary visibility control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          if [[ ! "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,18}$ || ! "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,18}$ ]]; then
+            exit 1
+          fi
+          if [[ -z "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            exit 1
+          fi
+          summary_prefix="macos-summary-"
+          summary_line="${summary_prefix}control=trusted-write schema=1 control-sha=$CI_SHA run-id=$GITHUB_RUN_ID run-attempt=$GITHUB_RUN_ATTEMPT"
+          printf '%s\n' "$summary_line" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$summary_line"
+
+  macos-reviewed-build--macos-public-surface-audit:
+    name: "macos-reviewed-build--macos-public-surface-audit"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-reviewed-build' && (always()) }}
+    needs: ["diagnostic-selection", "macos-reviewed-build--macos-public-snapshot", "macos-reviewed-build--macos-reviewed-smoke"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      actions: read
+      checks: read
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      MACOS_CACHE_SNAPSHOT: ${{ needs.macos-reviewed-build--macos-public-snapshot.outputs.cache_snapshot }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Audit public surfaces
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B kit/confinement/macos_public_audit.py reviewed-audit
+
+  macos-rust-toolchain-smoke--macos-rust-toolchain-snapshot:
+    name: "macos-rust-toolchain-smoke--macos-rust-toolchain-snapshot"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-rust-toolchain-smoke' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      actions: read
+    outputs:
+      cache_snapshot: ${{ steps.snapshot.outputs.cache_snapshot }}
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Snapshot cache inventory
+        id: snapshot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B kit/confinement/macos_public_audit.py rust-toolchain-snapshot
+
+  macos-rust-toolchain-smoke--macos-rust-toolchain-smoke:
+    name: "macos-rust-toolchain-smoke--macos-rust-toolchain-smoke"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-rust-toolchain-smoke' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection", "macos-rust-toolchain-smoke--macos-rust-toolchain-snapshot"]
+    runs-on: macos-15
+    timeout-minutes: 35
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      CI_WORKSPACE: ${{ github.workspace }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Validate source-free control tree
+        run: |
+          set -euo pipefail
+          python3 -B kit/bootstrap/test_policy.py
+          python3 -B kit/bootstrap/test_public_tree.py
+          /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 -I -S -B -m unittest discover -s kit/confinement -p "test_macos*.py"
+          python3 -B kit/bootstrap/check_candidate.py --root "$CI_WORKSPACE" --pool platform --sha "$CI_SHA"
+      - name: Run source-free reviewed build smoke
+        run: |
+          set -euo pipefail
+          if [[ -z "${ImageOS:-}" || -z "${ImageVersion:-}" ]]; then
+            exit 1
+          fi
+          sudo -n -- env -i \
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            LANG=C \
+            LC_ALL=C \
+            CI_EVENT_NAME="$CI_EVENT_NAME" \
+            CI_REF="$CI_REF" \
+            CI_REPOSITORY="$CI_REPOSITORY" \
+            CI_SERVER_URL="$CI_SERVER_URL" \
+            CI_SHA="$CI_SHA" \
+            CI_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            ImageOS="$ImageOS" \
+            ImageVersion="$ImageVersion" \
+            RUNNER_HOME="$HOME" \
+            RUNNER_TEMP="$RUNNER_TEMP" \
+            CI_WORKSPACE="$CI_WORKSPACE" \
+            PYTHONDONTWRITEBYTECODE=1 \
+            /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 -I -S -B kit/confinement/macos_reviewed_build.py --control-sha "$CI_SHA"
+      - name: Run source-free Rust toolchain smoke
+        run: |
+          set -euo pipefail
+          rust_marker_prefix="KD-RUST-"
+          rust_success_prefix="${rust_marker_prefix}SMOKE "
+          rust_refusal_prefix="${rust_marker_prefix}REFUSAL reason="
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ \
+            || ! "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,18}$ \
+            || ! "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,18}$ ]]; then
+            printf '%s%s\n' "$rust_refusal_prefix" "invalid_input"
+            exit 1
+          fi
+          if [[ -z "${RUNNER_TEMP:-}" || "$RUNNER_TEMP" != /* || -z "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            printf '%s%s\n' "$rust_refusal_prefix" "runner_unavailable"
+            exit 1
+          fi
+          if ! capture_dir="$(/usr/bin/mktemp -d "${RUNNER_TEMP%/}/rust-toolchain-smoke.XXXXXX" 2>/dev/null)"; then
+            printf '%s%s\n' "$rust_refusal_prefix" "runner_unavailable"
+            exit 1
+          fi
+          stdout_file="$capture_dir/stdout"
+          stderr_file="$capture_dir/stderr"
+          validated_file="$capture_dir/validated"
+          validator_stderr_file="$capture_dir/validator-stderr"
+          trap '/bin/rm -rf "$capture_dir" 2>/dev/null' EXIT
+          : >"$stdout_file"
+          : >"$stderr_file"
+          set +e
+          sudo -n -- /usr/bin/env -i \
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            LANG=C \
+            LC_ALL=C \
+            RUNNER_TEMP="$RUNNER_TEMP" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            /bin/sh -c '
+              exec /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 \
+                -I -S -B kit/confinement/macos_rust_toolchain.py --control-sha "$3" \
+                >"$1" 2>"$2"
+            ' sh "$stdout_file" "$stderr_file" "$CI_SHA"
+          status=$?
+          set -e
+          if [[ "$status" -ne 0 ]]; then
+            printf '%s%s\n' "$rust_refusal_prefix" "smoke_failed"
+            exit 1
+          fi
+          set +e
+          /usr/bin/env -i \
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            LANG=C \
+            LC_ALL=C \
+            CI_SHA="$CI_SHA" \
+            GITHUB_SHA="$GITHUB_SHA" \
+            GITHUB_REPOSITORY="$CI_REPOSITORY" \
+            GITHUB_EVENT_NAME="$CI_EVENT_NAME" \
+            GITHUB_REF="$CI_REF" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 -I -S -B kit/confinement/macos_public_audit.py rust-toolchain-publish \
+            <"$stdout_file" >"$validated_file" 2>"$validator_stderr_file"
+          validator_status=$?
+          set -e
+          if [[ "$validator_status" -ne 0 ]]; then
+            printf '%s%s\n' "$rust_refusal_prefix" "capture_invalid"
+            exit 1
+          fi
+          if [[ ! -f "$validated_file" || ! -r "$validated_file" \
+            || "$(/usr/bin/wc -l < "$validated_file" 2>/dev/null)" -ne 1 \
+            || "$(/usr/bin/wc -c < "$validated_file" 2>/dev/null)" -gt 16384 ]]; then
+            printf '%s%s\n' "$rust_refusal_prefix" "capture_invalid"
+            exit 1
+          fi
+          IFS= read -r receipt_line < "$validated_file" || {
+            printf '%s%s\n' "$rust_refusal_prefix" "capture_invalid"
+            exit 1
+          }
+          if [[ "$receipt_line" != "${rust_success_prefix}"* ]]; then
+            printf '%s%s\n' "$rust_refusal_prefix" "capture_invalid"
+            exit 1
+          fi
+          if ! /bin/rm -rf "$capture_dir" 2>/dev/null; then
+            printf '%s%s\n' "$rust_refusal_prefix" "cleanup_incomplete"
+            exit 1
+          fi
+          trap - EXIT
+          if ! printf '%s\n' "$receipt_line" 2>/dev/null >> "$GITHUB_STEP_SUMMARY"; then
+            printf '%s%s\n' "$rust_refusal_prefix" "runner_unavailable"
+            exit 1
+          fi
+          printf '%s\n' "$receipt_line"
+      - name: Write trusted summary visibility control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ \
+            || ! "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,18}$ \
+            || ! "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,18}$ ]]; then
+            exit 1
+          fi
+          if [[ -z "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            exit 1
+          fi
+          summary_prefix="macos-summary-"
+          summary_line="${summary_prefix}control=trusted-write schema=1 control-sha=$CI_SHA run-id=$GITHUB_RUN_ID run-attempt=$GITHUB_RUN_ATTEMPT"
+          printf '%s\n' "$summary_line" 2>/dev/null >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$summary_line"
+
+  macos-rust-toolchain-smoke--macos-rust-toolchain-audit:
+    name: "macos-rust-toolchain-smoke--macos-rust-toolchain-audit"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'macos-rust-toolchain-smoke' && (always()) }}
+    needs: ["diagnostic-selection", "macos-rust-toolchain-smoke--macos-rust-toolchain-snapshot", "macos-rust-toolchain-smoke--macos-rust-toolchain-smoke"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      actions: read
+      checks: read
+    env:
+      KD_CACHE_POLICY_MODE: none
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      MACOS_CACHE_SNAPSHOT: ${{ needs.macos-rust-toolchain-smoke--macos-rust-toolchain-snapshot.outputs.cache_snapshot }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          set -euo pipefail
+          if [[ "$CI_EVENT_NAME" != "workflow_dispatch" || "$CI_REF" != "refs/heads/main" ]]; then
+            exit 1
+          fi
+          if [[ "$CI_REPOSITORY" != "keeldock-platform/platform-ci" || "$CI_SERVER_URL" != "https://github.com" ]]; then
+            exit 1
+          fi
+          if [[ ! "$CI_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            exit 1
+          fi
+          git init -q . 2>/dev/null
+          git config core.autocrlf false 2>/dev/null
+          git remote add origin "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" 2>/dev/null
+          git fetch --quiet --no-tags --depth=1 origin "$CI_REF" 2>/dev/null
+          git checkout --quiet --detach FETCH_HEAD 2>/dev/null
+          actual_sha="$(git rev-parse --verify HEAD 2>/dev/null)"
+          if [[ "$actual_sha" != "$CI_SHA" ]]; then
+            exit 1
+          fi
+      - name: Audit public surfaces
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B kit/confinement/macos_public_audit.py rust-toolchain-audit
+
+  windows-attestation-permission-probe--require-reviewed-main:
+    name: "windows-attestation-permission-probe--require-reviewed-main"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-attestation-permission-probe' && (success()) }}
+    needs: ["diagnostic-selection"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require manual dispatch from main
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EVENT_NAME -ne 'workflow_dispatch' -or $env:EVENT_REF -ne 'refs/heads/main') {
+            Write-Output 'probe=refused reason=trigger'
+            exit 1
+          }
+          Write-Output 'probe=ref-check status=passed'
+
+
+  windows-attestation-permission-probe--common-intersection-ubuntu:
+    name: "${{ inputs.diagnostic == 'windows-attestation-permission-probe' && 'windows-attestation-permission-probe--common-intersection-ubuntu-24.04' || 'windows-attestation-permission-probe--common-intersection-ubuntu' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-attestation-permission-probe' && (success()) }}
+    needs: ["diagnostic-selection", "windows-attestation-permission-probe--require-reviewed-main"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    outputs:
+      result: ${{ steps.classify.outputs.result }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PROBE_PROFILE: common-intersection
+      PROBE_RUNNER: ubuntu-24.04
+      PROBE_PREDICATE_TYPE: https://example.invalid/attestation-permission-probe/v1
+      PROBE_SIGNER_WORKFLOW: ${{ github.repository }}/.github/workflows/windows-confinement-diagnostic.yml
+    steps:
+      - name: Create passive synthetic subject
+        id: subject
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $subjectDirectory = Join-Path $env:RUNNER_TEMP 'attestation-permission-probe'
+          [System.IO.Directory]::CreateDirectory($subjectDirectory) | Out-Null
+          $subjectPath = Join-Path $subjectDirectory 'probe.bin'
+          $subjectBytes = [System.Text.Encoding]::ASCII.GetBytes("synthetic permission probe subject v1`n")
+          [System.IO.File]::WriteAllBytes($subjectPath, $subjectBytes)
+
+      - name: Attest synthetic subject
+        id: attest
+        if: steps.subject.outcome == 'success'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+          predicate-type: https://example.invalid/attestation-permission-probe/v1
+          predicate: '{"probe":"source-free-permission-probe-v1"}'
+          push-to-registry: false
+          create-storage-record: false
+          show-summary: false
+
+      - name: Verify exact subject and signature
+        id: verify
+        if: steps.attest.outcome == 'success'
+        continue-on-error: true
+        env:
+          PROBE_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          PROBE_REPOSITORY: ${{ github.repository }}
+          PROBE_SUBJECT: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $failureReason = 'verification'
+          try {
+            if ($env:PROBE_PROFILE -notin @('common-intersection', 'github-guide', 'actions-readme')) { throw 'invalid' }
+            if ($env:PROBE_RUNNER -notin @('ubuntu-24.04', 'windows-2025')) { throw 'invalid' }
+            if ($env:PROBE_REPOSITORY -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'invalid' }
+            if ($env:PROBE_SIGNER_WORKFLOW -ne "$($env:PROBE_REPOSITORY)/.github/workflows/windows-confinement-diagnostic.yml") { throw 'invalid' }
+            if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or [string]::IsNullOrWhiteSpace($env:PROBE_BUNDLE)) { throw 'invalid' }
+            $imageOs = $env:ImageOS
+            $imageVersion = $env:ImageVersion
+            if ($imageOs -notmatch '^[A-Za-z0-9._-]{1,64}$' -or $imageVersion -notmatch '^[A-Za-z0-9._-]{1,64}$') { throw 'invalid' }
+
+            $failureReason = 'subject'
+            $subjectInfo = Get-Item -LiteralPath $env:PROBE_SUBJECT
+            if ($subjectInfo.Length -gt 256) { throw 'invalid' }
+            $subjectDigest = (Get-FileHash -LiteralPath $env:PROBE_SUBJECT -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($subjectDigest -ne 'cf46dd9088c858970cef86ae444af8cf0dec8d4fdcbc36af595220011689a0c8') { throw 'invalid' }
+
+            $failureReason = 'bundle'
+            $bundleInfo = Get-Item -LiteralPath $env:PROBE_BUNDLE
+            if ($bundleInfo.Length -le 0 -or $bundleInfo.Length -gt 1048576) { throw 'invalid' }
+            if ($null -eq (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'invalid' }
+
+            $failureReason = 'verifier'
+            $ghVersionOutput = & gh version 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'invalid' }
+            $ghVersionLine = $ghVersionOutput | Select-Object -First 1
+            if ($ghVersionLine -notmatch '^gh version ([0-9]+\.[0-9]+\.[0-9]+)(\s|$)') { throw 'invalid' }
+            $ghVersion = $Matches[1]
+
+            $failureReason = 'signature-verification'
+            & gh attestation verify $env:PROBE_SUBJECT `
+              --bundle $env:PROBE_BUNDLE `
+              --repo $env:PROBE_REPOSITORY `
+              --signer-workflow $env:PROBE_SIGNER_WORKFLOW `
+              --predicate-type $env:PROBE_PREDICATE_TYPE `
+              --cert-oidc-issuer https://token.actions.githubusercontent.com `
+              --deny-self-hosted-runners
+            if ($LASTEXITCODE -ne 0) { throw 'unverified' }
+          } catch {
+            $verificationResult = if ($failureReason -eq 'signature-verification') { 'unverified' } else { 'error' }
+            "result=$verificationResult" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+            Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$verificationResult reason=$failureReason"
+            exit 1
+          }
+          "result=verified" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=verified image=$imageOs image_version=$imageVersion verifier=gh-$ghVersion subject=sha256:$subjectDigest"
+
+      - name: Classify probe outcome
+        id: classify
+        if: always()
+        env:
+          SUBJECT_OUTCOME: ${{ steps.subject.outcome }}
+          ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          VERIFY_RESULT: ${{ steps.verify.outputs.result }}
+        run: |
+          $result = 'error'
+          if ($env:SUBJECT_OUTCOME -eq 'success') {
+            if ($env:ATTEST_OUTCOME -eq 'failure') {
+              $result = 'unverified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'verified' -and $env:VERIFY_OUTCOME -eq 'success') {
+              $result = 'verified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'unverified') {
+              $result = 'unverified'
+            }
+          }
+          "result=$result" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=outcome profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$result"
+
+
+  windows-attestation-permission-probe--common-intersection-windows:
+    name: "${{ inputs.diagnostic == 'windows-attestation-permission-probe' && 'windows-attestation-permission-probe--common-intersection-windows-2025' || 'windows-attestation-permission-probe--common-intersection-windows' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-attestation-permission-probe' && (success()) }}
+    needs: ["diagnostic-selection", "windows-attestation-permission-probe--require-reviewed-main"]
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    outputs:
+      result: ${{ steps.classify.outputs.result }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PROBE_PROFILE: common-intersection
+      PROBE_RUNNER: windows-2025
+      PROBE_PREDICATE_TYPE: https://example.invalid/attestation-permission-probe/v1
+      PROBE_SIGNER_WORKFLOW: ${{ github.repository }}/.github/workflows/windows-confinement-diagnostic.yml
+    steps:
+      - name: Create passive synthetic subject
+        id: subject
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $subjectDirectory = Join-Path $env:RUNNER_TEMP 'attestation-permission-probe'
+          [System.IO.Directory]::CreateDirectory($subjectDirectory) | Out-Null
+          $subjectPath = Join-Path $subjectDirectory 'probe.bin'
+          $subjectBytes = [System.Text.Encoding]::ASCII.GetBytes("synthetic permission probe subject v1`n")
+          [System.IO.File]::WriteAllBytes($subjectPath, $subjectBytes)
+
+      - name: Attest synthetic subject
+        id: attest
+        if: steps.subject.outcome == 'success'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+          predicate-type: https://example.invalid/attestation-permission-probe/v1
+          predicate: '{"probe":"source-free-permission-probe-v1"}'
+          push-to-registry: false
+          create-storage-record: false
+          show-summary: false
+
+      - name: Verify exact subject and signature
+        id: verify
+        if: steps.attest.outcome == 'success'
+        continue-on-error: true
+        env:
+          PROBE_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          PROBE_REPOSITORY: ${{ github.repository }}
+          PROBE_SUBJECT: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $failureReason = 'verification'
+          try {
+            if ($env:PROBE_PROFILE -notin @('common-intersection', 'github-guide', 'actions-readme')) { throw 'invalid' }
+            if ($env:PROBE_RUNNER -notin @('ubuntu-24.04', 'windows-2025')) { throw 'invalid' }
+            if ($env:PROBE_REPOSITORY -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'invalid' }
+            if ($env:PROBE_SIGNER_WORKFLOW -ne "$($env:PROBE_REPOSITORY)/.github/workflows/windows-confinement-diagnostic.yml") { throw 'invalid' }
+            if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or [string]::IsNullOrWhiteSpace($env:PROBE_BUNDLE)) { throw 'invalid' }
+            $imageOs = $env:ImageOS
+            $imageVersion = $env:ImageVersion
+            if ($imageOs -notmatch '^[A-Za-z0-9._-]{1,64}$' -or $imageVersion -notmatch '^[A-Za-z0-9._-]{1,64}$') { throw 'invalid' }
+
+            $failureReason = 'subject'
+            $subjectInfo = Get-Item -LiteralPath $env:PROBE_SUBJECT
+            if ($subjectInfo.Length -gt 256) { throw 'invalid' }
+            $subjectDigest = (Get-FileHash -LiteralPath $env:PROBE_SUBJECT -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($subjectDigest -ne 'cf46dd9088c858970cef86ae444af8cf0dec8d4fdcbc36af595220011689a0c8') { throw 'invalid' }
+
+            $failureReason = 'bundle'
+            $bundleInfo = Get-Item -LiteralPath $env:PROBE_BUNDLE
+            if ($bundleInfo.Length -le 0 -or $bundleInfo.Length -gt 1048576) { throw 'invalid' }
+            if ($null -eq (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'invalid' }
+
+            $failureReason = 'verifier'
+            $ghVersionOutput = & gh version 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'invalid' }
+            $ghVersionLine = $ghVersionOutput | Select-Object -First 1
+            if ($ghVersionLine -notmatch '^gh version ([0-9]+\.[0-9]+\.[0-9]+)(\s|$)') { throw 'invalid' }
+            $ghVersion = $Matches[1]
+
+            $failureReason = 'signature-verification'
+            & gh attestation verify $env:PROBE_SUBJECT `
+              --bundle $env:PROBE_BUNDLE `
+              --repo $env:PROBE_REPOSITORY `
+              --signer-workflow $env:PROBE_SIGNER_WORKFLOW `
+              --predicate-type $env:PROBE_PREDICATE_TYPE `
+              --cert-oidc-issuer https://token.actions.githubusercontent.com `
+              --deny-self-hosted-runners
+            if ($LASTEXITCODE -ne 0) { throw 'unverified' }
+          } catch {
+            $verificationResult = if ($failureReason -eq 'signature-verification') { 'unverified' } else { 'error' }
+            "result=$verificationResult" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+            Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$verificationResult reason=$failureReason"
+            exit 1
+          }
+          "result=verified" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=verified image=$imageOs image_version=$imageVersion verifier=gh-$ghVersion subject=sha256:$subjectDigest"
+
+      - name: Classify probe outcome
+        id: classify
+        if: always()
+        env:
+          SUBJECT_OUTCOME: ${{ steps.subject.outcome }}
+          ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          VERIFY_RESULT: ${{ steps.verify.outputs.result }}
+        run: |
+          $result = 'error'
+          if ($env:SUBJECT_OUTCOME -eq 'success') {
+            if ($env:ATTEST_OUTCOME -eq 'failure') {
+              $result = 'unverified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'verified' -and $env:VERIFY_OUTCOME -eq 'success') {
+              $result = 'verified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'unverified') {
+              $result = 'unverified'
+            }
+          }
+          "result=$result" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=outcome profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$result"
+
+
+  windows-attestation-permission-probe--github-guide-ubuntu:
+    name: "${{ inputs.diagnostic == 'windows-attestation-permission-probe' && 'windows-attestation-permission-probe--github-guide-ubuntu-24.04' || 'windows-attestation-permission-probe--github-guide-ubuntu' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-attestation-permission-probe' && (success()) }}
+    needs: ["diagnostic-selection", "windows-attestation-permission-probe--require-reviewed-main"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    outputs:
+      result: ${{ steps.classify.outputs.result }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PROBE_PROFILE: github-guide
+      PROBE_RUNNER: ubuntu-24.04
+      PROBE_PREDICATE_TYPE: https://example.invalid/attestation-permission-probe/v1
+      PROBE_SIGNER_WORKFLOW: ${{ github.repository }}/.github/workflows/windows-confinement-diagnostic.yml
+    steps:
+      - name: Create passive synthetic subject
+        id: subject
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $subjectDirectory = Join-Path $env:RUNNER_TEMP 'attestation-permission-probe'
+          [System.IO.Directory]::CreateDirectory($subjectDirectory) | Out-Null
+          $subjectPath = Join-Path $subjectDirectory 'probe.bin'
+          $subjectBytes = [System.Text.Encoding]::ASCII.GetBytes("synthetic permission probe subject v1`n")
+          [System.IO.File]::WriteAllBytes($subjectPath, $subjectBytes)
+
+      - name: Attest synthetic subject
+        id: attest
+        if: steps.subject.outcome == 'success'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+          predicate-type: https://example.invalid/attestation-permission-probe/v1
+          predicate: '{"probe":"source-free-permission-probe-v1"}'
+          push-to-registry: false
+          create-storage-record: false
+          show-summary: false
+
+      - name: Verify exact subject and signature
+        id: verify
+        if: steps.attest.outcome == 'success'
+        continue-on-error: true
+        env:
+          PROBE_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          PROBE_REPOSITORY: ${{ github.repository }}
+          PROBE_SUBJECT: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $failureReason = 'verification'
+          try {
+            if ($env:PROBE_PROFILE -notin @('common-intersection', 'github-guide', 'actions-readme')) { throw 'invalid' }
+            if ($env:PROBE_RUNNER -notin @('ubuntu-24.04', 'windows-2025')) { throw 'invalid' }
+            if ($env:PROBE_REPOSITORY -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'invalid' }
+            if ($env:PROBE_SIGNER_WORKFLOW -ne "$($env:PROBE_REPOSITORY)/.github/workflows/windows-confinement-diagnostic.yml") { throw 'invalid' }
+            if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or [string]::IsNullOrWhiteSpace($env:PROBE_BUNDLE)) { throw 'invalid' }
+            $imageOs = $env:ImageOS
+            $imageVersion = $env:ImageVersion
+            if ($imageOs -notmatch '^[A-Za-z0-9._-]{1,64}$' -or $imageVersion -notmatch '^[A-Za-z0-9._-]{1,64}$') { throw 'invalid' }
+
+            $failureReason = 'subject'
+            $subjectInfo = Get-Item -LiteralPath $env:PROBE_SUBJECT
+            if ($subjectInfo.Length -gt 256) { throw 'invalid' }
+            $subjectDigest = (Get-FileHash -LiteralPath $env:PROBE_SUBJECT -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($subjectDigest -ne 'cf46dd9088c858970cef86ae444af8cf0dec8d4fdcbc36af595220011689a0c8') { throw 'invalid' }
+
+            $failureReason = 'bundle'
+            $bundleInfo = Get-Item -LiteralPath $env:PROBE_BUNDLE
+            if ($bundleInfo.Length -le 0 -or $bundleInfo.Length -gt 1048576) { throw 'invalid' }
+            if ($null -eq (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'invalid' }
+
+            $failureReason = 'verifier'
+            $ghVersionOutput = & gh version 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'invalid' }
+            $ghVersionLine = $ghVersionOutput | Select-Object -First 1
+            if ($ghVersionLine -notmatch '^gh version ([0-9]+\.[0-9]+\.[0-9]+)(\s|$)') { throw 'invalid' }
+            $ghVersion = $Matches[1]
+
+            $failureReason = 'signature-verification'
+            & gh attestation verify $env:PROBE_SUBJECT `
+              --bundle $env:PROBE_BUNDLE `
+              --repo $env:PROBE_REPOSITORY `
+              --signer-workflow $env:PROBE_SIGNER_WORKFLOW `
+              --predicate-type $env:PROBE_PREDICATE_TYPE `
+              --cert-oidc-issuer https://token.actions.githubusercontent.com `
+              --deny-self-hosted-runners
+            if ($LASTEXITCODE -ne 0) { throw 'unverified' }
+          } catch {
+            $verificationResult = if ($failureReason -eq 'signature-verification') { 'unverified' } else { 'error' }
+            "result=$verificationResult" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+            Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$verificationResult reason=$failureReason"
+            exit 1
+          }
+          "result=verified" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=verified image=$imageOs image_version=$imageVersion verifier=gh-$ghVersion subject=sha256:$subjectDigest"
+
+      - name: Classify probe outcome
+        id: classify
+        if: always()
+        env:
+          SUBJECT_OUTCOME: ${{ steps.subject.outcome }}
+          ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          VERIFY_RESULT: ${{ steps.verify.outputs.result }}
+        run: |
+          $result = 'error'
+          if ($env:SUBJECT_OUTCOME -eq 'success') {
+            if ($env:ATTEST_OUTCOME -eq 'failure') {
+              $result = 'unverified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'verified' -and $env:VERIFY_OUTCOME -eq 'success') {
+              $result = 'verified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'unverified') {
+              $result = 'unverified'
+            }
+          }
+          "result=$result" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=outcome profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$result"
+
+
+  windows-attestation-permission-probe--github-guide-windows:
+    name: "${{ inputs.diagnostic == 'windows-attestation-permission-probe' && 'windows-attestation-permission-probe--github-guide-windows-2025' || 'windows-attestation-permission-probe--github-guide-windows' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-attestation-permission-probe' && (success()) }}
+    needs: ["diagnostic-selection", "windows-attestation-permission-probe--require-reviewed-main"]
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    outputs:
+      result: ${{ steps.classify.outputs.result }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PROBE_PROFILE: github-guide
+      PROBE_RUNNER: windows-2025
+      PROBE_PREDICATE_TYPE: https://example.invalid/attestation-permission-probe/v1
+      PROBE_SIGNER_WORKFLOW: ${{ github.repository }}/.github/workflows/windows-confinement-diagnostic.yml
+    steps:
+      - name: Create passive synthetic subject
+        id: subject
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $subjectDirectory = Join-Path $env:RUNNER_TEMP 'attestation-permission-probe'
+          [System.IO.Directory]::CreateDirectory($subjectDirectory) | Out-Null
+          $subjectPath = Join-Path $subjectDirectory 'probe.bin'
+          $subjectBytes = [System.Text.Encoding]::ASCII.GetBytes("synthetic permission probe subject v1`n")
+          [System.IO.File]::WriteAllBytes($subjectPath, $subjectBytes)
+
+      - name: Attest synthetic subject
+        id: attest
+        if: steps.subject.outcome == 'success'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+          predicate-type: https://example.invalid/attestation-permission-probe/v1
+          predicate: '{"probe":"source-free-permission-probe-v1"}'
+          push-to-registry: false
+          create-storage-record: false
+          show-summary: false
+
+      - name: Verify exact subject and signature
+        id: verify
+        if: steps.attest.outcome == 'success'
+        continue-on-error: true
+        env:
+          PROBE_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          PROBE_REPOSITORY: ${{ github.repository }}
+          PROBE_SUBJECT: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $failureReason = 'verification'
+          try {
+            if ($env:PROBE_PROFILE -notin @('common-intersection', 'github-guide', 'actions-readme')) { throw 'invalid' }
+            if ($env:PROBE_RUNNER -notin @('ubuntu-24.04', 'windows-2025')) { throw 'invalid' }
+            if ($env:PROBE_REPOSITORY -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'invalid' }
+            if ($env:PROBE_SIGNER_WORKFLOW -ne "$($env:PROBE_REPOSITORY)/.github/workflows/windows-confinement-diagnostic.yml") { throw 'invalid' }
+            if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or [string]::IsNullOrWhiteSpace($env:PROBE_BUNDLE)) { throw 'invalid' }
+            $imageOs = $env:ImageOS
+            $imageVersion = $env:ImageVersion
+            if ($imageOs -notmatch '^[A-Za-z0-9._-]{1,64}$' -or $imageVersion -notmatch '^[A-Za-z0-9._-]{1,64}$') { throw 'invalid' }
+
+            $failureReason = 'subject'
+            $subjectInfo = Get-Item -LiteralPath $env:PROBE_SUBJECT
+            if ($subjectInfo.Length -gt 256) { throw 'invalid' }
+            $subjectDigest = (Get-FileHash -LiteralPath $env:PROBE_SUBJECT -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($subjectDigest -ne 'cf46dd9088c858970cef86ae444af8cf0dec8d4fdcbc36af595220011689a0c8') { throw 'invalid' }
+
+            $failureReason = 'bundle'
+            $bundleInfo = Get-Item -LiteralPath $env:PROBE_BUNDLE
+            if ($bundleInfo.Length -le 0 -or $bundleInfo.Length -gt 1048576) { throw 'invalid' }
+            if ($null -eq (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'invalid' }
+
+            $failureReason = 'verifier'
+            $ghVersionOutput = & gh version 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'invalid' }
+            $ghVersionLine = $ghVersionOutput | Select-Object -First 1
+            if ($ghVersionLine -notmatch '^gh version ([0-9]+\.[0-9]+\.[0-9]+)(\s|$)') { throw 'invalid' }
+            $ghVersion = $Matches[1]
+
+            $failureReason = 'signature-verification'
+            & gh attestation verify $env:PROBE_SUBJECT `
+              --bundle $env:PROBE_BUNDLE `
+              --repo $env:PROBE_REPOSITORY `
+              --signer-workflow $env:PROBE_SIGNER_WORKFLOW `
+              --predicate-type $env:PROBE_PREDICATE_TYPE `
+              --cert-oidc-issuer https://token.actions.githubusercontent.com `
+              --deny-self-hosted-runners
+            if ($LASTEXITCODE -ne 0) { throw 'unverified' }
+          } catch {
+            $verificationResult = if ($failureReason -eq 'signature-verification') { 'unverified' } else { 'error' }
+            "result=$verificationResult" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+            Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$verificationResult reason=$failureReason"
+            exit 1
+          }
+          "result=verified" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=verified image=$imageOs image_version=$imageVersion verifier=gh-$ghVersion subject=sha256:$subjectDigest"
+
+      - name: Classify probe outcome
+        id: classify
+        if: always()
+        env:
+          SUBJECT_OUTCOME: ${{ steps.subject.outcome }}
+          ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          VERIFY_RESULT: ${{ steps.verify.outputs.result }}
+        run: |
+          $result = 'error'
+          if ($env:SUBJECT_OUTCOME -eq 'success') {
+            if ($env:ATTEST_OUTCOME -eq 'failure') {
+              $result = 'unverified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'verified' -and $env:VERIFY_OUTCOME -eq 'success') {
+              $result = 'verified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'unverified') {
+              $result = 'unverified'
+            }
+          }
+          "result=$result" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=outcome profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$result"
+
+
+  windows-attestation-permission-probe--actions-readme-ubuntu:
+    name: "${{ inputs.diagnostic == 'windows-attestation-permission-probe' && 'windows-attestation-permission-probe--actions-readme-ubuntu-24.04' || 'windows-attestation-permission-probe--actions-readme-ubuntu' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-attestation-permission-probe' && (success()) }}
+    needs: ["diagnostic-selection", "windows-attestation-permission-probe--require-reviewed-main"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    outputs:
+      result: ${{ steps.classify.outputs.result }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PROBE_PROFILE: actions-readme
+      PROBE_RUNNER: ubuntu-24.04
+      PROBE_PREDICATE_TYPE: https://example.invalid/attestation-permission-probe/v1
+      PROBE_SIGNER_WORKFLOW: ${{ github.repository }}/.github/workflows/windows-confinement-diagnostic.yml
+    steps:
+      - name: Create passive synthetic subject
+        id: subject
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $subjectDirectory = Join-Path $env:RUNNER_TEMP 'attestation-permission-probe'
+          [System.IO.Directory]::CreateDirectory($subjectDirectory) | Out-Null
+          $subjectPath = Join-Path $subjectDirectory 'probe.bin'
+          $subjectBytes = [System.Text.Encoding]::ASCII.GetBytes("synthetic permission probe subject v1`n")
+          [System.IO.File]::WriteAllBytes($subjectPath, $subjectBytes)
+
+      - name: Attest synthetic subject
+        id: attest
+        if: steps.subject.outcome == 'success'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+          predicate-type: https://example.invalid/attestation-permission-probe/v1
+          predicate: '{"probe":"source-free-permission-probe-v1"}'
+          push-to-registry: false
+          create-storage-record: false
+          show-summary: false
+
+      - name: Verify exact subject and signature
+        id: verify
+        if: steps.attest.outcome == 'success'
+        continue-on-error: true
+        env:
+          PROBE_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          PROBE_REPOSITORY: ${{ github.repository }}
+          PROBE_SUBJECT: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $failureReason = 'verification'
+          try {
+            if ($env:PROBE_PROFILE -notin @('common-intersection', 'github-guide', 'actions-readme')) { throw 'invalid' }
+            if ($env:PROBE_RUNNER -notin @('ubuntu-24.04', 'windows-2025')) { throw 'invalid' }
+            if ($env:PROBE_REPOSITORY -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'invalid' }
+            if ($env:PROBE_SIGNER_WORKFLOW -ne "$($env:PROBE_REPOSITORY)/.github/workflows/windows-confinement-diagnostic.yml") { throw 'invalid' }
+            if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or [string]::IsNullOrWhiteSpace($env:PROBE_BUNDLE)) { throw 'invalid' }
+            $imageOs = $env:ImageOS
+            $imageVersion = $env:ImageVersion
+            if ($imageOs -notmatch '^[A-Za-z0-9._-]{1,64}$' -or $imageVersion -notmatch '^[A-Za-z0-9._-]{1,64}$') { throw 'invalid' }
+
+            $failureReason = 'subject'
+            $subjectInfo = Get-Item -LiteralPath $env:PROBE_SUBJECT
+            if ($subjectInfo.Length -gt 256) { throw 'invalid' }
+            $subjectDigest = (Get-FileHash -LiteralPath $env:PROBE_SUBJECT -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($subjectDigest -ne 'cf46dd9088c858970cef86ae444af8cf0dec8d4fdcbc36af595220011689a0c8') { throw 'invalid' }
+
+            $failureReason = 'bundle'
+            $bundleInfo = Get-Item -LiteralPath $env:PROBE_BUNDLE
+            if ($bundleInfo.Length -le 0 -or $bundleInfo.Length -gt 1048576) { throw 'invalid' }
+            if ($null -eq (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'invalid' }
+
+            $failureReason = 'verifier'
+            $ghVersionOutput = & gh version 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'invalid' }
+            $ghVersionLine = $ghVersionOutput | Select-Object -First 1
+            if ($ghVersionLine -notmatch '^gh version ([0-9]+\.[0-9]+\.[0-9]+)(\s|$)') { throw 'invalid' }
+            $ghVersion = $Matches[1]
+
+            $failureReason = 'signature-verification'
+            & gh attestation verify $env:PROBE_SUBJECT `
+              --bundle $env:PROBE_BUNDLE `
+              --repo $env:PROBE_REPOSITORY `
+              --signer-workflow $env:PROBE_SIGNER_WORKFLOW `
+              --predicate-type $env:PROBE_PREDICATE_TYPE `
+              --cert-oidc-issuer https://token.actions.githubusercontent.com `
+              --deny-self-hosted-runners
+            if ($LASTEXITCODE -ne 0) { throw 'unverified' }
+          } catch {
+            $verificationResult = if ($failureReason -eq 'signature-verification') { 'unverified' } else { 'error' }
+            "result=$verificationResult" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+            Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$verificationResult reason=$failureReason"
+            exit 1
+          }
+          "result=verified" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=verified image=$imageOs image_version=$imageVersion verifier=gh-$ghVersion subject=sha256:$subjectDigest"
+
+      - name: Classify probe outcome
+        id: classify
+        if: always()
+        env:
+          SUBJECT_OUTCOME: ${{ steps.subject.outcome }}
+          ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          VERIFY_RESULT: ${{ steps.verify.outputs.result }}
+        run: |
+          $result = 'error'
+          if ($env:SUBJECT_OUTCOME -eq 'success') {
+            if ($env:ATTEST_OUTCOME -eq 'failure') {
+              $result = 'unverified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'verified' -and $env:VERIFY_OUTCOME -eq 'success') {
+              $result = 'verified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'unverified') {
+              $result = 'unverified'
+            }
+          }
+          "result=$result" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=outcome profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$result"
+
+
+  windows-attestation-permission-probe--actions-readme-windows:
+    name: "${{ inputs.diagnostic == 'windows-attestation-permission-probe' && 'windows-attestation-permission-probe--actions-readme-windows-2025' || 'windows-attestation-permission-probe--actions-readme-windows' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-attestation-permission-probe' && (success()) }}
+    needs: ["diagnostic-selection", "windows-attestation-permission-probe--require-reviewed-main"]
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    outputs:
+      result: ${{ steps.classify.outputs.result }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PROBE_PROFILE: actions-readme
+      PROBE_RUNNER: windows-2025
+      PROBE_PREDICATE_TYPE: https://example.invalid/attestation-permission-probe/v1
+      PROBE_SIGNER_WORKFLOW: ${{ github.repository }}/.github/workflows/windows-confinement-diagnostic.yml
+    steps:
+      - name: Create passive synthetic subject
+        id: subject
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $subjectDirectory = Join-Path $env:RUNNER_TEMP 'attestation-permission-probe'
+          [System.IO.Directory]::CreateDirectory($subjectDirectory) | Out-Null
+          $subjectPath = Join-Path $subjectDirectory 'probe.bin'
+          $subjectBytes = [System.Text.Encoding]::ASCII.GetBytes("synthetic permission probe subject v1`n")
+          [System.IO.File]::WriteAllBytes($subjectPath, $subjectBytes)
+
+      - name: Attest synthetic subject
+        id: attest
+        if: steps.subject.outcome == 'success'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+          predicate-type: https://example.invalid/attestation-permission-probe/v1
+          predicate: '{"probe":"source-free-permission-probe-v1"}'
+          push-to-registry: false
+          create-storage-record: false
+          show-summary: false
+
+      - name: Verify exact subject and signature
+        id: verify
+        if: steps.attest.outcome == 'success'
+        continue-on-error: true
+        env:
+          PROBE_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          PROBE_REPOSITORY: ${{ github.repository }}
+          PROBE_SUBJECT: ${{ runner.temp }}/attestation-permission-probe/probe.bin
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $failureReason = 'verification'
+          try {
+            if ($env:PROBE_PROFILE -notin @('common-intersection', 'github-guide', 'actions-readme')) { throw 'invalid' }
+            if ($env:PROBE_RUNNER -notin @('ubuntu-24.04', 'windows-2025')) { throw 'invalid' }
+            if ($env:PROBE_REPOSITORY -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'invalid' }
+            if ($env:PROBE_SIGNER_WORKFLOW -ne "$($env:PROBE_REPOSITORY)/.github/workflows/windows-confinement-diagnostic.yml") { throw 'invalid' }
+            if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or [string]::IsNullOrWhiteSpace($env:PROBE_BUNDLE)) { throw 'invalid' }
+            $imageOs = $env:ImageOS
+            $imageVersion = $env:ImageVersion
+            if ($imageOs -notmatch '^[A-Za-z0-9._-]{1,64}$' -or $imageVersion -notmatch '^[A-Za-z0-9._-]{1,64}$') { throw 'invalid' }
+
+            $failureReason = 'subject'
+            $subjectInfo = Get-Item -LiteralPath $env:PROBE_SUBJECT
+            if ($subjectInfo.Length -gt 256) { throw 'invalid' }
+            $subjectDigest = (Get-FileHash -LiteralPath $env:PROBE_SUBJECT -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($subjectDigest -ne 'cf46dd9088c858970cef86ae444af8cf0dec8d4fdcbc36af595220011689a0c8') { throw 'invalid' }
+
+            $failureReason = 'bundle'
+            $bundleInfo = Get-Item -LiteralPath $env:PROBE_BUNDLE
+            if ($bundleInfo.Length -le 0 -or $bundleInfo.Length -gt 1048576) { throw 'invalid' }
+            if ($null -eq (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'invalid' }
+
+            $failureReason = 'verifier'
+            $ghVersionOutput = & gh version 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'invalid' }
+            $ghVersionLine = $ghVersionOutput | Select-Object -First 1
+            if ($ghVersionLine -notmatch '^gh version ([0-9]+\.[0-9]+\.[0-9]+)(\s|$)') { throw 'invalid' }
+            $ghVersion = $Matches[1]
+
+            $failureReason = 'signature-verification'
+            & gh attestation verify $env:PROBE_SUBJECT `
+              --bundle $env:PROBE_BUNDLE `
+              --repo $env:PROBE_REPOSITORY `
+              --signer-workflow $env:PROBE_SIGNER_WORKFLOW `
+              --predicate-type $env:PROBE_PREDICATE_TYPE `
+              --cert-oidc-issuer https://token.actions.githubusercontent.com `
+              --deny-self-hosted-runners
+            if ($LASTEXITCODE -ne 0) { throw 'unverified' }
+          } catch {
+            $verificationResult = if ($failureReason -eq 'signature-verification') { 'unverified' } else { 'error' }
+            "result=$verificationResult" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+            Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$verificationResult reason=$failureReason"
+            exit 1
+          }
+          "result=verified" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=verification-result profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=verified image=$imageOs image_version=$imageVersion verifier=gh-$ghVersion subject=sha256:$subjectDigest"
+
+      - name: Classify probe outcome
+        id: classify
+        if: always()
+        env:
+          SUBJECT_OUTCOME: ${{ steps.subject.outcome }}
+          ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          VERIFY_RESULT: ${{ steps.verify.outputs.result }}
+        run: |
+          $result = 'error'
+          if ($env:SUBJECT_OUTCOME -eq 'success') {
+            if ($env:ATTEST_OUTCOME -eq 'failure') {
+              $result = 'unverified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'verified' -and $env:VERIFY_OUTCOME -eq 'success') {
+              $result = 'verified'
+            } elseif ($env:ATTEST_OUTCOME -eq 'success' -and $env:VERIFY_RESULT -eq 'unverified') {
+              $result = 'unverified'
+            }
+          }
+          "result=$result" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Output "probe=outcome profile=$env:PROBE_PROFILE runner=$env:PROBE_RUNNER result=$result"
+
+
+  windows-attestation-permission-probe--compare-probe-results:
+    name: "${{ inputs.diagnostic == 'windows-attestation-permission-probe' && 'windows-attestation-permission-probe--compare-profile-results' || 'windows-attestation-permission-probe--compare-probe-results' }}"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-attestation-permission-probe' && (always()) }}
+    needs: ["diagnostic-selection", "windows-attestation-permission-probe--require-reviewed-main", "windows-attestation-permission-probe--common-intersection-ubuntu", "windows-attestation-permission-probe--common-intersection-windows", "windows-attestation-permission-probe--github-guide-ubuntu", "windows-attestation-permission-probe--github-guide-windows", "windows-attestation-permission-probe--actions-readme-ubuntu", "windows-attestation-permission-probe--actions-readme-windows"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      MAIN_GUARD: ${{ needs.windows-attestation-permission-probe--require-reviewed-main.result }}
+      COMMON_UBUNTU_JOB_RESULT: ${{ needs.windows-attestation-permission-probe--common-intersection-ubuntu.result }}
+      COMMON_WINDOWS_JOB_RESULT: ${{ needs.windows-attestation-permission-probe--common-intersection-windows.result }}
+      GUIDE_UBUNTU_JOB_RESULT: ${{ needs.windows-attestation-permission-probe--github-guide-ubuntu.result }}
+      GUIDE_WINDOWS_JOB_RESULT: ${{ needs.windows-attestation-permission-probe--github-guide-windows.result }}
+      README_UBUNTU_JOB_RESULT: ${{ needs.windows-attestation-permission-probe--actions-readme-ubuntu.result }}
+      README_WINDOWS_JOB_RESULT: ${{ needs.windows-attestation-permission-probe--actions-readme-windows.result }}
+      COMMON_UBUNTU: ${{ needs.windows-attestation-permission-probe--common-intersection-ubuntu.outputs.result }}
+      COMMON_WINDOWS: ${{ needs.windows-attestation-permission-probe--common-intersection-windows.outputs.result }}
+      GUIDE_UBUNTU: ${{ needs.windows-attestation-permission-probe--github-guide-ubuntu.outputs.result }}
+      GUIDE_WINDOWS: ${{ needs.windows-attestation-permission-probe--github-guide-windows.outputs.result }}
+      README_UBUNTU: ${{ needs.windows-attestation-permission-probe--actions-readme-ubuntu.outputs.result }}
+      README_WINDOWS: ${{ needs.windows-attestation-permission-probe--actions-readme-windows.outputs.result }}
+    steps:
+      - name: Refuse comparison after workflow cancellation
+        if: cancelled()
+        run: |
+          Write-Output 'probe=profile-comparison result=blocked reason=workflow-cancelled'
+          exit 1
+      - name: Compare only classified arm results
+        if: ${{ success() && !cancelled() }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:MAIN_GUARD -ne 'success') {
+            Write-Output 'probe=profile-comparison result=blocked reason=main-guard'
+            exit 1
+          }
+          $jobResults = [ordered]@{
+            common_intersection_ubuntu = $env:COMMON_UBUNTU_JOB_RESULT
+            common_intersection_windows = $env:COMMON_WINDOWS_JOB_RESULT
+            github_guide_ubuntu = $env:GUIDE_UBUNTU_JOB_RESULT
+            github_guide_windows = $env:GUIDE_WINDOWS_JOB_RESULT
+            actions_readme_ubuntu = $env:README_UBUNTU_JOB_RESULT
+            actions_readme_windows = $env:README_WINDOWS_JOB_RESULT
+          }
+          foreach ($entry in $jobResults.GetEnumerator()) {
+            if ($entry.Value -ne 'success') {
+              Write-Output 'probe=profile-comparison result=blocked reason=arm-job-not-success'
+              exit 1
+            }
+          }
+          $results = [ordered]@{
+            common_intersection_ubuntu = $env:COMMON_UBUNTU
+            common_intersection_windows = $env:COMMON_WINDOWS
+            github_guide_ubuntu = $env:GUIDE_UBUNTU
+            github_guide_windows = $env:GUIDE_WINDOWS
+            actions_readme_ubuntu = $env:README_UBUNTU
+            actions_readme_windows = $env:README_WINDOWS
+          }
+          foreach ($entry in $results.GetEnumerator()) {
+            if ($entry.Value -notin @('verified', 'unverified', 'error')) {
+              Write-Output 'probe=profile-comparison result=blocked reason=missing-or-invalid-arm-result'
+              exit 1
+            }
+          }
+          Write-Output "probe=profile-comparison common_intersection=$($results.common_intersection_ubuntu)/$($results.common_intersection_windows) github_guide=$($results.github_guide_ubuntu)/$($results.github_guide_windows) actions_readme=$($results.actions_readme_ubuntu)/$($results.actions_readme_windows)"
+          if ($results.Values -contains 'unverified' -or $results.Values -contains 'error') {
+            Write-Output 'probe=profile-comparison result=blocked reason=failed-or-ambiguous-arm'
+            exit 1
+          }
+          if ($results.common_intersection_ubuntu -eq 'verified' -and $results.common_intersection_windows -eq 'verified') {
+            Write-Output 'probe=profile-comparison result=observed profile=common-intersection'
+            exit 0
+          }
+          if ($results.github_guide_ubuntu -eq 'verified' -and $results.github_guide_windows -eq 'verified') {
+            Write-Output 'probe=profile-comparison result=observed profile=github-guide'
+            exit 0
+          }
+          if ($results.actions_readme_ubuntu -eq 'verified' -and $results.actions_readme_windows -eq 'verified') {
+            Write-Output 'probe=profile-comparison result=observed profile=actions-readme'
+            exit 0
+          }
+          Write-Output 'probe=profile-comparison result=blocked reason=no-shared-verified-profile'
+          exit 1
+
+  windows-native-preflight--windows-native-preflight:
+    name: "windows-native-preflight--windows-native-preflight"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-native-preflight' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_REF: ${{ github.ref }}
+      CI_SHA: ${{ github.sha }}
+      CI_SERVER_URL: ${{ github.server_url }}
+      CI_EVENT_NAME: ${{ github.event_name }}
+      CI_WORKSPACE: ${{ github.workspace }}
+    steps:
+      - name: Fetch reviewed main control
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          if ($env:CI_EVENT_NAME -ne 'workflow_dispatch' -or $env:CI_REF -ne 'refs/heads/main') { exit 1 }
+          if ($env:CI_REPOSITORY -ne 'keeldock-platform/platform-ci' -or $env:CI_SERVER_URL -ne 'https://github.com') { exit 1 }
+          if ($env:CI_SHA -notmatch '^[a-f0-9]{40}$') { exit 1 }
+          git init --quiet . 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git config core.autocrlf false 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git remote add origin "$($env:CI_SERVER_URL)/$($env:CI_REPOSITORY).git" 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git fetch --quiet --no-tags --depth=1 origin $env:CI_REF 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git checkout --quiet --detach FETCH_HEAD 2>$null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $actualSha = git rev-parse --verify HEAD 2>$null
+          if ($LASTEXITCODE -ne 0 -or $actualSha.Trim() -ne $env:CI_SHA) { exit 1 }
+      - name: Validate source-free control tree
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -B kit/bootstrap/test_policy.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -B kit/bootstrap/test_public_tree.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -B kit/confinement/test_windows_native_preflight.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -B kit/bootstrap/check_candidate.py --root $env:CI_WORKSPACE --pool platform --sha $env:CI_SHA
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Run source-free native diagnostic
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & kit/confinement/windows_native_preflight.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  windows-confinement-diagnostic--windows-confinement-spike:
+    name: "windows-confinement-diagnostic--windows-confinement-spike"
+    if: ${{ needs.diagnostic-selection.result == 'success' && inputs.diagnostic == 'windows-confinement-diagnostic' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: ["diagnostic-selection"]
     runs-on: windows-2025
     timeout-minutes: 240
     defaults:

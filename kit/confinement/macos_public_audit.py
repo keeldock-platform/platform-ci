@@ -8,6 +8,18 @@ import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bootstrap"))
+from diagnostics import catalog as diagnostic_catalog
+
+
+def _diagnostic_jobs(jobs, mode, run_id, run_attempt, control_sha):
+    try:
+        return diagnostic_catalog.selected_jobs(jobs, mode, dict(
+            run_id=int(run_id), run_attempt=int(run_attempt), head_sha=control_sha))
+    except (ValueError, KeyError, TypeError):
+        _fail("api_schema")
 
 
 REPOSITORY = "keeldock-platform/platform-ci"
@@ -22,27 +34,27 @@ APPROVED_HOST_RELEASE_FIRST_RUNS = {
     ("15.8.2", "20261112.0539.3"): "44446755296",
     ("15.8.2", "20261104.0514.1"): "43275774178",
 }
-WORKFLOW_PATH = ".github/workflows/macos-capability.yml"
-NATIVE_JOB_NAME = "macos-capability"
-REVIEWED_WORKFLOW_PATH = ".github/workflows/macos-reviewed-build.yml"
-REVIEWED_SNAPSHOT_JOB_NAME = "macos-public-snapshot"
-REVIEWED_SMOKE_JOB_NAME = "macos-reviewed-smoke"
-REVIEWED_AUDIT_JOB_NAME = "macos-public-surface-audit"
-RUST_TOOLCHAIN_WORKFLOW_PATH = ".github/workflows/macos-rust-toolchain-smoke.yml"
-RUST_TOOLCHAIN_SNAPSHOT_JOB_NAME = "macos-rust-toolchain-snapshot"
-RUST_TOOLCHAIN_SMOKE_JOB_NAME = "macos-rust-toolchain-smoke"
-RUST_TOOLCHAIN_AUDIT_JOB_NAME = "macos-rust-toolchain-audit"
+WORKFLOW_PATH = ".github/workflows/windows-confinement-diagnostic.yml"
+NATIVE_JOB_NAME = 'macos-capability--macos-capability'
+REVIEWED_WORKFLOW_PATH = ".github/workflows/windows-confinement-diagnostic.yml"
+REVIEWED_SNAPSHOT_JOB_NAME = 'macos-reviewed-build--macos-public-snapshot'
+REVIEWED_SMOKE_JOB_NAME = 'macos-reviewed-build--macos-reviewed-smoke'
+REVIEWED_AUDIT_JOB_NAME = 'macos-reviewed-build--macos-public-surface-audit'
+RUST_TOOLCHAIN_WORKFLOW_PATH = ".github/workflows/windows-confinement-diagnostic.yml"
+RUST_TOOLCHAIN_SNAPSHOT_JOB_NAME = 'macos-rust-toolchain-smoke--macos-rust-toolchain-snapshot'
+RUST_TOOLCHAIN_SMOKE_JOB_NAME = 'macos-rust-toolchain-smoke--macos-rust-toolchain-smoke'
+RUST_TOOLCHAIN_AUDIT_JOB_NAME = 'macos-rust-toolchain-smoke--macos-rust-toolchain-audit'
 CORE_CONTRACT_WORKFLOW_PATH = ".github/workflows/macos-core-contract.yml"
 CORE_CONTRACT_SETTINGS_JOB_NAME = "macos-core-contract-settings"
 CORE_CONTRACT_PRODUCER_JOB_NAME = "macos-core-contract"
 CORE_CONTRACT_AUDIT_JOB_NAME = "macos-core-contract-audit"
-CACHE_PROOF_WORKFLOW_PATH = ".github/workflows/macos-cache-proof.yml"
-CACHE_PROOF_SNAPSHOT_JOB_NAME = "macos-cache-public-snapshot"
-CACHE_PROOF_SEED_JOB_NAME = "macos-cache-seed"
-CACHE_PROOF_POSITIVE_JOB_NAME = "macos-cache-positive"
-CACHE_PROOF_NONE_JOB_NAME = "macos-cache-none-probe"
-CACHE_PROOF_AUDIT_JOB_NAME = "macos-cache-public-audit"
-CACHE_PROOF_CLEANUP_JOB_NAME = "macos-cache-cleanup"
+CACHE_PROOF_WORKFLOW_PATH = ".github/workflows/windows-confinement-diagnostic.yml"
+CACHE_PROOF_SNAPSHOT_JOB_NAME = 'macos-cache-proof--macos-cache-public-snapshot'
+CACHE_PROOF_SEED_JOB_NAME = 'macos-cache-proof--macos-cache-seed'
+CACHE_PROOF_POSITIVE_JOB_NAME = 'macos-cache-proof--macos-cache-positive'
+CACHE_PROOF_NONE_JOB_NAME = 'macos-cache-proof--macos-cache-none-probe'
+CACHE_PROOF_AUDIT_JOB_NAME = 'macos-cache-proof--macos-cache-public-audit'
+CACHE_PROOF_CLEANUP_JOB_NAME = 'macos-cache-proof--macos-cache-cleanup'
 CACHE_PROOF_ACTION_SHA = "3edfce9056124e459a23f683a21433670d47daca"
 CACHE_PROOF_SEED_KEY_PREFIX = "macos-public-cache-seed-v1-"
 CACHE_PROOF_NONE_WRITE_KEY_PREFIX = "macos-public-cache-none-write-v1-"
@@ -1333,6 +1345,7 @@ def _native_job(api, run_id, run_attempt, control_sha):
         + "/attempts/" + run_attempt + "/jobs"
     )
     jobs = _read_counted_collection(api, path, "jobs", 10000, _validate_job_record)
+    jobs = _diagnostic_jobs(jobs, 'macos-capability', run_id, run_attempt, control_sha)
     matches = [job for job in jobs if type(job) is dict and job.get("name") == NATIVE_JOB_NAME]
     if len(matches) != 1:
         _fail("api_schema")
@@ -1345,6 +1358,7 @@ def _reviewed_jobs(api, run_id, run_attempt, control_sha):
         + "/attempts/" + run_attempt + "/jobs"
     )
     jobs = _read_counted_collection(api, path, "jobs", 10000, _validate_job_record)
+    jobs = _diagnostic_jobs(jobs, 'macos-reviewed-build', run_id, run_attempt, control_sha)
     expected_names = {
         REVIEWED_SNAPSHOT_JOB_NAME,
         REVIEWED_SMOKE_JOB_NAME,
@@ -1391,6 +1405,7 @@ def _rust_toolchain_jobs(api, run_id, run_attempt, control_sha):
         + "/attempts/" + run_attempt + "/jobs"
     )
     jobs = _read_counted_collection(api, path, "jobs", 10000, _validate_job_record)
+    jobs = _diagnostic_jobs(jobs, 'macos-rust-toolchain-smoke', run_id, run_attempt, control_sha)
     expected_names = {
         RUST_TOOLCHAIN_SNAPSHOT_JOB_NAME,
         RUST_TOOLCHAIN_SMOKE_JOB_NAME,
@@ -1986,6 +2001,7 @@ def _cache_proof_jobs(api, run_id, run_attempt, control_sha):
         + "/attempts/" + run_attempt + "/jobs"
     )
     jobs = _read_counted_collection(api, path, "jobs", 10000, _validate_job_record)
+    jobs = _diagnostic_jobs(jobs, 'macos-cache-proof', run_id, run_attempt, control_sha)
     required_names = {
         CACHE_PROOF_SNAPSHOT_JOB_NAME,
         CACHE_PROOF_SEED_JOB_NAME,

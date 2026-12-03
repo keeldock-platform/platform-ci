@@ -415,7 +415,10 @@ class DeadlineTests(unittest.TestCase):
                 deadline.create(path, 1, 1, 2, now=time.monotonic() - 5)
 
     def test_workflow_shares_one_deadline_across_tool_setup_e2e_and_runtime_probe(self):
-        workflow = (WORKFLOW_ROOT / ".github/workflows/devlane-synthetic.yml").read_text(encoding="utf-8")
+        workflow = ((
+            WORKFLOW_ROOT
+            / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+        )).read_text(encoding="utf-8")
         start = workflow.index("started_at = time.monotonic()")
         fetch = workflow.index('["git", "-C", workspace, "fetch"')
         create = workflow.index('"create", "--file", deadline_file')

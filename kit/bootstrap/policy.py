@@ -3,6 +3,7 @@ import json
 import re
 import subprocess
 from types import MappingProxyType
+from diagnostics import catalog as diagnostic_catalog
 
 import policy_baselines
 import policy_handoff
@@ -20,9 +21,9 @@ MAX_POLICY_BYTES = 2048
 MAX_RESULT_BYTES = 2048
 MAX_COUNT = 100000
 MAX_DURATION_MS = 86400000
-PLATFORM_POLICY_WORKFLOW_ALLOWLIST = (".github/workflows/desktop-tauri-smoke.yml",)
+PLATFORM_POLICY_WORKFLOW_ALLOWLIST = (diagnostic_catalog.WORKFLOW,)
 PLATFORM_POLICY_WORKFLOW_KINDS = MappingProxyType({
-    ".github/workflows/desktop-tauri-smoke.yml": "desktop-tauri-smoke",
+    diagnostic_catalog.WORKFLOW: "desktop-tauri-smoke",
 })
 DESKTOP_TAURI_SMOKE_WORKFLOW_SHA256 = "66657210c34c3d6ca76b7f224fc9e82b06e68fcea92c21934895e638d7ac70af"
 DESKTOP_TAURI_SMOKE_CHECKOUT_ACTION_SHA = "11bd71901bbe5b1630ceea73d27597364c9af683"
@@ -1443,6 +1444,17 @@ def build_lane_registry(lane_modules, shared_kinds):
 
 
 def validate_workflow_text(text, pool, workflow_kind="public-policy"):
+    if workflow_kind in diagnostic_catalog.MODES:
+        try:
+            text = diagnostic_catalog.executable_reference(
+                diagnostic_catalog.recover(text, workflow_kind))
+        except (ValueError, OSError, KeyError):
+            raise PolicyError("workflow-template-mismatch") from None
+    return validate_original_workflow_text(text, pool, workflow_kind)
+
+
+def validate_original_workflow_text(text, pool, workflow_kind="public-policy"):
+    """Retained exact proof-template enforcer, downstream of consolidated route integrity."""
     if type(text) is not str or type(pool) is not str or pool not in PUBLIC_POOLS:
         raise PolicyError("workflow-input")
     if workflow_kind in FEEDBACK_RETURN_WORKFLOW_SHA256:

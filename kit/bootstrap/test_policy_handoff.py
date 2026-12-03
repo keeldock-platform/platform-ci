@@ -1,3 +1,4 @@
+"""Exact archived enforcer tests; production composition is covered in diagnostics/."""
 import hashlib
 import re
 import shutil
@@ -7,7 +8,8 @@ from pathlib import Path
 
 import policy
 import policy_handoff
-from policy import PolicyError, validate_workflow_text
+from policy import (PolicyError,
+                    validate_original_workflow_text as validate_workflow_text)
 from public_tree import PLATFORM_FILES, scan_tree
 
 
@@ -17,10 +19,10 @@ __all__ = [
 ]
 
 ROOT = Path(__file__).resolve().parents[2]
-HANDOFF_WORKFLOW = ROOT / ".github/workflows/windows-handoff-synthetic.yml"
+HANDOFF_WORKFLOW = ROOT / 'kit/ci/workflow_archive/synthetic/windows-handoff-synthetic.yml'
 HANDOFF_KIND = "windows-handoff-synthetic"
 HANDOFF_LANE_FILES = (
-    ".github/workflows/windows-handoff-synthetic.yml",
+    'kit/ci/workflow_archive/synthetic/windows-handoff-synthetic.yml',
     "kit/bootstrap/policy_handoff.py",
     "kit/bootstrap/test_policy_handoff.py",
     "kit/confinement/role_signer.py",
@@ -33,7 +35,7 @@ HANDOFF_LANE_FILES = (
     "kit/handoff/test_source_free.py",
 )
 WORKFLOW_PATHS = {
-    "windows-handoff-synthetic": ".github/workflows/windows-handoff-synthetic.yml",
+    "windows-handoff-synthetic": 'kit/ci/workflow_archive/synthetic/windows-handoff-synthetic.yml',
     "windows-source-admission": ".github/workflows/windows-source-admission.yml",
     "lane-h-windows-receiver": ".github/workflows/lane-h-windows-receiver.yml",
     "lane-h-linux-fetch-encrypt": ".github/workflows/lane-h-linux-fetch-encrypt.yml",
@@ -131,7 +133,7 @@ class HandoffLaneRegistryTests(unittest.TestCase):
         for digest in policy_handoff.WORKFLOW_SHA256.values():
             self.assertRegex(digest, r"^[a-f0-9]{64}$")
         self.assertEqual(policy_handoff.CANDIDATE_WORKFLOWS, (
-            (".github/workflows/windows-handoff-synthetic.yml", HANDOFF_KIND,
+        ('.github/workflows/windows-confinement-diagnostic.yml', HANDOFF_KIND,
              "handoff-workflow-too-large"),
         ))
 
@@ -191,8 +193,8 @@ class HandoffLaneRegistryTests(unittest.TestCase):
         for relative in (
             ".github/workflows/public-policy.yml",
             ".github/workflows/linux-confinement.yml",
-            ".github/workflows/windows-native-preflight.yml",
-            ".github/workflows/windows-attestation-permission-probe.yml",
+            'kit/ci/workflow_archive/probes/windows-native-preflight.yml',
+            'kit/ci/workflow_archive/probes/windows-attestation-permission-probe.yml',
         ):
             with self.subTest(relative=relative):
                 text = (ROOT / relative).read_text(encoding="utf-8")

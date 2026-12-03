@@ -1325,7 +1325,7 @@ WORKFLOW_SHA256 = {}
 CANDIDATE_WORKFLOWS = (
     (".github/workflows/linux-confinement.yml", "linux-confinement", "linux-workflow-too-large"),
     (
-        ".github/workflows/linux-confinement-diagnostic.yml",
+        ".github/workflows/windows-confinement-diagnostic.yml",
         "linux-confinement-diagnostic",
         "linux-confinement-diagnostic-workflow-too-large",
     ),

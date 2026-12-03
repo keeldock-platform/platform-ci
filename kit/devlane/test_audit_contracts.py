@@ -365,7 +365,8 @@ def _later_acl_success_audit_fixture():
 def _render_log(job_key, identity=None, *, records=(), kind="encrypted", skip=("Install pinned Rust toolchain",)):
     """A hosted-shaped log generated from the reviewed workflow itself."""
     identity = identity or IDENTITY
-    workflow = ".github/workflows/devlane-synthetic.yml" if kind == "synthetic" else ".github/workflows/devlane-encrypted.yml"
+    workflow = ("kit/ci/workflow_archive/synthetic/devlane-synthetic.yml"
+                if kind == "synthetic" else ".github/workflows/devlane-encrypted.yml")
     grammar = audit._Grammar(workflow, job_key, identity, kind)
     job = grammar.job
     stamp = "2026-11-10T12:00:00.1234567Z "
@@ -2055,7 +2056,8 @@ class EncryptedAuditorMutationTests(unittest.TestCase):
         self.assertFalse(node.step_output_ok(step, "devlane_cgroup_v2=ready", {}))
         synthetic_identity = dict(IDENTITY, ref="refs/heads/devlane/d211-1110")
         synthetic = audit._Grammar(
-            ".github/workflows/devlane-synthetic.yml", "devlane-synthetic", synthetic_identity, "synthetic",
+            "kit/ci/workflow_archive/synthetic/devlane-synthetic.yml", "devlane-synthetic",
+            synthetic_identity, "synthetic",
         )
         self.assertTrue(synthetic.step_output_ok(step, "devlane_swap=disabled", {}))
         self.assertTrue(synthetic.step_output_ok("Prepare hosted Linux isolation state", "devlane_swap=disabled", {}))
@@ -2264,7 +2266,7 @@ class EncryptedAuditorMutationTests(unittest.TestCase):
     def test_preparation_refusal_diagnostics_are_allowlisted_and_never_count_as_acceptance(self):
         root = Path(__file__).resolve().parents[2]
         grammar = audit._Grammar(
-            root / ".github/workflows/devlane-synthetic.yml", "devlane-synthetic",
+            root / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml', "devlane-synthetic",
             {"run_id": "12345", "control_sha": SHA}, "synthetic",
         )
         line = (
@@ -2321,7 +2323,10 @@ class EncryptedAuditorMutationTests(unittest.TestCase):
             [line],
         )
         grammar = audit._Grammar(
-            Path(__file__).resolve().parents[2] / ".github/workflows/devlane-synthetic.yml",
+            (
+                Path(__file__).resolve().parents[2]
+                / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+            ),
             "devlane-synthetic", {"run_id": "12345", "control_sha": SHA, "platform": "linux"}, "synthetic",
         )
         self.assertTrue(grammar.step_output_ok(
@@ -2346,7 +2351,10 @@ class EncryptedAuditorMutationTests(unittest.TestCase):
                     "Run full source-free production-path acceptance", invalid, {},
                 ))
         windows = audit._Grammar(
-            Path(__file__).resolve().parents[2] / ".github/workflows/devlane-synthetic.yml",
+            (
+                Path(__file__).resolve().parents[2]
+                / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+            ),
             "devlane-synthetic", {"run_id": "12345", "control_sha": SHA, "platform": "windows"}, "synthetic",
         )
         self.assertFalse(windows.step_output_ok(
@@ -2365,11 +2373,17 @@ class EncryptedAuditorMutationTests(unittest.TestCase):
             [line],
         )
         linux = audit._Grammar(
-            Path(__file__).resolve().parents[2] / ".github/workflows/devlane-synthetic.yml",
+            (
+                Path(__file__).resolve().parents[2]
+                / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+            ),
             "devlane-synthetic", {"run_id": "12345", "control_sha": SHA, "platform": "linux"}, "synthetic",
         )
         windows = audit._Grammar(
-            Path(__file__).resolve().parents[2] / ".github/workflows/devlane-synthetic.yml",
+            (
+                Path(__file__).resolve().parents[2]
+                / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+            ),
             "devlane-synthetic", {"run_id": "12345", "control_sha": SHA, "platform": "windows"}, "synthetic",
         )
         for code in diagnostic_contract.NODE_VERSION_SPAWN_CHECK_CODES:
@@ -2461,7 +2475,7 @@ class EncryptedAuditorMutationTests(unittest.TestCase):
     def test_e2e_progress_markers_use_fixed_phase_and_scenario_vocabulary(self):
         root = Path(__file__).resolve().parents[2]
         grammar = audit._Grammar(
-            root / ".github/workflows/devlane-synthetic.yml", "devlane-synthetic",
+            root / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml', "devlane-synthetic",
             {"run_id": "12345", "control_sha": SHA}, "synthetic",
         )
         for line in (
@@ -2502,7 +2516,7 @@ class EncryptedAuditorMutationTests(unittest.TestCase):
 
         root = Path(__file__).resolve().parents[2]
         grammar = audit._Grammar(
-            root / ".github/workflows/devlane-synthetic.yml", "devlane-synthetic",
+            root / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml', "devlane-synthetic",
             {"run_id": "12345", "control_sha": SHA}, "synthetic",
         )
         private_frame_path = chr(47) + "private/supervisor.py"
@@ -2531,7 +2545,7 @@ class EncryptedAuditorMutationTests(unittest.TestCase):
         refusal = "devlane_supervisor_refusal=execution-order"
         root = Path(__file__).resolve().parents[2]
         grammar = audit._Grammar(
-            root / ".github/workflows/devlane-synthetic.yml", "devlane-synthetic",
+            root / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml', "devlane-synthetic",
             {"run_id": "12345", "control_sha": SHA}, "synthetic",
         )
         for line in (command, refusal,
@@ -2608,7 +2622,7 @@ class EncryptedAuditorMutationTests(unittest.TestCase):
         ), [log_line, report_line, rust_log_line, rust_refusal_log_line, rust_report_line])
         root = Path(__file__).resolve().parents[2]
         synthetic = audit._Grammar(
-            root / ".github/workflows/devlane-synthetic.yml", "devlane-synthetic",
+            root / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml', "devlane-synthetic",
             {"run_id": "12345", "control_sha": SHA}, "synthetic",
         )
         counts = {}
@@ -3740,7 +3754,10 @@ class EncryptedAuditorMutationTests(unittest.TestCase):
         encrypted = audit.parse_workflow(root / ".github/workflows/devlane-encrypted.yml")
         self.assertEqual([step["name"] for step in encrypted[audit.RUN_JOB]["steps"]], list(audit.STEP_NAMES))
         self.assertEqual([step["name"] for step in encrypted[audit.AUDIT_JOB]["steps"]], list(audit.AUDIT_STEP_NAMES))
-        synthetic = audit.parse_workflow(root / ".github/workflows/devlane-synthetic.yml")
+        synthetic = audit.parse_workflow((
+            root
+            / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+        ))
         self.assertEqual([step["name"] for step in synthetic["devlane-synthetic"]["steps"]],
                          list(control_audit.SYNTHETIC_STEP_NAMES))
 
@@ -4179,6 +4196,11 @@ class WorkflowStaticAcceptanceTests(unittest.TestCase):
     root = Path(__file__).resolve().parents[2]
 
     def _workflow(self, name):
+        # Original per-proof mutation assertions remain on the preserved exact definitions;
+        # diagnostics/semantics.cjs separately checks their executable composition step by step.
+        mode = name.removesuffix(".yml")
+        if mode in audit.diagnostic_catalog.MODES:
+            return audit.diagnostic_catalog.original(mode)
         return (self.root / ".github/workflows" / name).read_text(encoding="utf-8")
 
     def test_encrypted_and_control_entrypoints_are_manual_only_and_sha_pinned(self):
@@ -4467,7 +4489,10 @@ class WorkflowStaticAcceptanceTests(unittest.TestCase):
         self.assertEqual(len(versions), 1)
 
     def test_synthetic_control_exercises_the_cache_claim_restore_sequence_for_real(self):
-        steps = audit.parse_workflow(self.root / ".github/workflows/devlane-synthetic.yml")["devlane-synthetic"]["steps"]
+        steps = audit.parse_workflow((
+            self.root
+            / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+        ))["devlane-synthetic"]["steps"]
         names = [step["name"] for step in steps]
         save = steps[names.index("Save the synthetic permit through the Actions cache")]
         restore = steps[names.index("Restore the synthetic permit with the encrypted-lane path and key shape")]

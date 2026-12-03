@@ -1,3 +1,4 @@
+"""Exact archived enforcer tests; production composition is covered in diagnostics/."""
 import hashlib
 import re
 import unittest
@@ -5,7 +6,8 @@ from pathlib import Path
 
 import policy
 import policy_linux
-from policy import PolicyError, validate_workflow_text
+from policy import (PolicyError,
+                    validate_original_workflow_text as validate_workflow_text)
 from public_tree import PLATFORM_FILES, scan_tree
 
 
@@ -19,7 +21,7 @@ __all__ = [
 
 ROOT = Path(__file__).resolve().parents[2]
 LINUX_WORKFLOW = ROOT / ".github/workflows/linux-confinement.yml"
-LINUX_DIAGNOSTIC_WORKFLOW = ROOT / ".github/workflows/linux-confinement-diagnostic.yml"
+LINUX_DIAGNOSTIC_WORKFLOW = ROOT / 'kit/ci/workflow_archive/probes/linux-confinement-diagnostic.yml'
 ADMISSION_WORKFLOW = ROOT / ".github/workflows/linux-source-admission.yml"
 QUICK_WORKFLOW = ROOT / ".github/workflows/core-linux-quick-return.yml"
 QUICK_MODULE = ROOT / "core-ci/linux_quick_return.py"
@@ -29,7 +31,7 @@ MAIN_ENVIRONMENT_LINE = "    environment: ${{ inputs.mode == 'source' && github.
 LINUX_CONFINEMENT_WORKFLOW_SHA256 = "4911ae082a7afe855a24e3f5259db33c41c00e4d558a7a42b576a52595e3841c"
 LINUX_LANE_FILES = (
     ".github/workflows/linux-confinement.yml",
-    ".github/workflows/linux-confinement-diagnostic.yml",
+    'kit/ci/workflow_archive/probes/linux-confinement-diagnostic.yml',
     "kit/bootstrap/policy_linux.py",
     "kit/bootstrap/test_policy_linux.py",
     "kit/confinement/linux_harness.py",
@@ -148,7 +150,7 @@ class LinuxLaneRegistryTests(unittest.TestCase):
             (
                 (".github/workflows/linux-confinement.yml", "linux-confinement", "linux-workflow-too-large"),
                 (
-                    ".github/workflows/linux-confinement-diagnostic.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "linux-confinement-diagnostic",
                     "linux-confinement-diagnostic-workflow-too-large",
                 ),

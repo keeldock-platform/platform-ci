@@ -1,3 +1,4 @@
+"""Exact archived enforcer tests; production composition is covered in diagnostics/."""
 import hashlib
 import os
 import shutil
@@ -9,7 +10,8 @@ from pathlib import Path
 
 import policy
 import policy_windows
-from policy import PolicyError, validate_workflow_text
+from policy import (PolicyError,
+                    validate_original_workflow_text as validate_workflow_text)
 from public_tree import PINNED_FILE_SHA256, PLATFORM_FILES, scan_tree
 
 
@@ -21,26 +23,32 @@ __all__ = [
 ]
 
 ROOT = Path(__file__).resolve().parents[2]
-WINDOWS_NATIVE_PREFLIGHT_WORKFLOW = ROOT / ".github/workflows/windows-native-preflight.yml"
+WINDOWS_NATIVE_PREFLIGHT_WORKFLOW = (
+    ROOT
+    / 'kit/ci/workflow_archive/probes/windows-native-preflight.yml'
+)
 WINDOWS_CONFINEMENT_WORKFLOW = ROOT / ".github/workflows/windows-confinement.yml"
-WINDOWS_CONFINEMENT_DIAGNOSTIC_WORKFLOW = ROOT / ".github/workflows/windows-confinement-diagnostic.yml"
-CAPSULE_VECTORS_WORKFLOW = ROOT / ".github/workflows/capsule-vectors.yml"
+WINDOWS_CONFINEMENT_DIAGNOSTIC_WORKFLOW = (
+    ROOT
+    / 'kit/ci/workflow_archive/probes/windows-confinement-diagnostic.yml'
+)
+CAPSULE_VECTORS_WORKFLOW = ROOT / 'kit/ci/workflow_archive/synthetic/capsule-vectors.yml'
 CAPSULE_FRAME_WRAPPER = ROOT / "kit/confinement/capsule_frame.ps1"
 WINDOWS_WORKFLOW_SHA256_BEFORE_SPLIT = "da294aadfc0e99cbe109aba90f9fb86df65867cd32d3325d26a9e9a5b035e5bb"
 WINDOWS_LANE_FILES = (
-    ".github/workflows/windows-native-preflight.yml",
+    'kit/ci/workflow_archive/probes/windows-native-preflight.yml',
     "kit/bootstrap/policy_windows.py",
     "kit/bootstrap/test_policy_windows.py",
     "kit/confinement/windows_native_preflight.cs",
     "kit/confinement/windows_native_preflight.ps1",
     "kit/confinement/test_windows_native_preflight.py",
     ".github/workflows/windows-confinement.yml",
-    ".github/workflows/windows-confinement-diagnostic.yml",
+    'kit/ci/workflow_archive/probes/windows-confinement-diagnostic.yml',
     "kit/confinement/windows_confinement.cs",
     "kit/confinement/windows_confinement.ps1",
     "kit/confinement/windows_probe.rs",
     "kit/confinement/test_windows_confinement.py",
-    ".github/workflows/capsule-vectors.yml",
+    'kit/ci/workflow_archive/synthetic/capsule-vectors.yml',
     "kit/confinement/capsule_frame_vector_gate.py",
 )
 
@@ -360,7 +368,7 @@ class WindowsLaneRegistryTests(unittest.TestCase):
             WINDOWS_WORKFLOW_SHA256_BEFORE_SPLIT,
         )
         self.assertEqual(
-            PINNED_FILE_SHA256[".github/workflows/windows-native-preflight.yml"],
+            PINNED_FILE_SHA256['kit/ci/workflow_archive/probes/windows-native-preflight.yml'],
             WINDOWS_WORKFLOW_SHA256_BEFORE_SPLIT,
         )
         self.assertEqual(template.encode("utf-8"), WINDOWS_NATIVE_PREFLIGHT_WORKFLOW.read_bytes())
@@ -386,7 +394,7 @@ class WindowsLaneRegistryTests(unittest.TestCase):
             policy_windows.CANDIDATE_WORKFLOWS,
             (
                 (
-                    ".github/workflows/windows-native-preflight.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "windows-native-preflight",
                     "windows-workflow-too-large",
                 ),
@@ -396,12 +404,12 @@ class WindowsLaneRegistryTests(unittest.TestCase):
                     "windows-confinement-workflow-too-large",
                 ),
                 (
-                    ".github/workflows/windows-confinement-diagnostic.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "windows-confinement-diagnostic",
                     "windows-confinement-diagnostic-workflow-too-large",
                 ),
                 (
-                    ".github/workflows/capsule-vectors.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "capsule-vectors",
                     "capsule-vectors-workflow-too-large",
                 ),
