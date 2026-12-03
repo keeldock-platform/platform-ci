@@ -8,8 +8,19 @@ import subprocess
 
 from kit.ci.unit_results.manifest import PLATFORMS, build
 from kit.ci.unit_results.verify import verify
-from kit.ci.units.check_owners import verify_checkout
 from .factory import classification, identity, plan, results
+
+
+def verify_checkout(root):
+    """Require the immutable patched owner; the descriptor baseline pin remains unchanged."""
+    contract = json.loads(Path(__file__).parents[1].joinpath("protocol-owner.json").read_text())
+    head = subprocess.check_output(["git", "--no-replace-objects", "-C", str(root),
+                                    "rev-parse", "HEAD"], text=True, timeout=10).strip()
+    dirty = subprocess.check_output(["git", "--no-replace-objects", "-C", str(root), "status",
+                                     "--porcelain", "--untracked-files=all", "--ignored"],
+                                    text=True, timeout=10)
+    if head != contract["kit_sha"] or dirty or identity()["kit_sha"] != head:
+        raise ValueError("unit-protocol-owner")
 
 
 def run(root, output):

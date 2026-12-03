@@ -28,11 +28,6 @@ def canonical(value):
     return raw
 
 
-def digest(value):
-    """Bind the complete private value without exposing any of its fields."""
-    return hashlib.sha256(canonical(value)).hexdigest()
-
-
 def validate_identity(identity):
     """Require the complete current hosted admission tuple, including caller/run identity."""
     if type(identity) is not dict or set(identity) != IDENTITY_KEYS:
@@ -142,22 +137,11 @@ def validate(manifest, identity, expected_sha256=None):
     return data
 
 
-def result_identity(manifest, slot):
-    """Use result-v1's selector digest for this exact private manifest × execution slot."""
+def work_binding(manifest, slot):
+    """Bind canonical result-v1 work evidence without changing the run selector identity."""
     data = manifest.data()
     if type(slot) is not str or re.fullmatch(r"s[0-9]{5}", slot) is None:
         raise ValueError("unit-slot")
     if int(slot[1:]) >= len(data["plan"]["Selected"]):
         raise ValueError("unit-slot")
-    identity = data["identity"]
-    identity["selector_sha256"] = digest(["unit-work-v1", manifest.sha256, slot])
-    return identity
-
-
-def result_identities(manifest):
-    """Derive all expected identities with one private snapshot decode and manifest hash."""
-    data, manifest_digest = manifest.data(), manifest.sha256
-    for index in range(len(data["plan"]["Selected"])):
-        identity = dict(data["identity"])
-        identity["selector_sha256"] = digest(["unit-work-v1", manifest_digest, f"s{index:05d}"])
-        yield identity
+    return {"manifest_sha256": manifest.sha256, "slot": slot}

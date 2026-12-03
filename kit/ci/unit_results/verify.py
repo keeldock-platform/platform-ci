@@ -7,11 +7,11 @@ The canonical schema and semantic validator remain in ci-kit internal/protocol.
 from datetime import datetime
 import re
 
-from .manifest import canonical, result_identities, validate
+from .manifest import canonical, validate
 
 RESULT_KEYS = frozenset(("schema_version", "cli_version", "command", "scope", "state", "ok",
                          "exit_code", "admission_eligible", "identity", "coverage", "stages",
-                         "error", "operation", "local"))
+                         "error", "operation", "local", "work"))
 STAGE_KEYS = frozenset(("slot", "platform", "state", "failure_class", "started_at", "completed_at"))
 STAGES = frozenset(("preflight", "acquire", "plan", "setup", "checks", "cleanup", "finalizer"))
 
@@ -76,8 +76,7 @@ def _passed(result, platform):
 def verify(manifest, results, identity, expected_sha256):
     """Reject missing/extra/duplicate/stale or incomplete unit × variant × shard evidence.
 
-    No result wrapper is introduced: each envelope identifies its work through the canonical
-    selector_sha256, derived by result_identity after independently resolving its matrix slot.
+    Each canonical result-v1 envelope binds work through its optional opaque work object.
     The current identity comes from trusted control/caller context, never from result contents.
     """
     if type(expected_sha256) is not str:
@@ -88,18 +87,20 @@ def verify(manifest, results, identity, expected_sha256):
         raise ValueError("unit-result-completeness")
     canonical(results)
     expected = {}
-    for entry, bound in zip(entries, result_identities(manifest)):
-        expected[bound["selector_sha256"]] = (bound, entry["Platform"])
+    for index, entry in enumerate(entries):
+        expected[f"s{index:05d}"] = entry["Platform"]
     seen = set()
     for result in results:
         if type(result) is not dict or type(result.get("identity")) is not dict:
             raise ValueError("unit-result")
-        bound = result["identity"]
-        selector = bound.get("selector_sha256")
-        if type(selector) is not str or selector not in expected or selector in seen:
+        work = result.get("work")
+        if type(work) is not dict or set(work) != {"manifest_sha256", "slot"}:
             raise ValueError("unit-result-binding")
-        current, platform = expected[selector]
-        if bound != current or type(bound.get("attempt")) is not int:
+        slot = work["slot"]
+        if (type(slot) is not str or slot not in expected or slot in seen
+                or work["manifest_sha256"] != expected_sha256):
             raise ValueError("unit-result-binding")
-        _passed(result, platform)
-        seen.add(selector)
+        if result["identity"] != identity or type(result["identity"].get("attempt")) is not int:
+            raise ValueError("unit-result-binding")
+        _passed(result, expected[slot])
+        seen.add(slot)

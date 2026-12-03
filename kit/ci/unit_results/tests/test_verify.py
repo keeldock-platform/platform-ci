@@ -9,6 +9,19 @@ from factory import classification, identity, manifest, plan, results
 
 
 class VerifyTests(unittest.TestCase):
+    def test_work_binding_is_closed_and_run_selector_remains_unchanged(self):
+        expected = manifest(2)
+        records = results(expected)
+        self.assertEqual(records[0]["identity"]["selector_sha256"], identity()["selector_sha256"])
+        self.assertEqual(records[0]["identity"], records[1]["identity"])
+        self.assertNotEqual(records[0]["work"]["slot"], records[1]["work"]["slot"])
+        for binding in ({}, None, {"manifest_sha256": expected.sha256, "slot": "sample"},
+                        dict(records[0]["work"], unit="private-name")):
+            changed = copy.deepcopy(records)
+            changed[0]["work"] = binding
+            with self.subTest(binding=binding), self.assertRaises(ValueError):
+                verify(expected, changed, identity(), expected.sha256)
+
     def test_changed_manifest_and_matching_results_cannot_replace_trusted_plan(self):
         expected = manifest()
         source = plan()

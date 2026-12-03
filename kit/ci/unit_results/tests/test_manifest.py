@@ -48,14 +48,14 @@ class ManifestTests(unittest.TestCase):
             with self.subTest(platform=platform), self.assertRaises(ValueError):
                 owner.build(plan(platform=platform), identity(), classification())
 
-    def test_variant_shard_and_private_command_change_work_selector(self):
+    def test_variant_shard_and_private_command_change_work_binding(self):
         base = manifest()
-        selectors = {owner.result_identity(base, "s00000")["selector_sha256"]}
+        selectors = {owner.work_binding(base, "s00000")["manifest_sha256"]}
         for key in ("Variant", "Shard", "Commands", "Tests"):
             source = plan()
             source["Selected"][0][key] = ["changed"] if key in ("Commands", "Tests") else "changed"
             changed = owner.build(source, identity(), classification())
-            selectors.add(owner.result_identity(changed, "s00000")["selector_sha256"])
+            selectors.add(owner.work_binding(changed, "s00000")["manifest_sha256"])
         self.assertEqual(len(selectors), 5)
 
     def test_docs_only_requires_policy_work_and_no_native_requires_browser(self):
@@ -79,7 +79,7 @@ class ManifestTests(unittest.TestCase):
     def test_unsafe_opaque_work_slots_fail(self):
         for slot in ("sample-unit", "s0", "s00001", "s-0001", "s00000\n", None):
             with self.subTest(slot=slot), self.assertRaises(ValueError):
-                owner.result_identity(manifest(), slot)
+                owner.work_binding(manifest(), slot)
 
 
 if __name__ == "__main__":

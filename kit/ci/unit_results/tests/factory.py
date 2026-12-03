@@ -38,9 +38,11 @@ def results(expected):
     prototype = json.loads((OWNER_FIXTURES / "result.json").read_text())
     records = []
     entries = expected.data()["plan"]["Selected"]
-    for entry, bound in zip(entries, manifests.result_identities(expected)):
+    for index, entry in enumerate(entries):
         result = copy.deepcopy(prototype)
-        result.update(command="run", state="passed", admission_eligible=True, identity=bound)
+        result.update(command="run", state="passed", admission_eligible=True,
+                      identity=expected.data()["identity"],
+                      work=manifests.work_binding(expected, f"s{index:05d}"))
         result["coverage"] = {"expected_platforms": [entry["Platform"]],
                               "completed_platforms": [entry["Platform"]]}
         stage = {"platform": entry["Platform"], "state": "passed", "failure_class": None,
