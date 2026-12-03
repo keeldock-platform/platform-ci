@@ -14,11 +14,12 @@ class PortableTests(unittest.TestCase):
     def setUp(self):
         self.directory = TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.request, self.gate, self.runtime = setup(self.directory.name)
+        self.request, self.gate, self.runtime = setup(self.directory.name, batch_size=2)
         self.plan = self.request.manifest.data()["plan"]
         for entry in self.plan["Selected"]:
             entry["Commands"] = [dict(cwd="sample", argv=argv) for argv in (
-                ["cargo", "nextest", "run", "--locked", "-p", "sample", "-E", "package(=sample)"],
+                ["cargo", "nextest", "run", "--retries=0", "--locked", "-p", "sample",
+                 "-E", "package(=sample)"],
                 ["cargo", "test", "--doc", "--locked", "-p", "sample"])]
         capture = self.runtime.capture
         original = capture.run
@@ -63,7 +64,8 @@ class PortableTests(unittest.TestCase):
 
     def test_npm_script_presence_is_checked_before_any_execution(self):
         for index, entry in enumerate(self.plan["Selected"]):
-            entry["Commands"] = [dict(cwd="sample", argv=["npm", "run", "test:unit"])]
+            entry["Commands"] = [dict(cwd="sample", argv=[
+                "npm", "run", "test:unit", "--", "--retry=0"])]
             self.runtime.budgets[f"s{index:05d}"] = Budget(30, profile="node")
         self.assertFalse(self.execute()["passed"])
         path = self.runtime.project / "sample/package.json"
@@ -108,6 +110,49 @@ class PortableTests(unittest.TestCase):
         for extra in ("--workspace=other", "--workspaces", "--prefix=../other"):
             with self.assertRaises(ValueError):
                 portable.npm_script(["npm", "run", "test", "--", extra], cwd)
+
+    def test_reviewer_retry_options_are_refused_before_setup(self):
+        argv = self.plan["Selected"][0]["Commands"][0]["argv"]
+        original = list(argv)
+        for extra in (["--retries", "2"], ["--retries=2"], ["--retries=0"]):
+            argv[:] = original + extra
+            self.assertFalse(self.execute()["passed"])
+        argv[:] = [arg for arg in original if arg != "--retries=0"]
+        self.assertFalse(self.execute()["passed"])
+        self.assertEqual(self.runtime.capture.records, [])
+        self.assertNotIn("prepare", self.runtime.hooks.events)
+
+    def test_source_retry_defaults_are_overridden_by_explicit_zero(self):
+        config = self.runtime.project / "sample/.config"
+        config.mkdir()
+        (config / "nextest.toml").write_text(
+            '[profile.default]\nretries = 2\n[[profile.default.overrides]]\n'
+            'filter = "all()"\nretries = 3\n')
+        self.assertTrue(self.execute()["passed"])
+        for record in self.runtime.capture.records:
+            if "nextest" in record["argv"]:
+                self.assertEqual(record["argv"].count("--retries=0"), 1)
+
+    def test_reviewer_flaky_summary_preserves_first_failure_and_blocks_sibling(self):
+        capture = self.runtime.capture
+        original = capture.run
+
+        def run(argv, cwd, timeout):
+            original(argv, cwd, timeout)
+            return b"1 tests passed (1 flaky; retried twice)"
+        capture.run = run
+        result = self.execute()
+        self.assertFalse(result["passed"])
+        self.assertEqual([item["state"] for item in result["outcomes"]], ["failed", "blocked"])
+        self.assertEqual(result["outcomes"][0]["first_failure"], "retry-observed")
+        self.assertEqual(result["outcomes"][0]["records"][0]["exit"], 0)
+        self.assertEqual(len(capture.records), 2)
+
+    def test_first_failure_cannot_be_hidden_by_success_summary(self):
+        for output in (b"Summary 1 passed, 1 failed", b"RETRY [1/2] sample\n1 passed",
+                       b"FLAKY [2/2] sample\n1 passed"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                portable.portable_results([output])
 
 
 if __name__ == "__main__":

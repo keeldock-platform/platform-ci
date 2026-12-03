@@ -8,6 +8,7 @@ import unittest
 from kit.ci.unit_execution import browser
 from kit.ci.unit_execution.policy import Budget
 from kit.ci.unit_execution.tests.factory import replace_plan, setup
+from kit.ci.unit_results.matrix import matrix
 
 
 class BrowserTests(unittest.TestCase):
@@ -35,9 +36,11 @@ class BrowserTests(unittest.TestCase):
         return self.evidence
 
     def execute(self, batch_size=256, batch="b00000"):
-        request = replace(replace_plan(self.request, self.plan), platform="web-linux",
-                          batch_size=batch_size, batch=batch)
-        gate = replace(self.gate, manifest_sha256=request.digest)
+        request = replace_plan(self.request, self.plan)
+        rows = matrix(request.manifest, batch_size=batch_size)["include"]
+        row = next(row for row in rows if row["slot"] == batch)
+        request = replace(request, platform=row["platform"], batch=row["slot"], row=dict(row))
+        gate = replace(self.gate, manifest_sha256=request.digest, row=dict(row))
         return browser.run(request, gate, self.runtime, browser.Policy(self.variants))
 
     def test_all_three_nonempty_variants_and_one_selected_variant(self):
@@ -74,6 +77,16 @@ class BrowserTests(unittest.TestCase):
         self.variants["s00000"] = replace(self.variants["s00000"], validate=None)
         self.assertFalse(self.execute()["passed"])
         self.assertEqual(self.runtime.capture.records, [])
+
+    def test_reviewer_duplicate_retry_option_cannot_override_zero(self):
+        argv = self.plan["Selected"][0]["Commands"][0]["argv"]
+        for extra in (["--retries=2"], ["--retries", "2"], ["--retries=0"]):
+            saved = list(argv)
+            argv.extend(extra)
+            self.assertFalse(self.execute()["passed"])
+            argv[:] = saved
+        self.assertEqual(self.runtime.capture.records, [])
+        self.assertNotIn("prepare", self.runtime.hooks.events)
 
     def test_original_exit_seven_blocks_remaining_variants_and_finalizes(self):
         self.runtime.capture.fail = True

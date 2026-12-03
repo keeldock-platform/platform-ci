@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from .policy import command
 from .native import Gate
-from .portable import Work, budget_for, entries, execute, npm_script
+from .portable import Work, budget_for, entries, execute, npm_script, pinned_commands, zero_retries
 
 BROWSERS = frozenset(("chromium", "firefox", "webkit"))
 PROOFS = frozenset(("interactions", "visual", "coverage"))
@@ -45,6 +45,7 @@ class Policy:
             commands = [command(runtime.project, value) for value in entry["Commands"]]
             for argv, cwd, _ in commands:
                 npm_script(argv, cwd)
+                zero_retries(argv, "--retries")
                 project = f"--project={variant.project}"
                 if (argv.count(project) != 1 or "--reporter=json" not in argv
                         or "--retries=0" not in argv
@@ -53,6 +54,7 @@ class Policy:
                     raise ValueError("unit-browser-command")
             budget = budget_for(runtime, slot, ("browser",))
             verify = self._verifier(variant, entry)
+            commands = pinned_commands(runtime.project, entry["Commands"])
             work.append(Work(slot, budget, commands, verify))
         return work
 

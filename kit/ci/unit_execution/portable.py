@@ -6,7 +6,8 @@ import re
 import time
 
 from kit.ci.unit_results.manifest import validate
-from kit.ci.unit_results.matrix import resolve
+from kit.ci.unit_results.matrix import resolve_row
+from .cwd import bind
 from .native import Gate, _finalize
 from .policy import Budget, check_budget, command
 
@@ -32,7 +33,30 @@ def budget_for(runtime, slot, profiles):
 def entries(request):
     """Resolve the existing opaque batch; never reconstruct selection from source paths."""
     validate(request.manifest, request.identity, request.digest)
-    return resolve(request.manifest, request.batch, request.digest, request.batch_size)
+    if (type(request.row) is not dict or request.row.get("slot") != request.batch
+            or request.row.get("platform") != request.platform):
+        raise ValueError("unit-matrix-row")
+    return resolve_row(request.manifest, request.row, request.digest)
+
+
+def pinned_commands(project, values):
+    """Retain L4's directory identity snapshots from selection through each launch."""
+    commands = []
+    for value in values:
+        argv, path, seconds = command(project, value)
+        commands.append((argv, bind(project, path.relative_to(project)), seconds))
+    return commands
+
+
+def zero_retries(argv, option):
+    """An explicit singleton CLI option overrides runner defaults and per-test config."""
+    options = [arg for arg in argv if arg == option or arg.startswith(option + "=")]
+    if options != [option + "=0"]:
+        raise ValueError("unit-retry-policy")
+
+
+class RetryEvidence(ValueError):
+    """Private runner output records an earlier failed attempt; later success cannot admit."""
 
 
 def npm_script(argv, cwd):
@@ -77,6 +101,7 @@ def rust_commands(commands):
         args, package = cargo_args(argv)
         packages.add(package)
         if args[:2] == ["nextest", "run"]:
+            zero_retries(args, "--retries")
             if args.count("-E") != 1 or args[-1] == "-E":
                 raise ValueError("unit-nextest-filter")
             if args[args.index("-E") + 1] != f"package(={package})":
@@ -97,6 +122,13 @@ def portable_results(outputs, allow_empty=frozenset()):
     patterns = (rb"test result: ok\. [1-9][0-9]* passed",
                 rb"[1-9][0-9]* (?:tests? )?passed", rb"Tests\s+[1-9][0-9]*\s+passed")
     outputs = [re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", output) for output in outputs]
+    retry = rb"\b(?:retried|retrying)\b|\b[1-9][0-9]*\s+(?:flaky|retries)\b"
+    retry += rb"|\b(?:retry|flaky)\s*\["
+    if any(re.search(retry, output, re.I) for output in outputs):
+        raise RetryEvidence("unit-first-attempt-failed")
+    if any(re.search(rb"\b[1-9][0-9]*\s+failed\b|\bFAIL\s*\[", output)
+           for output in outputs):
+        raise ValueError("unit-portable-failed")
     executed = [any(re.search(pattern, output) for pattern in patterns) for output in outputs]
     invalid = [index for index, passed in enumerate(executed) if not passed
                and (index not in allow_empty or b"test result: ok. 0 passed" not in outputs[index])]
@@ -140,6 +172,8 @@ def selected(request, runtime):
         else:
             for argv, cwd, _ in commands:
                 npm_script(argv, cwd)
+                zero_retries(argv, "--retry")
+        commands = pinned_commands(runtime.project, entry["Commands"])
         work.append(Work(slot, budget, commands, suite_verifier(runtime, commands)))
     return work
 
@@ -150,10 +184,11 @@ def _one(runtime, item):
     original = capture.deadline
     capture.deadline = min(original, time.monotonic() + item.budget.seconds)
     try:
-        for argv, cwd, seconds in item.commands:
+        for argv, directory, seconds in item.commands:
             runtime.hooks.current()
-            outputs.append(capture.run(argv, cwd, timeout=min(
-                seconds or item.budget.seconds, item.budget.seconds)))
+            with directory.pin() as cwd:
+                outputs.append(capture.run(argv, cwd, timeout=min(
+                    seconds or item.budget.seconds, item.budget.seconds)))
         item.verify(outputs, (started, time.time()))
     finally:
         capture.deadline = original
@@ -175,13 +210,18 @@ def execute(request, gate, runtime, select):
         failed = False
         for item in work:
             start, state = len(runtime.capture.records), "blocked" if failed else "passed"
+            first_failure = None
             if not failed:
                 try:
                     _one(runtime, item)
-                except Exception:
+                except Exception as error:
                     state, failed = "failed", True
-            outcomes.append(dict(slot=item.slot, state=state,
-                                 records=runtime.capture.records[start:]))
+                    if isinstance(error, RetryEvidence):
+                        first_failure = "retry-observed"
+            outcome = dict(slot=item.slot, state=state, records=runtime.capture.records[start:])
+            if first_failure is not None:
+                outcome["first_failure"] = first_failure
+            outcomes.append(outcome)
         runtime.hooks.current()
     except Exception:
         failures.append("execution")
