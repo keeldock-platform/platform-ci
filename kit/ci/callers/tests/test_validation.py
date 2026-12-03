@@ -13,7 +13,8 @@ class ValidationTests(unittest.TestCase):
         rows = [validate(*candidate(caller)) for caller in callers()]
         self.assertEqual(rows[0], rows[1])
         self.assertEqual(len(rows[0]["include"]), 2)
-        self.assertEqual(set(rows[0]["include"][0]), {"slot", "platform"})
+        self.assertEqual(set(rows[0]["include"][0]), {"slot", "platform", "batch_size"})
+        self.assertEqual(rows[0]["include"][0]["batch_size"], 1)
 
     def test_context_refusals_in_both_organisations(self):
         bad = {"repository": "other/sample-ci", "repository_id": "999",
