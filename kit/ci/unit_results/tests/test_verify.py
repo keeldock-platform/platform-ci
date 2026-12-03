@@ -134,7 +134,8 @@ class VerifyTests(unittest.TestCase):
                 if value == records[0][key] or key == "cli_version" and type(value) is str:
                     continue
                 records[0][key] = value
-                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "^unit-"):
+                with self.subTest(key=key, value=value), \
+                        self.assertRaisesRegex(ValueError, "^unit-"):
                     verify(expected, records, identity(), expected.sha256)
 
 

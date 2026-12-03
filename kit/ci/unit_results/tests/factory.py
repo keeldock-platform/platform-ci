@@ -20,7 +20,8 @@ def plan(count=1, platform="linux-debian"):
     value["Selected"] = []
     for index in range(count):
         entry = copy.deepcopy(prototype)
-        entry.update(ID=f"sample-{index}-unit@{platform}", Unit=f"sample-{index}", Platform=platform)
+        entry.update(ID=f"sample-{index}-unit@{platform}", Unit=f"sample-{index}",
+                     Platform=platform)
         value["Selected"].append(entry)
     value["Packs"] = [{"Platform": platform, "Units": copy.deepcopy(value["Selected"])}]
     return value

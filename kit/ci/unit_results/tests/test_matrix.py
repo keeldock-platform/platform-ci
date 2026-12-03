@@ -18,7 +18,8 @@ class MatrixTests(unittest.TestCase):
         expected = manifest(513)
         rows = matrix(expected, batch_size=3)["include"]
         self.assertEqual(len(rows), 171)
-        resolved = [item for row in rows for item in resolve(expected, row["slot"], expected.sha256, batch_size=3)]
+        resolved = [item for row in rows
+                    for item in resolve(expected, row["slot"], expected.sha256, batch_size=3)]
         self.assertEqual([slot for slot, _ in resolved], [f"s{i:05d}" for i in range(513)])
         self.assertEqual([entry for _, entry in resolved], expected.data()["plan"]["Selected"])
 
