@@ -46,7 +46,8 @@ class CompositionTests(unittest.TestCase):
                     if kind == "browser":
                         proof = lambda entry, output, window: dict(
                             tests=1, interactions=True, visual=True, coverage=True)
-                        variants = browser.Policy({slot: browser.Variant("firefox", "firefox", proof)})
+                        variants = browser.Policy({
+                            slot: browser.Variant("firefox", "firefox", proof)})
                         result = browser.run(current, gate, runtime, variants)
                     else:
                         result = dict(native=native.run, portable=portable.run)[kind](

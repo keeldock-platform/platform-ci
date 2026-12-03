@@ -67,7 +67,8 @@ def npm_script(argv, cwd):
     if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > 65536:
         raise ValueError("unit-npm-script")
     scripts = json.loads(manifest.read_text()).get("scripts", {})
-    if type(scripts) is not dict or not isinstance(scripts.get(argv[2]), str) or not scripts[argv[2]]:
+    if (type(scripts) is not dict or not isinstance(scripts.get(argv[2]), str)
+            or not scripts[argv[2]]):
         raise ValueError("unit-npm-script")
     if len(argv) > 3 and argv[3] != "--":
         raise ValueError("unit-npm-command")
