@@ -1,0 +1,54 @@
+{
+  "version": 2,
+  "enabled": false,
+  "authority_owner": "existing-coordinator",
+  "state_owner": "existing-coordinator-private-state",
+  "state_commit": "atomic-under-existing-coordinator-lock-before-next-admission",
+  "state_absent": "frozen",
+  "state_authentication": "trusted-control-only-never-job-output",
+  "fault_ordering": {
+    "counter": "persisted-monotonic-State.fault_sequence-incremented-on-every-fault",
+    "dispatch_binding": "snapshot-sequence-at-dispatch-authenticated-with-exact-run-identity",
+    "evidence": "FullCoverage.fault_sequence-matches-independent-FullAuthority.fault_sequence",
+    "recovery": "exact-current-fault-sequence-and-start-strictly-after-fault",
+    "replay": "never-relabel-existing-run-with-new-sequence",
+    "clock": "persist-clock-high-water-and-refuse-any-regression",
+    "migration": "missing-sequence-or-clock-state-stays-frozen-until-fresh-bound-full"
+  },
+  "schedule": {
+    "trigger_enabled": false,
+    "cadence": "every-UTC-night",
+    "tip": "current-admitted-immutable-source-composition",
+    "obligation": "kit.ci.nightly.policy.window",
+    "default_completion_allowance_hours": 8,
+    "unobserved_deadline": "persist-frozen-before-affected-admission"
+  },
+  "dispatch_template": {
+    "owner": "existing-coordinator-only",
+    "reason": "nightly",
+    "scope": "full",
+    "identity_owner": "kit.ci.unit_results.manifest.validate_identity",
+    "census_owner": "canonical-full-planner-catalogue-at-exact-identity",
+    "census_binding": "independently-resolved-sealed-full-manifest-sha256",
+    "native_venues_owner": "kit.ci.machines.catalog.FULL",
+    "native_evidence_owner": "authenticated-existing-native-audit-and-roll-up",
+    "image_binding": "reviewed-image-sdk-toolchain-fingerprint-per-native-venue",
+    "concurrency_owner": "kit.ci.nightly.policy.concurrency",
+    "cancel_in_progress": false,
+    "source_credentials": "existing-scoped-acquisition-only",
+    "public_outputs": "existing-canonical-source-free-result-envelope-only"
+  },
+  "integration": {
+    "nightly_terminal": "kit.ci.nightly.freeze.observe",
+    "missed_deadline": "kit.ci.nightly.freeze.reconcile",
+    "prediction_miss": "kit.ci.nightly.freeze.selection_miss",
+    "fresh_full_recovery": "kit.ci.nightly.freeze.recover",
+    "candidate_admission": "kit.ci.nightly.freeze.admit",
+    "admission_state": "persist-returned-State-clock-high-water-under-existing-lock",
+    "selector_requalification": "independent-ten-zero-miss-waves-at-current-selector-digest",
+    "cutover": "disabled-until-independent-qualified-coordinator-cutover",
+    "release": "fresh-full-current-run-immutable-composition-before-packaging",
+    "global_or_unknown": "canonical-full-planner-all-applicable-unit-platforms",
+    "failure": "persist-freeze-keep-original-failure-no-retry"
+  }
+}
