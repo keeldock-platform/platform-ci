@@ -11,6 +11,25 @@ FIELDS = frozenset(("concern", "source_sha", "base_sha", "mode", "purpose", "pla
 
 
 class TemplateTests(unittest.TestCase):
+    def test_dispatch_title_preserves_transport_request_binding(self):
+        text = (ROOT / "templates" / "source-ci.yml").read_text()
+        title = next(line.removeprefix("run-name: ") for line in text.splitlines()
+                     if line.startswith("run-name: "))
+        fields = ("concern", "purpose", "request_id", "request_digest")
+        self.assertEqual(title, "kd/" + "/".join("${{ inputs." + key + " }}" for key in fields))
+        values = ("sample", "admission", "11111111-1111-4111-8111-111111111111", "a" * 64)
+        for key, value in zip(fields, values):
+            title = title.replace("${{ inputs." + key + " }}", value)
+        self.assertEqual(title, "kd/" + "/".join(values))
+
+    def test_policy_template_uses_the_deployed_bootstrap_supported_path(self):
+        path = ROOT / "templates" / "pr-lint.yml"
+        self.assertTrue(path.is_file())
+        self.assertFalse(path.with_name("public-policy.yml").exists())
+        text = path.read_text()
+        self.assertIn("/.github/workflows/ci-policy.yml@", text)
+        self.assertNotIn("kit/bootstrap@", text)
+
     def test_source_caller_keeps_the_dispatch_api(self):
         text = (ROOT / "templates" / "source-ci.yml").read_text()
         section = text.split("    inputs:\n", 1)[1].split("permissions:", 1)[0]

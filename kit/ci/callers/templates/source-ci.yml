@@ -1,4 +1,5 @@
 name: Source CI
+run-name: kd/${{ inputs.concern }}/${{ inputs.purpose }}/${{ inputs.request_id }}/${{ inputs.request_digest }}
 on:
   workflow_dispatch:
     inputs:
