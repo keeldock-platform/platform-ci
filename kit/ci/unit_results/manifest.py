@@ -78,6 +78,11 @@ def _entry(entry):
         raise ValueError("unit-plan-entry")
     if "Venue" in entry and (type(entry["Venue"]) is not str or entry["Venue"] not in FULL):
         raise ValueError("unit-plan-venue")
+    if "Execution" in entry and entry["Execution"] not in ("shared", "portable", "native", "browser"):
+        raise ValueError("unit-plan-execution")
+    if "BudgetSeconds" in entry and (type(entry["BudgetSeconds"]) is not int
+                                    or not 1 <= entry["BudgetSeconds"] <= 21600):
+        raise ValueError("unit-plan-budget")
 
 
 def _classification(classification, entries):

@@ -34,7 +34,8 @@ def expand(manifest):
         platform = entry["Platform"]
         if platform == "linux-debian":
             venues = ["linux"]
-            if units[entry["Unit"]] & NATIVE:
+            if (units[entry["Unit"]] & NATIVE
+                    and entry.get("Execution", "native") == "native"):
                 venues += ["linux-arm", "fedora", "debian", "opensuse"]
                 key = tuple(entry[name] for name in ("Unit", "Check", "Variant", "Shard"))
                 if (*key, "linux-arch") not in checks:

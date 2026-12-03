@@ -160,9 +160,43 @@ def _exited(outputs, window):
 
 def run(request, gate, runtime, policy):
     """Run the entire affected shared set once, with one source job and one setup."""
-    if type(gate) is not Gate or type(policy) is not Policy:
+    if type(gate) is not Gate or type(policy) not in (Policy, FullPolicy):
         raise ValueError("unit-shared-policy")
     return execute(request, gate, runtime, policy.selected)
+
+
+@dataclass(frozen=True, repr=False)
+class FullPolicy:
+    """Run the complete canonical shared set for full campaigns; never affected admission.
+
+    The full composition marks shared work from canonical shared units and declared Linux-only
+    format/lint/type checks. No schema/trust/leak recipe is fabricated or labelled by name.
+    Every root shared unit remains mandatory, including the source's existing policy enforcers.
+    """
+
+    def row(self, manifest):
+        from .full import partitions
+        return dict(slot="shared", platform="linux-debian",
+                    rows=partitions(manifest)["shared"]["include"])
+
+    def selected(self, request, runtime):
+        data = validate(request.manifest, request.identity, request.digest)
+        if (data["plan"].get("Campaign") != "full" or request.batch != "shared"
+                or request.platform != "linux-debian"
+                or canonical(request.row) != canonical(self.row(request.manifest))):
+            raise ValueError("unit-full-shared-binding")
+        work = []
+        for index, entry in enumerate(data["plan"]["Selected"]):
+            if entry.get("Execution") == "shared":
+                slot = f"s{index:05d}"
+                if entry.get("Venue") != "linux":
+                    raise ValueError("unit-full-shared-venue")
+                budget = budget_for(runtime, slot, ("rust", "node", "policy"))
+                commands = pinned_commands(runtime.project, entry["Commands"])
+                work.append(Work(slot, budget, commands, _exited))
+        if not work:
+            raise ValueError("unit-full-shared-census")
+        return work
 
 
 def partition(request, policy, routes):
