@@ -1,0 +1,103 @@
+"""Portable selection, runner scope and prerequisite refusal with synthetic evidence."""
+
+from dataclasses import replace
+import json
+from tempfile import TemporaryDirectory
+import unittest
+
+from kit.ci.unit_execution import portable
+from kit.ci.unit_execution.policy import Budget
+from kit.ci.unit_execution.tests.factory import replace_plan, setup
+
+
+class PortableTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.request, self.gate, self.runtime = setup(self.directory.name)
+        self.plan = self.request.manifest.data()["plan"]
+        for entry in self.plan["Selected"]:
+            entry["Commands"] = [dict(cwd="sample", argv=argv) for argv in (
+                ["cargo", "nextest", "run", "--locked", "-p", "sample", "-E", "package(=sample)"],
+                ["cargo", "test", "--doc", "--locked", "-p", "sample"])]
+        capture = self.runtime.capture
+        original = capture.run
+
+        def run(argv, cwd, timeout):
+            original(argv, cwd, timeout)
+            return b"test result: ok. 1 passed; 0 failed"
+        capture.run = run
+
+    def execute(self):
+        request = replace_plan(self.request, self.plan)
+        gate = replace(self.gate, manifest_sha256=request.digest)
+        return portable.run(request, gate, self.runtime)
+
+    def test_exact_package_nextest_and_separate_doctests(self):
+        self.assertTrue(self.execute()["passed"])
+        self.assertEqual(len(self.runtime.capture.records), 4)
+        self.assertEqual(self.runtime.hooks.events.count("prepare"), 1)
+        self.assertEqual(self.runtime.hooks.events[-3:], ["close", "seal", "cleanup"])
+
+    def test_workspace_or_filter_disagreement_refuses_before_setup(self):
+        for tail in (["--workspace"], ["--all"], ["-p", "other"]):
+            with self.subTest(tail=tail):
+                self.plan["Selected"][0]["Commands"][0]["argv"].extend(tail)
+                self.assertFalse(self.execute()["passed"])
+                self.assertEqual(self.runtime.capture.records, [])
+        self.assertNotIn("prepare", self.runtime.hooks.events)
+
+    def test_mismatch_or_absent_doctest_refuses(self):
+        self.plan["Selected"][0]["Commands"][0]["argv"][-1] = "package(=other)"
+        self.assertFalse(self.execute()["passed"])
+        self.plan["Selected"][0]["Commands"][0]["argv"][-1] = "package(=sample)"
+        self.plan["Selected"][0]["Commands"].pop()
+        self.assertFalse(self.execute()["passed"])
+        self.assertEqual(self.runtime.capture.records, [])
+
+    def test_shared_checks_and_wrong_platform_are_refused(self):
+        for check in ("format", "lint", "types"):
+            self.plan["Selected"][0]["Check"] = check
+            self.assertFalse(self.execute()["passed"])
+        self.assertEqual(self.runtime.capture.records, [])
+
+    def test_npm_script_presence_is_checked_before_any_execution(self):
+        for index, entry in enumerate(self.plan["Selected"]):
+            entry["Commands"] = [dict(cwd="sample", argv=["npm", "run", "test:unit"])]
+            self.runtime.budgets[f"s{index:05d}"] = Budget(30, profile="node")
+        self.assertFalse(self.execute()["passed"])
+        path = self.runtime.project / "sample/package.json"
+        path.write_text(json.dumps(dict(scripts={"test:unit": "synthetic-runner"})))
+        self.assertTrue(self.execute()["passed"])
+
+    def test_zero_test_evidence_and_original_failure_block_siblings(self):
+        self.runtime.capture.run = lambda *args, **kwargs: b"0 passed"
+        result = self.execute()
+        self.assertFalse(result["passed"])
+        self.assertEqual([item["state"] for item in result["outcomes"]], ["failed", "blocked"])
+
+    def test_stale_or_failed_shared_gate_releases_zero_commands(self):
+        request = replace_plan(self.request, self.plan)
+        for state in ("failure", "skipped", "cancelled", "timed_out", None):
+            gate = replace(self.gate, manifest_sha256=request.digest,
+                           outcomes=dict(self.gate.outcomes, shared=state))
+            self.assertFalse(portable.run(request, gate, self.runtime)["passed"])
+        self.assertEqual(self.runtime.capture.records, [])
+
+    def test_nextest_stderr_and_empty_doctest_are_supported(self):
+        capture = self.runtime.capture
+        capture.directory = self.runtime.project / "captured"
+        capture.directory.mkdir()
+        original = capture.run
+
+        def run(argv, cwd, timeout):
+            original(argv, cwd, timeout)
+            index = len(capture.records) - 1
+            (capture.directory / f"{index}.stderr").write_bytes(b"Summary 1 tests passed")
+            return b"" if "nextest" in argv else b"test result: ok. 0 passed"
+        capture.run = run
+        self.assertTrue(self.execute()["passed"])
+
+
+if __name__ == "__main__":
+    unittest.main()
