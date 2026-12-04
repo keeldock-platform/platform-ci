@@ -57,7 +57,7 @@ def compile(snapshot, identity, classification):
     if not shared <= present:
         raise ValueError("unit-full-shared-census")
     plan["Campaign"] = "full"
-    plan["Packing"] = {"version": 1, "budget": "existing-source-timeouts-80pct"}
+    plan["Packing"] = {"version": 2, "budget": "existing-source-job-deadline"}
     if type(classification) is not dict or classification.get("kind") != "work":
         raise ValueError("unit-full-classification")
     expected = manifest.build(plan, identity, classification)

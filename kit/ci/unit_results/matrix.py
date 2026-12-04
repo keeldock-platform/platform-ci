@@ -3,7 +3,6 @@
 import re
 
 from .manifest import canonical, validate
-from kit.ci.machines.catalog import TIMEOUTS
 
 MAX_ROWS = 256
 MAX_OUTPUT_BYTES = 60000
@@ -20,25 +19,11 @@ def _batches(manifest, batch_size):
         platforms.setdefault(key, []).append(f"s{index:05d}")
     batches = []
     packing = data["plan"].get("Packing")
-    if packing is not None and packing != {"version": 1, "budget": "existing-source-timeouts-80pct"}:
+    if packing is not None and packing != {"version": 2, "budget": "existing-source-job-deadline"}:
         raise ValueError("unit-matrix-packing")
-    entries = data["plan"]["Selected"]
     for (platform, venue, execution), slots in sorted(platforms.items()):
-        allowance = TIMEOUTS[venue][0] * 48 - 120 if packing and venue in TIMEOUTS else None
-        if packing and allowance is None:
-            raise ValueError("unit-matrix-packing")
-        selected, seconds = [], 0
-        for slot in slots:
-            cost = entries[int(slot[1:])].get("BudgetSeconds") if packing else 0
-            if packing and (type(cost) is not int or not 1 <= cost <= allowance):
-                raise ValueError("unit-matrix-budget")
-            if selected and (len(selected) == batch_size or allowance and seconds + cost > allowance):
-                batches.append((platform, venue, execution, selected))
-                selected, seconds = [], 0
-            selected.append(slot)
-            seconds += cost
-        if selected:
-            batches.append((platform, venue, execution, selected))
+        for offset in range(0, len(slots), batch_size):
+            batches.append((platform, venue, execution, slots[offset:offset + batch_size]))
     return batches
 
 

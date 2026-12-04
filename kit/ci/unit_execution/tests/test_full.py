@@ -56,20 +56,21 @@ class FullTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 full.compile(source, factory.identity(), classification)
 
-    def test_packing_splits_at_existing_budget_and_never_drops_a_slot(self):
+    def test_donor_count_batches_preserve_all_work_and_declared_timeouts(self):
         source = factory.plan(3)
-        source["Packing"] = dict(version=1, budget="existing-source-timeouts-80pct")
+        source["Packing"] = dict(version=2, budget="existing-source-job-deadline")
         for entry in source["Selected"]:
             entry.update(Venue="linux", Execution="native", BudgetSeconds=2000)
         expected = manifest.build(source, factory.identity(), factory.classification())
-        rows = matrix.matrix(expected, 256)["include"]
+        rows = matrix.matrix(expected, 2)["include"]
         self.assertEqual(len(rows), 2)
         self.assertEqual([len(matrix.resolve_row(expected, row, expected.sha256))
                           for row in rows], [2, 1])
-        source["Selected"][0]["BudgetSeconds"] = 4201
+        source["Selected"][0]["BudgetSeconds"] = 21600
         expected = manifest.build(source, factory.identity(), factory.classification())
-        with self.assertRaisesRegex(ValueError, "budget"):
-            matrix.matrix(expected, 256)
+        self.assertEqual(len(matrix.matrix(expected, 256)["include"]), 1)
+        self.assertEqual(matrix.resolve_row(expected, matrix.matrix(expected, 256)["include"][0],
+                                           expected.sha256)[0][1]["BudgetSeconds"], 21600)
 
 
 if __name__ == "__main__":
