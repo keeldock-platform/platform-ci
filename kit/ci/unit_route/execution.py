@@ -1,0 +1,64 @@
+"""Connect declared execution to existing provisioning and same-job hosted fences."""
+
+from dataclasses import dataclass
+
+from kit.ci.machines import catalog
+from kit.ci.unit_execution import declared, native, policy, shared
+from kit.ci.unit_execution.context import JobFence
+from kit.ci.unit_execution.portable import pinned_commands
+from kit.ci.unit_results import matrix
+from .bootstrap import ProvisionCapture, owner
+from .lifecycle import Lifecycle
+
+
+@dataclass(repr=False)
+class Context:
+    capture: object
+    state: object
+    project: object
+    lease: object
+    control: object
+    planned: tuple
+    row: dict
+    stages: object
+    prerequisites: dict
+
+
+def provision(context):
+    capture, state, project = context.capture, context.state, context.project
+    snapshot, row = context.planned[1], context.row
+    venue = row["venue"]
+    proxy = ProvisionCapture(capture, venue in catalog.CONTAINERS)
+    owner.machine_provision.prepare(proxy, state, venue)
+    setup = []
+    for definition in snapshot["shared"].values():
+        pack = definition["packs"].get(row["platform"])
+        if pack is not None:
+            setup.extend(pack["setup"])
+    for argv, directory, seconds in pinned_commands(project, setup):
+        with directory.pin() as cwd:
+            capture.run(argv, cwd, timeout=seconds or 900)
+
+
+def run(context):
+    capture, state, project = context.capture, context.state, context.project
+    lease, control, row = context.lease, context.control, context.row
+    plan_request, snapshot, expected = context.planned
+    identity = expected.data()["identity"]
+    request = policy.Request(expected, identity, expected.sha256, row["slot"], row["platform"], row)
+    fence = JobFence(owner, capture, project, request, lease)
+    session = Lifecycle(owner, capture, state, project, lease, fence,
+                        lambda profiles: provision(context))
+    session.attach(context.stages, control, request)
+    budgets = {}
+    units = {unit["id"]: unit for unit in snapshot["catalogue"]}
+    for slot, entry in matrix.resolve_row(expected, row, expected.sha256):
+        unit = units[entry["Unit"]]
+        budgets[slot] = policy.Budget(unit["timeout_seconds"], unit["resources"]["weight"],
+            tuple(unit["resources"].get("exclusive", [])), "native-app")
+    runtime = native.Runtime(project, capture, budgets, session)
+    gate_type = shared.Gate if row["execution"] == "shared" else native.Gate
+    gate = gate_type(identity, expected.sha256, context.prerequisites, row)
+    reports = declared.Reports(control, plan_request, snapshot, owner.production_profile)
+    result = declared.run(request, gate, runtime, reports)
+    return result, session.sealed

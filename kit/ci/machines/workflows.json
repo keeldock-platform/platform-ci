@@ -194,12 +194,12 @@
   {
     "workflow": "source-ci.yml",
     "status": "blocked",
-    "group": "external-kit",
-    "implementation": "ci-kit validate.yml pinned at fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303",
-    "identity": "External pinned request API validates request_digest, selector and platforms",
-    "needs": "Review upstream ci-kit workflow_call/request API and admission schema before changing the immutable reusable-workflow pin",
-    "risk": "Pinned upstream has no tests/scope input; local forwarding is rejected or ignored and cannot bind selection inside verified acquisition",
-    "default_sha256": "141643e5305782395a9fa418dfadbf509973dad11ec0428951861862d50b002c"
+    "group": "unit-full",
+    "implementation": "Canonical private plan, opaque donor matrix, declared commands and owner age transport",
+    "identity": "Exact registered caller/control/kit/source/base and manifest/slot/attempt binding",
+    "needs": "Hosted all-venue qualification, independent admission and encrypted seed service/native qualification remain required",
+    "risk": "Cold full route does not qualify affected cutover; public completeness is necessary and coordinator admission remains authoritative",
+    "default_sha256": "52d6ea02d68604e3302716072c3fd4881099a3753449a8300bb736e3120bab83"
   },
   {
     "workflow": "windows-confinement-diagnostic.yml",

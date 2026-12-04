@@ -1,6 +1,6 @@
 {
   "kit_repository": "keeldock-platform/ci-kit",
-  "kit_sha": "462e823273bb9b3fec043e9860b6c2fff22962f1",
+  "kit_sha": "722e93a5c5d6bcea9e0f4aea67bc35ea4c9bf6a4",
   "descriptor_schema": "schemas/unit-v1.json",
   "descriptor_validator": "internal/catalog/catalog.go",
   "graph_projection": "internal/planner/nx.go",
@@ -20,7 +20,7 @@
       "1461bc1f5728f95c38d69803f2ed9325c87051a638ec7b889a8d41bab8802f3b",
     "internal/catalog/catalog.go":
       "669ef62d67400ff3d018e9e33dc0e639b223a75a00abe9ac6490d75007527a7a",
-    "internal/planner/nx.go": "145a2cc26f6d143d550940d6e1e2a30f92ddeef227621fec7a81b8495dc0aa2f",
+    "internal/planner/nx.go": "5e2d76b1f8dad7b41c50f51c2db35a66f8631ea358afb05437bc12e2e68f2654",
     "internal/planner/adapter.cjs":
       "8cdf3067b6d05270f07710b107fe934dcd5a4524c62e19600bffa2b877c50567",
     "planner/adapter.cjs": "8cdf3067b6d05270f07710b107fe934dcd5a4524c62e19600bffa2b877c50567",

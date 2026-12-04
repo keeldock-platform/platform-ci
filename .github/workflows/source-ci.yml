@@ -44,12 +44,17 @@ on:
         type: string
         description: Bounded request field
 permissions: {}
-cache-mode: none
+env:
+  UNIT_INPUTS: ${{ toJSON(inputs) }}
+  UNIT_CONCERN: ${{ inputs.concern }}
+  SOURCE_SHA: ${{ inputs.source_sha }}
+  BASE_SHA: ${{ inputs.base_sha }}
 concurrency:
-  group: kd-${{ inputs.concern }}-${{ inputs.purpose }}
-  cancel-in-progress: true
+  group: kd-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
 jobs:
   validate:
+    if: ${{ !((inputs.concern == 'core' || inputs.concern == 'canary') && inputs.mode == 'full' && inputs.purpose == 'admission') }}
     permissions:
       actions: read
     uses: keeldock-platform/ci-kit/.github/workflows/validate.yml@fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303
@@ -99,3 +104,300 @@ jobs:
       SOURCE_READ_30: ${{ secrets.SOURCE_READ_30 }}
       SOURCE_READ_31: ${{ secrets.SOURCE_READ_31 }}
       SOURCE_READ_32: ${{ secrets.SOURCE_READ_32 }}
+  preflight:
+    if: >-
+      ${{ (inputs.concern == 'core' || inputs.concern == 'canary') &&
+          inputs.mode == 'full' && inputs.purpose == 'admission' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' || 'source-read-core' }}
+    steps:
+      - name: Check reviewed control before setup
+        shell: bash
+        env:
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == keeldock-platform/platform-ci ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$GITHUB_SHA" == "$REVIEWED_CONTROL_SHA" ]]
+          [[ "$GITHUB_ACTOR" == "$REVIEWED_ACTOR" ]]
+          [[ "${RUNNER_DEBUG:-0}" != 1 ]]
+          [[ "$SOURCE_SHA" == "$REVIEWED_SOURCE_SHA" && "$BASE_SHA" == "$REVIEWED_BASE_SHA" ]]
+          case "$GITHUB_REF:$UNIT_CONCERN" in
+            refs/heads/main:core|refs/heads/experiment/ci-unit-l9-1203:canary) ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Run trusted preflight owner
+        id: route
+        shell: bash
+        env:
+          UNIT_NEEDS: ${{ toJSON(needs) }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+        run: python -B -m kit.ci.unit_route.cli preflight
+      - name: Upload owner-encrypted result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: diagnostic-preflight-${{ github.run_attempt }}
+          path: unit-output/diagnostics.age
+          if-no-files-found: error
+          retention-days: 7
+
+  plan:
+    needs: [preflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' || 'source-read-core' }}
+    outputs:
+      shared: ${{ steps.route.outputs.shared }}
+      execute: ${{ steps.route.outputs.execute }}
+      manifest_sha256: ${{ steps.route.outputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Run trusted plan owner
+        id: route
+        shell: bash
+        env:
+          UNIT_NEEDS: ${{ toJSON(needs) }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+          SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
+          SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
+        run: python -B -m kit.ci.unit_route.cli plan
+      - name: Upload owner-encrypted result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: diagnostic-plan-${{ github.run_attempt }}
+          path: unit-output/diagnostics.age
+          if-no-files-found: error
+          retention-days: 7
+
+  shared:
+    needs: [preflight, plan]
+    name: unit-${{ matrix.work.slot }}
+    strategy:
+      fail-fast: ${{ inputs.concern != 'canary' }}
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.shared) }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: ${{ matrix.timeout }}
+    env:
+      VALIDATION_MACHINE: ${{ matrix.work.venue }}
+    permissions:
+      contents: read
+    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' || 'source-read-core' }}
+    steps:
+      - name: Prepare source-free container tools
+        if: matrix.container != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          case "$VALIDATION_MACHINE" in
+            fedora) dnf install -y git python3 tar gzip curl gcc make openssl-devel ;;
+            arch) pacman -Syu --noconfirm --needed git python tar gzip curl base-devel openssl ;;
+            debian) apt-get update && apt-get install -y git python3 tar gzip curl gcc make pkg-config ;;
+            opensuse) zypper --non-interactive install git python3 tar gzip curl gcc make libopenssl-devel ;;
+            *) exit 1 ;;
+          esac > "$RUNNER_TEMP/unit-bootstrap.log" 2>&1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Run trusted shared owner
+        id: route
+        shell: bash
+        env:
+          UNIT_NEEDS: ${{ toJSON(needs) }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+          SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
+          SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
+          UNIT_ROW: ${{ toJSON(matrix.work) }}
+          UNIT_MANIFEST_SHA256: ${{ needs.plan.outputs.manifest_sha256 }}
+        run: python -B -m kit.ci.unit_route.cli shared
+      - name: Upload owner-encrypted result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unit-${{ matrix.work.slot }}-${{ github.run_attempt }}
+          path: unit-output/diagnostics.age
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish successful opaque receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: receipt-${{ matrix.work.slot }}-${{ github.run_attempt }}
+          path: unit-output/receipt.json
+          if-no-files-found: error
+          retention-days: 7
+
+  execute:
+    needs: [preflight, plan, shared]
+    name: unit-${{ matrix.work.slot }}
+    strategy:
+      fail-fast: ${{ inputs.concern != 'canary' }}
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.execute) }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: ${{ matrix.timeout }}
+    env:
+      VALIDATION_MACHINE: ${{ matrix.work.venue }}
+    permissions:
+      contents: read
+    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' || 'source-read-core' }}
+    steps:
+      - name: Prepare source-free container tools
+        if: matrix.container != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          case "$VALIDATION_MACHINE" in
+            fedora) dnf install -y git python3 tar gzip curl gcc make openssl-devel ;;
+            arch) pacman -Syu --noconfirm --needed git python tar gzip curl base-devel openssl ;;
+            debian) apt-get update && apt-get install -y git python3 tar gzip curl gcc make pkg-config ;;
+            opensuse) zypper --non-interactive install git python3 tar gzip curl gcc make libopenssl-devel ;;
+            *) exit 1 ;;
+          esac > "$RUNNER_TEMP/unit-bootstrap.log" 2>&1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Run trusted execute owner
+        id: route
+        shell: bash
+        env:
+          UNIT_NEEDS: ${{ toJSON(needs) }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+          SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
+          SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
+          UNIT_ROW: ${{ toJSON(matrix.work) }}
+          UNIT_MANIFEST_SHA256: ${{ needs.plan.outputs.manifest_sha256 }}
+        run: python -B -m kit.ci.unit_route.cli execute
+      - name: Upload owner-encrypted result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unit-${{ matrix.work.slot }}-${{ github.run_attempt }}
+          path: unit-output/diagnostics.age
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish successful opaque receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: receipt-${{ matrix.work.slot }}-${{ github.run_attempt }}
+          path: unit-output/receipt.json
+          if-no-files-found: error
+          retention-days: 7
+
+  rollup:
+    needs: [preflight, plan, shared, execute]
+    if: ${{ always() && needs.preflight.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: receipt-*
+          path: unit-receipts
+          merge-multiple: false
+      - name: Require every current opaque slot exactly once
+        env:
+          UNIT_NEEDS: ${{ toJSON(needs) }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+        run: python -B -m kit.ci.unit_route.audit
+      - name: Dispose public receipt copies
+        if: ${{ always() }}
+        run: rm -rf -- unit-receipts
+

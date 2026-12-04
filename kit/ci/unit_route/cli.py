@@ -1,0 +1,134 @@
+"""Manual route entry: private same-job planning, declared work, owner sealing and safe receipts."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import sys
+import tempfile
+import time
+
+from kit.ci.machines.catalog import TIMEOUTS
+from kit.ci.unit_results import manifest, matrix
+from . import bootstrap, execution, planning
+from .bootstrap import owner
+from .lifecycle import Stages
+
+
+def interrupted(signum, frame):
+    raise RuntimeError("unit-cancelled")
+
+
+def inputs(control):
+    value = json.loads(os.environ["UNIT_INPUTS"])
+    control.call("request", dict(ref=os.environ["GITHUB_REF_NAME"], inputs=value))
+    return value
+
+
+def prerequisites(mode):
+    needs = json.loads(os.environ["UNIT_NEEDS"])
+    names = {"preflight", "plan"} if mode == "shared" else {"preflight", "plan", "shared"}
+    if not names <= set(needs) or any(needs[name].get("result") != "success" for name in names):
+        raise ValueError("unit-prerequisites")
+    return {name: needs[name]["result"] for name in names}
+
+
+def publish_receipt(output, expected, row):
+    receipt = dict(binding=planning.public_binding(expected), row=row, outcome="success")
+    (output / "receipt.json").write_bytes(manifest.canonical(receipt))
+
+
+def execute(mode, capture, state, authority, stages):
+    lease, sealed = None, False
+    expected, row, completed = None, None, False
+    try:
+        with stages.observe("preflight"):
+            control = bootstrap.prepare(capture, state)
+            request = inputs(control)
+        if mode == "preflight":
+            owner.seal(capture, state, owner.RECIPIENT, dict(kind="unit-preflight"))
+            return None, None, True, True
+        with stages.observe("acquire"):
+            mapping = authority["SOURCE_MAP"]
+            owner.write(state / "source-map.private.json", mapping)
+            lease = owner.SourceLease(capture, state, authority)
+            project = lease.acquire()
+        with stages.observe("plan"):
+            planned = planning.snapshot(control, project, state, request)
+            expected = planned[2]
+            if mode != "plan":
+                if expected.sha256 != os.environ["UNIT_MANIFEST_SHA256"]:
+                    raise ValueError("unit-manifest-binding")
+                row = json.loads(os.environ["UNIT_ROW"])
+                matrix.resolve_row(expected, row, expected.sha256)
+                if (row["execution"] == "shared") != (mode == "shared"):
+                    raise ValueError("unit-phase")
+        if mode == "plan":
+            lease.close()
+            owner.seal(capture, state, owner.RECIPIENT,
+                       dict(identity=expected.data()["identity"], manifest_sha256=expected.sha256))
+            return expected, None, True, True
+        result, sealed = execution.run(execution.Context(capture, state, project, lease, control, planned,
+                                                   row, stages, prerequisites(mode)))
+        completed = result["passed"]
+    finally:
+        authority.clear()
+        if lease is not None and not (lease.record or {}).get("lease_reaped"):
+            lease.close()
+        marker = state / "source-map.private.json"
+        if marker.exists():
+            marker.unlink()
+    return expected, row, completed, sealed
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in ("preflight", "plan", "shared", "execute"):
+        return 2
+    mode = sys.argv[1]
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGINT, interrupted)
+    state = Path(tempfile.mkdtemp(prefix="unit-route-", dir=os.environ["RUNNER_TEMP"])).resolve()
+    capture = owner.Capture(state / "capture")
+    if mode in ("shared", "execute"):
+        venue = json.loads(os.environ["UNIT_ROW"])["venue"]
+        capture.deadline = min(capture.deadline, time.monotonic() + TIMEOUTS[venue][0] * 60 - 300)
+    output = Path(os.environ["GITHUB_WORKSPACE"]) / "unit-output"
+    output.mkdir(mode=0o700)
+    sealed, completed = False, False
+    expected, row = None, None
+    authority = {}
+    try:
+        authority = bootstrap.authority(os.environ)
+        expected, row, completed, sealed = execute(mode, capture, state, authority, Stages())
+    except Exception:
+        completed = False
+        if capture.directory.exists() and not (state / "upload").exists():
+            try:
+                owner.write(capture.directory / "route-failure.json", '{"state":"failed"}')
+                owner.seal(capture, state, owner.RECIPIENT, dict(kind="unit-route-failure"))
+                sealed = True
+            except Exception:
+                sealed = False
+    finally:
+        authority.clear()
+        if (state / "upload/diagnostics.age").is_file():
+            shutil.copyfile(state / "upload/diagnostics.age", output / "diagnostics.age")
+        if capture.test_root.exists():
+            owner.remove_tree(capture.test_root)
+        if sealed and capture.directory.exists():
+            owner.remove_tree(capture.directory)
+    if not completed or not sealed:
+        print("UNIT_ROUTE_FAILED")
+        return 1
+    if mode == "plan":
+        planning.publish(dict(planning.routing(expected), manifest_sha256=expected.sha256),
+                         os.environ["GITHUB_OUTPUT"])
+    elif mode in ("shared", "execute"):
+        publish_receipt(output, expected, row)
+    print("UNIT_ROUTE_COMPLETED")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

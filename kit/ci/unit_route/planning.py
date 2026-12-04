@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 
 from kit.ci.machines import catalog
 from kit.ci.unit_execution import full
@@ -17,7 +16,8 @@ def snapshot(control, project, state, inputs):
     alias = mapping["root"]
     request = dict(sources={alias: dict(Root=str(project), SHA=inputs["source_sha"])},
                    root_alias=alias, source_sha=inputs["source_sha"], base_sha=inputs["base_sha"],
-                   tool_directory=str(state / "tooling"), executables={"git": shutil.which("git")})
+                   tool_directory=str(state / "tooling"),
+                   executables=control.call("tools", dict(root=str(project))))
     result = control.call("plan", request)
     classification = control.call("census", request)
     registration = json.loads((project / "ci/registration.json").read_bytes())

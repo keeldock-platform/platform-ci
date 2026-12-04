@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "kit/ci"))
 from kit.ci import three_platform as owner
 from kit.ci.unit_execution.canonical import Control
 
-KIT_SHA = "71b323d14b9f87d8a62177ac0011459d0e248986"
+KIT_SHA = "722e93a5c5d6bcea9e0f4aea67bc35ea4c9bf6a4"
 
 
 def prepare(capture, state):
@@ -38,6 +38,9 @@ def prepare(capture, state):
 
 
 def authority(environment):
+    if any(environment.get(name, "").lower() in ("1", "true")
+           for name in ("RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "ACTIONS_RUNNER_DEBUG")):
+        raise ValueError("unit-debug")
     current = owner.take_authority(environment)
     for name in ("GITHUB_REPOSITORY_ID", "GITHUB_ACTOR", "REVIEWED_WORKFLOW_ID"):
         current[name] = environment.get(name, "")
