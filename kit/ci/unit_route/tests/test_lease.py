@@ -81,6 +81,21 @@ class LeaseTests(unittest.TestCase):
         self.assertEqual(capture.test_root, state / "private/test-root")
         self.assertTrue(lease.record["release_complete"])
 
+    def test_every_private_directory_is_made_by_the_owner(self):
+        """Windows private-tree refuses Python-made 0o700 directories (extra ACEs)."""
+        state = self.base / "state"
+        state.mkdir(mode=0o700)
+        capture = bootstrap.owner.Capture(state / "capture")
+        original = bootstrap.owner.Capture.run
+        with patch.object(bootstrap.owner.Capture, "run", self.run_offline(original)), \
+                patch.dict(os.environ, dict(SOURCE_SHA=self.sha)):
+            bootstrap.prepare(capture, state)
+        made = set((state / "owner-made.log").read_text().split())
+        found = {str(path) for root in (state / "private", state / "capture")
+                 for path in [root, *root.rglob("*")] if path.is_dir()}
+        self.assertTrue(found)
+        self.assertLessEqual(found, made)
+
 
 if __name__ == "__main__":
     unittest.main()

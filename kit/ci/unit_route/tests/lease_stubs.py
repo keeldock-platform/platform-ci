@@ -8,6 +8,8 @@ if operation == "private-dir":
     parent = os.path.dirname(path)
     assert os.path.realpath(parent) == parent
     os.mkdir(path, 0o700)  # ci-kit custody.go PrivateDirectory: non-recursive
+    with open(os.path.join(os.path.dirname(__file__), "owner-made.log"), "a") as log:
+        log.write(path + "\\n")
 elif operation == "private-tree":
     for root, names, files in os.walk(path):
         for name in [root] + [os.path.join(root, item) for item in names + files]:

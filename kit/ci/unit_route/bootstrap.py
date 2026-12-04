@@ -60,14 +60,19 @@ def protect_capture(control, capture, state):
     if control.call("private-dir", dict(path=str(target))) != {"path": str(target)}:
         raise ValueError("unit-capture-custody")
     for path in staging.iterdir():
-        shutil.copyfile(path, target / path.name)
+        # A new file inherits the owner-made private ACL; copyfile could carry foreign ACEs.
+        (target / path.name).write_bytes(path.read_bytes())
         (target / path.name).chmod(0o600)
     shutil.rmtree(staging)
     capture.directory = target
     shutil.rmtree(capture.test_root)
     capture.test_root = private / "test-root"
-    capture.test_root.mkdir(mode=0o700)
     capture.environment["KEELDOCK_POLICY_TEST_ROOT"] = str(capture.test_root)
+    # Every directory under private comes from the owner: Python's mkdir(0o700) adds
+    # SYSTEM and Administrators ACEs on Windows, which private-tree refuses.
+    if control.call("private-dir", dict(path=str(capture.test_root))) != {
+            "path": str(capture.test_root)}:
+        raise ValueError("unit-capture-custody")
     control.call("private-tree", dict(path=str(private)))
 
 
