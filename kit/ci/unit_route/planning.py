@@ -28,7 +28,8 @@ def snapshot(control, project, state, inputs):
                     selector_sha256=hashlib.sha256(inputs["selector"].encode()).hexdigest(),
                     request_id=inputs["request_id"], ci_repo=environment["GITHUB_REPOSITORY"],
                     workflow_id=environment["REVIEWED_WORKFLOW_ID"],
-                    run_id=environment["GITHUB_RUN_ID"], attempt=int(environment["GITHUB_RUN_ATTEMPT"]),
+                    run_id=environment["GITHUB_RUN_ID"],
+                    attempt=int(environment["GITHUB_RUN_ATTEMPT"]),
                     url="https://github.com/" + environment["GITHUB_REPOSITORY"] +
                         "/actions/runs/" + environment["GITHUB_RUN_ID"], purpose=inputs["purpose"])
     expected = full.compile(result, identity, classification)

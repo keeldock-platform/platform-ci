@@ -34,8 +34,8 @@ class AuditTests(unittest.TestCase):
             current = {key: value for key, value in binding.items() if key != "manifest_sha256"}
             audit.verify(needs, current, root)
             original = files[0].read_text()
-            for bad in (None, files[1].read_text(), json.dumps(dict(binding=dict(binding, attempt=9),
-                    row=rows[0], outcome="success"))):
+            stale = dict(binding=dict(binding, attempt=9), row=rows[0], outcome="success")
+            for bad in (None, files[1].read_text(), json.dumps(stale)):
                 if bad is None:
                     files[0].unlink()
                 else:

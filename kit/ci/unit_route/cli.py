@@ -69,8 +69,9 @@ def execute(mode, capture, state, authority, stages):
             owner.seal(capture, state, owner.RECIPIENT,
                        dict(identity=expected.data()["identity"], manifest_sha256=expected.sha256))
             return expected, None, True, True
-        result, sealed = execution.run(execution.Context(capture, state, project, lease, control, planned,
-                                                   row, stages, prerequisites(mode)))
+        context = execution.Context(capture, state, project, lease, control, planned,
+                                    row, stages, prerequisites(mode))
+        result, sealed = execution.run(context)
         completed = result["passed"]
     finally:
         authority.clear()
