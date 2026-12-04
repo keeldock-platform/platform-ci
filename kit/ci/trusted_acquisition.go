@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/keeldock-platform/ci-kit/internal/acquire"
@@ -22,6 +23,28 @@ import (
 )
 
 const kitSHA = "7c1b0351ca49e6ec7a371ba65b75095edcfb5f72"
+
+// Unit-only composition installs this hook; the legacy bridge has no extra authority.
+var unitSourcePolicy func(context.Context, string, string, string) error
+var unitKitSHA string
+
+func route(get func(string) string) (string, string) {
+	const owner = "keeldock-platform/platform-ci/.github/workflows/"
+	reference, workflow := get("GITHUB_REF"), get("GITHUB_WORKFLOW_REF")
+	if reference == "refs/heads/main" && workflow == owner+"core-three-platform.yml@"+reference {
+		return "core", kitSHA
+	}
+	if unitSourcePolicy != nil && len(unitKitSHA) == 40 {
+		if reference == "refs/heads/main" && workflow == owner+"source-ci.yml@"+reference {
+			return "core", unitKitSHA
+		}
+		if reference == "refs/heads/experiment/ci-unit-l9-1203" &&
+			workflow == owner+"source-ci.yml@"+reference {
+			return "canary", unitKitSHA
+		}
+	}
+	return "", ""
+}
 
 // These fixed codes are printed only into the parent's already redirected stderr.
 // Dynamic errors and input values must never be interpolated into that message.
@@ -48,11 +71,17 @@ func diagnostic(err error) string {
 
 func admission(get func(string) string) (acquire.SourceMap, string, string, error) {
 	var empty acquire.SourceMap
+	concern, _ := route(get)
+	wantRef := "refs/heads/main"
+	wantWorkflow := "keeldock-platform/platform-ci/.github/workflows/core-three-platform.yml@" + wantRef
+	if concern != "" && get("GITHUB_WORKFLOW_REF") != wantWorkflow {
+		wantRef, wantWorkflow = get("GITHUB_REF"), get("GITHUB_WORKFLOW_REF")
+	}
 	for _, guard := range []struct{ key, want, code string }{
 		{"GITHUB_REPOSITORY", "keeldock-platform/platform-ci", "REPOSITORY"},
 		{"GITHUB_EVENT_NAME", "workflow_dispatch", "EVENT"},
-		{"GITHUB_REF", "refs/heads/main", "REF"},
-		{"GITHUB_WORKFLOW_REF", "keeldock-platform/platform-ci/.github/workflows/core-three-platform.yml@refs/heads/main", "WORKFLOW_REF"},
+		{"GITHUB_REF", wantRef, "REF"},
+		{"GITHUB_WORKFLOW_REF", wantWorkflow, "WORKFLOW_REF"},
 		{"GITHUB_SHA", get("REVIEWED_CONTROL_SHA"), "CONTROL_SHA"},
 		{"SOURCE_SHA", get("REVIEWED_SOURCE_SHA"), "SOURCE_SHA"},
 		{"BASE_SHA", get("REVIEWED_BASE_SHA"), "BASE_SHA"},
@@ -66,7 +95,7 @@ func admission(get func(string) string) (acquire.SourceMap, string, string, erro
 	if hex.EncodeToString(digest[:]) != get("REVIEWED_SOURCE_MAP_SHA256") {
 		return empty, "", "", failed("MAP_DIGEST", nil)
 	}
-	sourceMap, err := acquire.ParseMap(raw, "core")
+	sourceMap, err := acquire.ParseMap(raw, concern)
 	if err != nil {
 		return empty, "", "", failed("MAP_PARSE", err)
 	}
@@ -81,6 +110,20 @@ func admission(get func(string) string) (acquire.SourceMap, string, string, erro
 		return empty, "", "", failed("KIT_PATH", nil)
 	}
 	return sourceMap, state, kit, nil
+}
+
+func readComposition(ctx context.Context, root, source, base string) ([]acquire.LockedSource, error) {
+	cfg, err := config.Load(root, "")
+	concern, _ := route(os.Getenv)
+	if err != nil || cfg.Concern != concern || cfg.KitAPI != 1 || cfg.CompositionLock != "" {
+		return nil, acquire.ErrRefused
+	}
+	if strings.Contains(os.Getenv("GITHUB_WORKFLOW_REF"), "/source-ci.yml@") {
+		if unitSourcePolicy == nil || unitSourcePolicy(ctx, root, source, base) != nil {
+			return nil, acquire.ErrRefused
+		}
+	}
+	return nil, nil
 }
 
 func acquisitionError(err, callbackError error) error {
@@ -155,17 +198,18 @@ func run() error {
 		return nil
 	}
 	request.VerifySignatures = func(ctx context.Context, root, sha, base string) error {
-		if err := provider.VerifySignaturesWithAuthority(ctx, root, sha, base, provider.SignerAuthority{KitRoot: kit, KitSHA: kitSHA}); err != nil {
+		_, revision := route(os.Getenv)
+		if err := provider.VerifySignaturesWithAuthority(ctx, root, sha, base, provider.SignerAuthority{KitRoot: kit, KitSHA: revision}); err != nil {
 			return callbackFailed("SIGNATURE_POLICY", err)
 		}
 		return nil
 	}
 	request.ReadComposition = func(ctx context.Context, root string) ([]acquire.LockedSource, error) {
-		cfg, err := config.Load(root, "")
-		if err != nil || cfg.Concern != "core" || cfg.KitAPI != 1 || cfg.CompositionLock != "" {
+		value, err := readComposition(ctx, root, request.RootSHA, request.BaseSHA)
+		if err != nil {
 			return nil, callbackFailed("COMPOSITION_POLICY", err)
 		}
-		return nil, nil
+		return value, nil
 	}
 	checkout, err := acquire.Acquire(ctx, request)
 	if err != nil {
