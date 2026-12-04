@@ -1,7 +1,7 @@
 {
   "transport_repository": "keeldock-platform/ci-kit",
   "transport_sha": "fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303",
-  "unit_result_sha": "02431280852385a1f6c0a48808a0a0e29b16cb1d",
+  "unit_result_sha": "6970cf7bb1f06770ea610da4b192318038b43c88",
   "descriptor_version": 1,
   "result_version": 1,
   "qualified_cutover": false
