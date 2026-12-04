@@ -62,13 +62,15 @@ def authority(environment):
            for name in ("RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "ACTIONS_RUNNER_DEBUG")):
         raise ValueError("unit-debug")
     current = owner.take_authority(environment)
-    for name in ("GITHUB_REPOSITORY_ID", "GITHUB_ACTOR", "REVIEWED_WORKFLOW_ID"):
+    for name in ("GITHUB_REPOSITORY_ID", "GITHUB_ACTOR", "GITHUB_TRIGGERING_ACTOR",
+                 "REVIEWED_WORKFLOW_ID"):
         current[name] = environment.get(name, "")
     for index in range(2, 33):
         if environment.pop(f"SOURCE_READ_{index:02d}", ""):
             raise ValueError("unit-source-slot")
     if (not environment.get("REVIEWED_ACTOR")
-            or environment["REVIEWED_ACTOR"] != current["GITHUB_ACTOR"]):
+            or environment["REVIEWED_ACTOR"] != current["GITHUB_ACTOR"]
+            or environment["REVIEWED_ACTOR"] != current["GITHUB_TRIGGERING_ACTOR"]):
         raise ValueError("unit-actor")
     return current
 

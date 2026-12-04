@@ -15,7 +15,8 @@ class CoordinatorTests(unittest.TestCase):
         caller = dict(repository=repository, id=123, workflow_id=identity["workflow_id"],
                       workflow_path=".github/workflows/source-ci.yml", actor="operator")
         registration = dict(caller=caller, concern=identity["concern"], incident=False,
-            capacity_available=True, control_sha=identity["control_sha"], kit_sha=identity["kit_sha"],
+            capacity_available=True, control_sha=identity["control_sha"],
+            kit_sha=identity["kit_sha"],
             composition_sha256=identity["composition_sha256"])
         inputs = {name: identity[name] for name in
                   ("concern", "source_sha", "base_sha", "purpose", "request_id")}
@@ -27,12 +28,14 @@ class CoordinatorTests(unittest.TestCase):
             workflow_id=int(identity["workflow_id"]), event="workflow_dispatch",
             head_sha=identity["control_sha"], path=".github/workflows/source-ci.yml",
             head_branch="main", status="completed", conclusion="success", display_title=title,
-            actor=dict(login="operator"), repository=dict(id=123, full_name=repository, fork=False))
+            actor=dict(login="operator"), triggering_actor=dict(login="operator"),
+            repository=dict(id=123, full_name=repository, fork=False))
         with patch.object(local, "_api", return_value=run):
             current = coordinator.authority(registration, dispatch, identity["run_id"])
             self.assertEqual(current.identity["ci_repo"], repository)
             self.assertEqual(current.identity["request_id"], identity["request_id"])
         for key, value in (("display_title", "other-request"), ("actor", dict(login="other")),
+                           ("triggering_actor", dict(login="other")),
                            ("repository", dict(id=123, full_name=repository, fork=True))):
             wrong = copy.deepcopy(run)
             wrong[key] = value

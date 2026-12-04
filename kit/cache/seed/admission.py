@@ -55,11 +55,18 @@ def key(entry, identity, secret):
     return "kdseed-v1-" + str(entry["epoch"]) + "-" + str(entry["generation"]) + "-" + token
 
 
-def policy():
+def policy(current=None):
     value = decode(ROOT.read_bytes())
     require(set(value) == {"schema", "enabled", "service_roles_qualified",
         "publication_qualified", "qualified_venues", "entries", "allowed_signers",
         "producer", "consumer"} and value["schema"] == "seed-v1")
+    if value["enabled"] is True:
+        # Protected environment policy is independent of both the cache and this commit.
+        # Otherwise a key containing the builder SHA would require a self-hashing commit.
+        require(type(current) is str and bool(current))
+        admitted = decode(current.encode())
+        require(set(admitted) == {"entries", "allowed_signers", "producer", "consumer"})
+        value.update(admitted)
     return value
 
 

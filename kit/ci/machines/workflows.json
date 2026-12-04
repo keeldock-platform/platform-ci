@@ -48,7 +48,7 @@
     "identity": "Exact main dispatch attempt1 provider tuple, external current generation and producer signature",
     "needs": "Disabled until native custody, role enforcement and publication qualification pass",
     "risk": "No source reader or product tests; seed never substitutes for admission; consumer never saves",
-    "default_sha256": "95034dfc47ea9d34cc8a4e55d91ffdb8dab5943441f058681351b6e6bda6077f"
+    "default_sha256": "7574daecce416ab315b412219a761ed1396801c2ae7e6afb6914b640ee3f7447"
   },
   {
     "workflow": "core-three-platform.yml",
@@ -209,7 +209,7 @@
     "identity": "Exact registered caller/control/kit/source/base and manifest/slot/attempt binding",
     "needs": "Hosted all-venue qualification, independent admission and encrypted seed service/native qualification remain required",
     "risk": "Cold full route does not qualify affected cutover; public completeness is necessary and coordinator admission remains authoritative",
-    "default_sha256": "8878b64661ed8f9f769f9b394856ed7275c0c674b0c6800bef364d12dba4bfc5"
+    "default_sha256": "9e94fb8858e3cdf0b17215404c8328f6c8765f21e3dee6dcf49dc7c722a9ca61"
   },
   {
     "workflow": "windows-confinement-diagnostic.yml",

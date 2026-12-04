@@ -50,6 +50,7 @@ def authority(registration, dispatch, run_id):
     title = "/".join(("kd", inputs["concern"], inputs["purpose"],
                       inputs["request_id"], inputs["request_digest"]))
     if (run.get("display_title") != title or run.get("actor", {}).get("login") != caller["actor"]
+            or run.get("triggering_actor", {}).get("login") != caller["actor"]
             or registration["concern"] != inputs["concern"] or registration["incident"]
             or not registration["capacity_available"]):
         raise ValueError("unit-local-registration")

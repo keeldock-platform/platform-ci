@@ -12,7 +12,7 @@ from . import admission, fetch, transport
 def produce(owner, capture, state, secrets, venue):
     from kit.ci.unit_execution.context import venue_current
     venue_current(venue)
-    policy = admission.policy()
+    policy = admission.policy(secrets.get("CORE_SEED_CURRENT_POLICY"))
     entry = admission.authorize(policy, "producer", venue)
     admission.require(bool(re.fullmatch(r"[a-f0-9]{32}", os.environ.get("SEED_RECIPE_ID", "")))
         and bool(os.environ.get("REVIEWED_SEED_RECIPE_ID"))
@@ -20,6 +20,7 @@ def produce(owner, capture, state, secrets, venue):
                                 os.environ["REVIEWED_SEED_RECIPE_ID"]))
     recipe = admission.decode(secrets["CORE_SEED_RECIPE"].encode())
     admission.require(recipe["identity"]["venue"] == venue)
+    admission.require(recipe["identity"]["builder_control_sha"] == os.environ["GITHUB_SHA"])
     admission.bind(entry, recipe["identity"], secrets["CORE_SEED_KEY_HMAC"])
     commitment = admission.commitment(secrets["CORE_SEED_KEY_HMAC"],
                                       b"keeldock/seed/recipe/v1", recipe)
@@ -71,7 +72,8 @@ def main():
     success = False
     try:
         venue = os.environ["SEED_VENUE"]
-        admission.authorize(admission.policy(), "producer", venue)
+        current = admission.policy(secrets.get("CORE_SEED_CURRENT_POLICY"))
+        admission.authorize(current, "producer", venue)
         control = prepare(capture, state)
         working = state / "private/seed"
         control.call("private-dir", dict(path=str(working)))

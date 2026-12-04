@@ -135,6 +135,7 @@ jobs:
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
           [[ "$GITHUB_SHA" == "$REVIEWED_CONTROL_SHA" ]]
           [[ "$GITHUB_ACTOR" == "$REVIEWED_ACTOR" ]]
+          [[ "$GITHUB_TRIGGERING_ACTOR" == "$REVIEWED_ACTOR" ]]
           [[ "${RUNNER_DEBUG:-0}" != 1 ]]
           [[ "$SOURCE_SHA" == "$REVIEWED_SOURCE_SHA" && "$BASE_SHA" == "$REVIEWED_BASE_SHA" ]]
           case "$GITHUB_REF:$UNIT_CONCERN" in
@@ -273,6 +274,7 @@ jobs:
         id: seed
         shell: bash
         env:
+          CORE_SEED_CURRENT_POLICY: ${{ vars.CORE_SEED_CURRENT_POLICY }}
           CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
           CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
           REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_RESTORE_CONTROL_SHA }}
@@ -292,6 +294,7 @@ jobs:
         shell: bash
         env:
           CORE_SEED_AGE_IDENTITY: ${{ secrets.CORE_SEED_AGE_IDENTITY }}
+          CORE_SEED_CURRENT_POLICY: ${{ vars.CORE_SEED_CURRENT_POLICY }}
           CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
           CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
           SEED_MATCHED_KEY: ${{ steps.seed-cache.outputs.cache-matched-key }}
@@ -374,6 +377,7 @@ jobs:
         id: seed
         shell: bash
         env:
+          CORE_SEED_CURRENT_POLICY: ${{ vars.CORE_SEED_CURRENT_POLICY }}
           CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
           CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
           REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_RESTORE_CONTROL_SHA }}
@@ -393,6 +397,7 @@ jobs:
         shell: bash
         env:
           CORE_SEED_AGE_IDENTITY: ${{ secrets.CORE_SEED_AGE_IDENTITY }}
+          CORE_SEED_CURRENT_POLICY: ${{ vars.CORE_SEED_CURRENT_POLICY }}
           CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
           CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
           SEED_MATCHED_KEY: ${{ steps.seed-cache.outputs.cache-matched-key }}

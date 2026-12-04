@@ -48,6 +48,7 @@ jobs:
           CORE_SEED_RECIPE: ${{ secrets.CORE_SEED_RECIPE }}
           CORE_SEED_SIGNING_KEY: ${{ secrets.CORE_SEED_SIGNING_KEY }}
           CORE_SEED_AGE_RECIPIENT: ${{ secrets.CORE_SEED_AGE_RECIPIENT }}
+          CORE_SEED_CURRENT_POLICY: ${{ vars.CORE_SEED_CURRENT_POLICY }}
           CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
         run: python -B -m kit.cache.seed.producer
       - name: Save only opaque ciphertext and signature

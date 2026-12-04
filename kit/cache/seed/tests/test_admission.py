@@ -95,3 +95,18 @@ class AdmissionTests(unittest.TestCase):
         env = {name: "" for name in runtime.NAMES}
         runtime.take(env)
         self.assertFalse(env)
+
+    def test_external_current_record_cannot_override_reviewed_qualification_gates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "policy.json"
+            gate = admission.policy()
+            gate["enabled"] = True
+            path.write_text(json.dumps(gate))
+            with patch.object(admission, "ROOT", path):
+                with self.assertRaises(ValueError):
+                    admission.policy()
+                current = dict(entries={}, allowed_signers="", producer={}, consumer={})
+                admitted = admission.policy(json.dumps(current))
+                self.assertFalse(admitted["service_roles_qualified"])
+                with self.assertRaises(ValueError):
+                    admission.policy(json.dumps(dict(current, service_roles_qualified=True)))

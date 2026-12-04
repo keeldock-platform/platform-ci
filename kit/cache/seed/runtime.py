@@ -9,7 +9,8 @@ import shutil
 from . import admission, transport
 
 NAMES = ("CORE_SEED_RECIPE", "CORE_SEED_SIGNING_KEY", "CORE_SEED_AGE_RECIPIENT",
-         "CORE_SEED_KEY_HMAC", "CORE_SEED_AGE_IDENTITY", "CORE_SEED_IDENTITY")
+         "CORE_SEED_KEY_HMAC", "CORE_SEED_AGE_IDENTITY", "CORE_SEED_IDENTITY",
+         "CORE_SEED_CURRENT_POLICY")
 
 
 def take(environment):
@@ -23,7 +24,7 @@ def state():
 def prepare():
     os.umask(0o077)
     secrets = take(os.environ)
-    policy = admission.policy()
+    policy = admission.policy(secrets.get("CORE_SEED_CURRENT_POLICY"))
     output = Path(os.environ["GITHUB_OUTPUT"])
     if policy["enabled"] is False:
         with output.open("a") as target:
@@ -45,7 +46,7 @@ def prepare():
 
 
 def restore(owner, capture, directory, secrets, control):
-    policy = admission.policy()
+    policy = admission.policy(secrets.get("CORE_SEED_CURRENT_POLICY"))
     root = state()
     if not policy["enabled"] or not root.exists():
         admission.require(not root.exists())
@@ -76,6 +77,7 @@ def restore(owner, capture, directory, secrets, control):
         (vault / "binding.json").write_bytes(admission.canonical(manifest))
         (vault / "binding.json").chmod(0o600)
         control.call("private-tree", dict(path=str(vault)))
+        capture.seed_policy = policy
         observed = dict(state="authenticated", current=entry, identity=identity)
         owner.write(capture.directory / "seed.json", admission.canonical(observed).decode())
     finally:
@@ -98,6 +100,8 @@ def attach(capture, project, directory, venue):
     value = admission.decode((root / "binding.json").read_bytes())
     identity = value["identity"]
     observe(capture, identity, directory, venue)
+    builder = capture.seed_policy["producer"]["control_sha"]
+    admission.require(identity["builder_control_sha"] == builder)
     registration = admission.decode((project / "ci/registration.json").read_bytes())
     admission.require(identity["repository_id"] == registration["source"]["id"])
     for name, digest in identity["locks"].items():
