@@ -9,6 +9,26 @@ ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ".github/workflows/windows-confinement-diagnostic.yml"
 INVENTORY = json.loads(Path(__file__).with_name("inventory.json").read_text())
 MODES = {row["mode"]: row for row in INVENTORY}
+
+
+def migrated_pins(expected):
+    """Carry every historical pin obligation to its exact archive plus executable owner."""
+    mapping = {row["old"]: row["archive"] for row in INVENTORY}
+    return {mapping.get(name, name) for name in expected} | set(mapping.values()) | {
+        WORKFLOW, "kit/bootstrap/diagnostics/catalog.py", "kit/bootstrap/diagnostics/inventory.json",
+        "kit/bootstrap/diagnostics/test_catalog.py", "kit/bootstrap/diagnostics/test_provider.py",
+        "kit/bootstrap/diagnostics/legacy.json", "kit/bootstrap/diagnostics/semantics.cjs"}
+
+
+def deadline_definition(filename):
+    """Original deadline assertions are fixtures; semantic parity binds the new job body."""
+    if filename == "devlane-encrypted.yml":
+        return ROOT / ".github/workflows/devlane-encrypted.yml"
+    if filename == "devlane-synthetic.yml":
+        return ROOT / MODES["devlane-synthetic"]["archive"]
+    raise ValueError("diagnostic-deadline-definition")
+
+
 CACHE_REFERENCE = ("uses: $/kit/confinement/macos_cache_client " + chr(35)
                    + " zizmor: ignore[self-repository]"
                    " -- Relative dependency binds to the same reviewed control commit.")

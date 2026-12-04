@@ -475,9 +475,7 @@ PINNED_FILE_SHA256 = {
     '.github/workflows/windows-confinement-diagnostic.yml': (
         'bdcde4eb8edaef209dbb8c38eaf03adcc6785c53cbf5f0424fbd7e760bfc2867'
     ),
-    'kit/bootstrap/diagnostics/catalog.py': (
-        '75b3f6c1764a777997dc53531928cfd54796f7c47e9b29d2b3513e0865f50e9a'
-    ),
+    'kit/bootstrap/diagnostics/catalog.py': '31d84a1fb143916078c3eb2d2b7076aaf43ce29631bfd16eacbeab14f5b8cee1',
     'kit/bootstrap/diagnostics/inventory.json': (
         'deb615f8df617530502b29c432a9dd375534263b14297b23b3ba7c2f7d02b888'
     ),
@@ -552,13 +550,13 @@ PINNED_FILE_SHA256 = {
     'kit/bootstrap/policy_linux.py': '815128d9a0bf69ec1d676c234108fd0278ffbd9e07edc4153d2b691fff6f6a2b',
     'kit/bootstrap/policy_npm.py': 'b110b4573b2919003792e05bdcec60a0108f9e2ea1ebc1ce820ff77216271794',
     'kit/bootstrap/policy_rust.py': '4306a55701a5a04c884b2b21091a6d06307134e3570f0d5d65cb103ff84023ec',
-    'kit/bootstrap/public_tree.py': 'ed35a6904bf86c46db671447d3282b3e9183b61add2583e7b14c7131a79769db',
+    'kit/bootstrap/public_tree.py': 'b0e66700b06aa1934dae725bb6003d6c446ddf6eb421f592d2afb56aca8ae761',
     'kit/bootstrap/test_policy_baselines.py': '56ab7f96010d4b9c576c488bdb59687bf1af871560f4ce60b77ab06a9fc916a7',
     'kit/bootstrap/test_policy_handoff.py': '0c2732cf7efad4a625b85808bf67514e2a15a2c86c3b895836649f72d1e3aaaf',
     'kit/bootstrap/test_policy_linux.py': '29df040c67e84a7577b238767cdc32f11270ad204e6fb9c30121d6d7f1741f0c',
     'kit/bootstrap/test_policy_npm.py': '19cffcd511fff66822640e95fc6effad73cbf0b2b4df313ad3a8e521fd7d949d',
     'kit/bootstrap/test_policy_rust.py': '0a67a42f6b629749a2243f25521e94c150323b1af2d399af007c26bee2c4024a',
-    'kit/bootstrap/test_public_tree.py': 'b95a21d68a1635d2d21d0c5da357e6bb3e78b32cc7e73596c85779fc6aaa9bce',
+    'kit/bootstrap/test_public_tree.py': '8a0fcfb758cf74e51f925514349e4fb5147339f7afc9f168c6db4fbbe879e391',
     'kit/ci/feature_states.py': 'e058de49cf9e96b61e8037ee533a095082f3210429586d4183d6c44c4f57d479',
     'kit/ci/future-stage-inventory.json': '185663fbc7c94b010dc4c74f7e6867898b5186a0d88acb95e61414f15cb695aa',
     'kit/ci/future_stage.py': '11023901b556599b0f5f747b84ed540c45eae5a2d2ad65ea3a1ba95f81775d41',
@@ -781,7 +779,7 @@ PINNED_FILE_SHA256 = {
     'kit/devlane/deadline.py': '516753a2259bbc7e1089bf544ec792f37b782c61ff2c5edc3c019cb3dce5d64c',
     'kit/devlane/rust_matrix_runner.py': '99b0600acb1d0166f583bfce1b98a5e7bc77ea29889cd859b4126844de536307',
     'kit/devlane/rust_tooling.py': '1efd8bc87a217ccc5d9df4bb7b206a742458cc9dc9c3c4855c852d001e1bdabb',
-    'kit/devlane/test_deadline.py': '1a1c69885c42a8235333f87437037ea74a2d8970e9abbcd3033bee1c57981132',
+    'kit/devlane/test_deadline.py': '68bae2b1106f0d4064c0d9a3c901b7859bce6f49aab2f128e578b86fba5a414b',
     'kit/devlane/test_powershell_static.py': 'a7708e1f4e07fde536b5f0b94c3806cea49021b96e8ab325f814c9ea8f2f3a8e',
     'kit/devlane/test_powershell_live.py': '883286725271f8ade1c154b440bb81a1656e87926751daf8070222f99db61487',
     'kit/devlane/test_network_probe.py': 'cfb2ae49d17cfb55dff4847965116e2caa4ce2def3c978b48c5d2f5faa767b18',
