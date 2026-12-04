@@ -15,7 +15,8 @@ def migrated_pins(expected):
     """Carry every historical pin obligation to its exact archive plus executable owner."""
     mapping = {row["old"]: row["archive"] for row in INVENTORY}
     return {mapping.get(name, name) for name in expected} | set(mapping.values()) | {
-        WORKFLOW, "kit/bootstrap/diagnostics/catalog.py", "kit/bootstrap/diagnostics/inventory.json",
+        WORKFLOW, "kit/bootstrap/diagnostics/catalog.py",
+        "kit/bootstrap/diagnostics/inventory.json",
         "kit/bootstrap/diagnostics/test_catalog.py", "kit/bootstrap/diagnostics/test_provider.py",
         "kit/bootstrap/diagnostics/legacy.json", "kit/bootstrap/diagnostics/semantics.cjs"}
 

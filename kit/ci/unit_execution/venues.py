@@ -50,7 +50,8 @@ def expand(manifest):
     plan["Packs"] = []
     for platform, venue in sorted({(e["Platform"], e["Venue"]) for e in expanded}):
         plan["Packs"].append(dict(Platform=platform, Venue=venue, Units=[
-            entry for entry in expanded if (entry["Platform"], entry["Venue"]) == (platform, venue)]))
+            entry for entry in expanded
+            if (entry["Platform"], entry["Venue"]) == (platform, venue)]))
     if {entry["Venue"] for entry in expanded} != set(FULL):
         raise ValueError("unit-full-venue-completeness")
     return build(plan, data["identity"], data["classification"])

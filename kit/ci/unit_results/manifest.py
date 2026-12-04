@@ -61,7 +61,8 @@ def _entries(plan):
     seen = set()
     for entry in entries:
         _entry(entry)
-        key = tuple(entry[k] for k in ("ID", "Platform", "Variant", "Shard")) + (entry.get("Venue"),)
+        key = tuple(entry[k] for k in ("ID", "Platform", "Variant", "Shard"))
+        key += (entry.get("Venue"),)
         if key in seen:
             raise ValueError("unit-plan-duplicate")
         seen.add(key)
@@ -78,7 +79,8 @@ def _entry(entry):
         raise ValueError("unit-plan-entry")
     if "Venue" in entry and (type(entry["Venue"]) is not str or entry["Venue"] not in FULL):
         raise ValueError("unit-plan-venue")
-    if "Execution" in entry and entry["Execution"] not in ("shared", "portable", "native", "browser"):
+    executions = ("shared", "portable", "native", "browser")
+    if "Execution" in entry and entry["Execution"] not in executions:
         raise ValueError("unit-plan-execution")
     if "BudgetSeconds" in entry and (type(entry["BudgetSeconds"]) is not int
                                     or not 1 <= entry["BudgetSeconds"] <= 21600):

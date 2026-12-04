@@ -44,7 +44,8 @@ def verify(matrix, receipts, current, needs):
             raise ValueError("unit-public-row")
         if "venue" in row and row["venue"] not in FULL:
             raise ValueError("unit-public-row")
-        if "execution" in row and row["execution"] not in ("shared", "portable", "native", "browser"):
+        executions = ("shared", "portable", "native", "browser")
+        if "execution" in row and row["execution"] not in executions:
             raise ValueError("unit-public-row")
         expected[row["slot"]] = row
     seen = set()

@@ -9,7 +9,8 @@ from .native import Gate
 from .portable import Work, budget_for, entries, execute, pinned_commands
 from .shared import Gate as SharedGate
 
-ENTRY_FIELDS = frozenset(("ID", "Unit", "Check", "Platform", "Variant", "Shard", "Commands", "Tests"))
+ENTRY_FIELDS = frozenset(("ID", "Unit", "Check", "Platform", "Variant", "Shard",
+                          "Commands", "Tests"))
 
 
 def _project(entry, check):
@@ -72,7 +73,8 @@ class Reports:
                     started_at=datetime.fromtimestamp(window[0], timezone.utc).isoformat()))
                 if (type(result) is not dict or set(result) != {"tests"}
                         or type(result["tests"]) is not int or result["tests"] < 0
-                        or entry["Check"] not in ("format", "lint", "types") and not result["tests"]):
+                        or entry["Check"] not in ("format", "lint", "types")
+                        and not result["tests"]):
                     raise ValueError("unit-declared-tests")
                 return
             if not all(raw.lstrip().startswith(b"{") for raw in reports):
@@ -89,7 +91,8 @@ class Reports:
         work = []
         for slot, entry in selected:
             root = Path(self.snapshot["origins"][entry["Unit"]]).resolve()
-            owned = {Path(source["Root"]).resolve() for source in self.plan_request["sources"].values()}
+            sources = self.plan_request["sources"].values()
+            owned = {Path(source["Root"]).resolve() for source in sources}
             if root not in owned:
                 raise ValueError("unit-declared-source")
             budget = budget_for(runtime, slot, ("rust", "node", "native-app", "policy", "browser"))

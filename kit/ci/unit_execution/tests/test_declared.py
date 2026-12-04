@@ -28,7 +28,8 @@ class DeclaredTests(unittest.TestCase):
         self.control = ReportControl()
         project = self.runtime.project
         self.report = project / "sample/result.xml"
-        self.owner = declared.Reports(self.control, dict(sources={"sample": dict(Root=str(project))}),
+        sources = {"sample": dict(Root=str(project))}
+        self.owner = declared.Reports(self.control, dict(sources=sources),
             dict(catalogue=[dict(id=self.entry["Unit"], checks={self.entry["Check"]:
                 dict(reports=["sample/result.xml"], variants=[])})],
                  origins={self.entry["Unit"]: str(project)}), None)
@@ -63,7 +64,8 @@ class DeclaredTests(unittest.TestCase):
             verify([], (0, 1))
 
     def test_prerequisite_mismatch_releases_no_command(self):
-        gate = replace(self.gate, outcomes=dict(preflight="success", plan="success", shared="failure"))
+        outcomes = dict(preflight="success", plan="success", shared="failure")
+        gate = replace(self.gate, outcomes=outcomes)
         self.assertFalse(declared.run(self.request, gate, self.runtime, self.owner)["passed"])
         self.assertEqual(self.runtime.capture.records, [])
 

@@ -71,7 +71,8 @@ def _run(authority):
         raise ValueError("unit-provider-binding")
     repository = run.get("repository", {})
     if (repository.get("id") != authority.repository_id
-            or repository.get("full_name") != identity["ci_repo"] or repository.get("fork") is not False):
+            or repository.get("full_name") != identity["ci_repo"]
+            or repository.get("fork") is not False):
         raise ValueError("unit-provider-binding")
     return path
 

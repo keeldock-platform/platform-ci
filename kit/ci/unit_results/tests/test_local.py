@@ -34,7 +34,8 @@ class LocalAdmissionTests(unittest.TestCase):
         self.authority = local.Authority(self.identity, 123, needs(self.expected))
         self.run = dict(id=int(self.identity["run_id"]), run_attempt=self.identity["attempt"],
                         workflow_id=int(self.identity["workflow_id"]), event="workflow_dispatch",
-                        head_sha=self.identity["control_sha"], path=".github/workflows/source-ci.yml",
+                        head_sha=self.identity["control_sha"],
+                        path=".github/workflows/source-ci.yml",
                         head_branch="main", status="completed", conclusion="success",
                         repository=dict(id=123, full_name=self.identity["ci_repo"], fork=False))
         self.metadata = []
@@ -59,7 +60,8 @@ class LocalAdmissionTests(unittest.TestCase):
                 output.writestr("diagnostics.age", ciphertext)
             digest = "sha256:" + hashlib.sha256(artifact.read_bytes()).hexdigest()
             self.artifacts[index] = artifact
-            self.metadata.append(dict(id=index, name=f'unit-{row["slot"]}-{self.identity["attempt"]}',
+            name = f'unit-{row["slot"]}-{self.identity["attempt"]}'
+            self.metadata.append(dict(id=index, name=name,
                                       expired=False, digest=digest, workflow_run=dict(
                                           id=int(self.identity["run_id"]),
                                           head_sha=self.identity["control_sha"],

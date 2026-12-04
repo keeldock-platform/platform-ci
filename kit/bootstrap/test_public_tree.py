@@ -36,7 +36,6 @@ PINNED_ACTION_LOG_SOURCE_CONTRACT = {
     ),
 }
 
-
 def _secret_job_output_flows(workflow):
     lines = workflow.splitlines()
     jobs_header = next((index for index, line in enumerate(lines) if line == "jobs:"), None)
@@ -168,7 +167,6 @@ def _secret_job_output_flows(workflow):
             violations.append(f"{job_id}:step-{step_id}")
     return violations
 
-
 class PublicTreeTests(unittest.TestCase):
     def test_parent_runner_workspace_is_not_a_valid_checkout_root(self):
         with tempfile.TemporaryDirectory(prefix="platform-workspace-root-") as temporary:
@@ -276,7 +274,8 @@ class PublicTreeTests(unittest.TestCase):
         self.assertTrue(BINARY_FIXTURE_FILES <= PLATFORM_FILES)
         self.assertTrue(BINARY_FIXTURE_FILES <= set(PINNED_FILE_SHA256))
         self.assertIn("kit/bootstrap/policy.py", result)
-        self.assertIn("kit/ci/workflow_archive/probes/windows-attestation-permission-probe.yml", result)
+        self.assertIn(
+            "kit/ci/workflow_archive/probes/windows-attestation-permission-probe.yml", result)
         self.assertIn("kit/ci/workflow_archive/probes/macos-capability.yml", result)
         self.assertIn("kit/ci/workflow_archive/probes/macos-reviewed-build.yml", result)
         self.assertIn("kit/ci/workflow_archive/probes/macos-cache-proof.yml", result)
@@ -746,7 +745,8 @@ class PublicTreeTests(unittest.TestCase):
                 self.assertIn(name, PLATFORM_FILES)
                 self.assertIn(name, PINNED_FILE_SHA256)
                 self.assertIn(name, tree)
-        for name in ("kit/ci/workflow_archive/synthetic/ci-future-stages.yml", "kit/ci/workflow_archive/synthetic/appium-ci.yml"):
+        for name in ("kit/ci/workflow_archive/synthetic/ci-future-stages.yml",
+                     "kit/ci/workflow_archive/synthetic/appium-ci.yml"):
             workflow = (ROOT / name).read_text(encoding="ascii")
             self.assertIn("--publish", workflow)
             self.assertIn("future-stage", workflow)
@@ -758,7 +758,8 @@ class PublicTreeTests(unittest.TestCase):
         self.assertNotIn('"conclusion": "neutral"', future_stage)
         self.assertNotIn('"conclusion": "success"', future_stage)
         self.assertIn("FUTURE_STAGE_JOB_EXIT_CODE = 78", future_stage)
-        for name in ("kit/ci/workflow_archive/synthetic/ci-future-stages.yml", "kit/ci/workflow_archive/synthetic/appium-ci.yml"):
+        for name in ("kit/ci/workflow_archive/synthetic/ci-future-stages.yml",
+                     "kit/ci/workflow_archive/synthetic/appium-ci.yml"):
             workflow = (ROOT / name).read_text(encoding="ascii")
             self.assertIn('if [[ "$probe_status" -eq 0 || "$probe_status" -eq 78 ]]; then', workflow)
             self.assertIn('exit 78', workflow)
@@ -1572,7 +1573,6 @@ class PublicTreeTests(unittest.TestCase):
                 path.write_bytes(b"x" * 262145)
             with self.assertRaisesRegex(PublicTreeError, "file-too-large"):
                 scan_tree(root, "connect")
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

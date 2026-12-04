@@ -41,7 +41,8 @@ def venue_current(venue):
                          "opensuse": "opensuse-tumbleweed"}
         if system != "Linux" or architecture not in allowed or venue not in distributions:
             raise ValueError("unit-venue-readback")
-        values = dict(line.split("=", 1) for line in Path("/etc/os-release").read_text().splitlines()
+        release = Path("/etc/os-release").read_text().splitlines()
+        values = dict(line.split("=", 1) for line in release
                       if "=" in line)
         if values.get("ID", "").strip('"') != distributions[venue]:
             raise ValueError("unit-venue-readback")
@@ -92,6 +93,7 @@ class JobFence:
         if actual.strip() != request.identity["source_sha"].encode("ascii"):
             raise ValueError("unit-acquired-sha")
         venue_current(request.row.get("venue"))
-        cache_mode = "encrypted-seed-v1" if getattr(self.capture, "seed_attached", False) else "none"
+        attached = getattr(self.capture, "seed_attached", False)
+        cache_mode = "encrypted-seed-v1" if attached else "none"
         return Fence(request.identity, request.digest, request.platform,
                      "hosted-ephemeral-vm", True, cache_mode)
