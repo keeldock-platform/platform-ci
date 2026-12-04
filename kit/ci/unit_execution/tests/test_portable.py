@@ -40,6 +40,22 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(self.runtime.hooks.events.count("prepare"), 1)
         self.assertEqual(self.runtime.hooks.events[-3:], ["close", "seal", "cleanup"])
 
+    def test_slot_hook_runs_before_each_slot_commands_and_failure_blocks_the_rest(self):
+        order = []
+        capture = self.runtime.capture
+        run = capture.run
+        capture.run = lambda argv, cwd, timeout: order.append("run") or run(argv, cwd, timeout)
+        self.runtime.hooks.slot = order.append
+        self.assertTrue(self.execute()["passed"])
+        self.assertEqual(order, [order[0], "run", "run", order[3], "run", "run"])
+        self.assertEqual(len({order[0], order[3]}), 2)
+        order.clear()
+        self.runtime.hooks.slot = lambda slot: (_ for _ in ()).throw(RuntimeError("boot"))
+        result = self.execute()
+        self.assertFalse(result["passed"])
+        self.assertEqual([item["state"] for item in result["outcomes"]], ["failed", "blocked"])
+        self.assertEqual(order, [])
+
     def test_workspace_or_filter_disagreement_refuses_before_setup(self):
         for tail in (["--workspace"], ["--all"], ["-p", "other"], ["-pother"]):
             with self.subTest(tail=tail):

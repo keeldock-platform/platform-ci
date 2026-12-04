@@ -22,7 +22,7 @@ class MobileTests(unittest.TestCase):
     def test_wrapper_preserves_argv_and_rejects_arm_target(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            capture = Mock(directory=root, records=[])
+            capture = Mock(directory=root, records=[], environment={})
             wrapped = mobile.Capture(capture, root, "android")
             argv = ["cargo", "nextest", "run", "--target", "x86_64-linux-android"]
             wrapped.run(argv, root, timeout=4)
@@ -51,3 +51,48 @@ class MobileTests(unittest.TestCase):
                              "cargo dinghy -d test-udid runner --")
             self.assertEqual(command.call_args.args[0],
                              ["xcrun", "simctl", "shutdown", "test-udid"])
+
+    def test_wrapper_hands_the_job_device_to_the_child_and_child_never_boots_another(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            serial = dict(ANDROID_SERIAL="emulator-5554")
+            capture = Mock(directory=root, records=[], environment=serial)
+            argv = ["cargo", "test", "--target", "x86_64-linux-android"]
+            mobile.Capture(capture, root, "android").run(argv, root)
+            self.assertEqual(json.loads((root / "mobile-0.json").read_bytes())["device"],
+                             "emulator-5554")
+            tool = root / "cargo-dinghy"
+            tool.touch()
+            env = dict(PATH="/usr/bin", ANDROID_NDK_HOME=str(root))
+            with patch.object(mobile_child.devices, "environment", return_value=env), \
+                    patch.object(mobile_child, "android_environment") as prepared, \
+                    patch.object(mobile_child.devices, "prepare_device") as prepare, \
+                    patch.object(mobile_child, "android_device") as boot, \
+                    patch.object(mobile_child, "stop") as stop, \
+                    patch.object(mobile_child.subprocess, "run",
+                                 return_value=SimpleNamespace(returncode=3)) as run:
+                code = mobile_child.run(dict(machine="android", tool=str(tool), argv=argv,
+                                             device="emulator-5554"))
+            self.assertEqual(code, 3)
+            prepare.assert_not_called()
+            boot.assert_not_called()
+            stop.assert_not_called()
+            prepared.assert_called_once()
+            self.assertEqual(run.call_args.kwargs["env"][
+                "CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER"],
+                "cargo dinghy -d emulator-5554 runner --")
+
+    def test_shared_ios_device_is_not_shut_down_by_a_command(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tool = Path(temporary) / "cargo-dinghy"
+            tool.touch()
+            argv = ["cargo", "test", "--target", "aarch64-apple-ios-sim"]
+            with patch.object(mobile_child.devices, "environment", return_value=dict(PATH="/")), \
+                    patch.object(mobile_child.devices, "command") as command, \
+                    patch.object(mobile_child.devices, "prepare_device") as prepare, \
+                    patch.object(mobile_child.subprocess, "run",
+                                 return_value=SimpleNamespace(returncode=0)):
+                self.assertEqual(mobile_child.run(dict(machine="ios", tool=str(tool),
+                                                       argv=argv, device="UDID")), 0)
+            command.assert_not_called()
+            prepare.assert_not_called()

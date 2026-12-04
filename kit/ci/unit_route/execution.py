@@ -10,7 +10,8 @@ from kit.ci.unit_execution.portable import pinned_commands
 from kit.ci.unit_results import matrix
 from .bootstrap import ProvisionCapture, owner
 from .lifecycle import Lifecycle
-from . import mobile
+from . import browsers, mobile
+from .devices import Devices
 
 
 @dataclass(repr=False)
@@ -26,13 +27,15 @@ class Context:
     prerequisites: dict
 
 
-def provision(context):
+def provision(context, devices):
     capture, state, project = context.capture, context.state, context.project
     snapshot, row = context.planned[1], context.row
     venue = row["venue"]
     proxy = ProvisionCapture(capture, venue in catalog.CONTAINERS)
     owner.machine_provision.prepare(proxy, state, venue)
     mobile.install(capture, state, venue)
+    browsers.install(capture, state, row)
+    devices.prepare()
     seed.attach(capture, project, state, venue)
     setup = []
     for definition in snapshot["shared"].values():
@@ -51,13 +54,15 @@ def run(context):
     identity = expected.data()["identity"]
     request = policy.Request(expected, identity, expected.sha256, row["slot"], row["platform"], row)
     fence = JobFence(owner, capture, project, request, lease)
+    devices = Devices(capture, state, row, {})
     session = Lifecycle(owner, capture, state, project, lease, fence,
-                        lambda profiles: provision(context))
-    session.attach(context.stages, control, request)
+                        lambda profiles: provision(context, devices))
+    session.attach(context.stages, control, request, devices)
     budgets = {}
     units = {unit["id"]: unit for unit in snapshot["catalogue"]}
     for slot, entry in matrix.resolve_row(expected, row, expected.sha256):
         unit = units[entry["Unit"]]
+        devices.variants[slot] = entry["Variant"]
         budgets[slot] = policy.Budget(unit["timeout_seconds"], unit["resources"]["weight"],
             tuple(unit["resources"].get("exclusive", [])), "native-app")
     command_capture = mobile.Capture(capture, state, row["venue"])

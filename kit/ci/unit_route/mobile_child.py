@@ -32,23 +32,39 @@ def stop(emulator):
         emulator.wait(timeout=5)
 
 
+def emulator_argv(avd):
+    return ["emulator", "-avd", avd, "-port", "5554", "-no-window", "-no-audio", "-no-snapshot",
+            "-gpu", "swiftshader_indirect", "-accel", "on"]
+
+
+def wait_boot(cwd, env, alive=lambda: True):
+    devices.command(["adb", "-s", "emulator-5554", "wait-for-device"], cwd, env, timeout=240)
+    deadline = time.monotonic() + 240
+    while devices.command(["adb", "shell", "getprop", "sys.boot_completed"],
+                          cwd, env).strip() != b"1":
+        if time.monotonic() >= deadline or not alive():
+            raise ValueError("unit-mobile-boot")
+        time.sleep(2)
+
+
 def android_device(cwd, env):
     android_environment(env)
-    emulator = subprocess.Popen(["emulator", "-avd", env["MOBILE_ANDROID_AVD"],
-        "-port", "5554", "-no-window", "-no-audio", "-no-snapshot", "-gpu",
-        "swiftshader_indirect", "-accel", "on"], cwd=cwd, env=env)
+    emulator = subprocess.Popen(emulator_argv(env["MOBILE_ANDROID_AVD"]), cwd=cwd, env=env)
     try:
-        devices.command(["adb", "-s", "emulator-5554", "wait-for-device"], cwd, env, timeout=240)
-        deadline = time.monotonic() + 240
-        while devices.command(["adb", "shell", "getprop", "sys.boot_completed"],
-                              cwd, env).strip() != b"1":
-            if time.monotonic() >= deadline or emulator.poll() is not None:
-                raise ValueError("unit-mobile-boot")
-            time.sleep(2)
+        wait_boot(cwd, env, lambda: emulator.poll() is None)
         return emulator
     except BaseException:
         stop(emulator)
         raise
+
+
+def boot(machine, device, cwd, env):
+    """Own a device only when the job has none; the route-owned device is never restarted."""
+    if machine == "android":
+        return android_device(cwd, env)
+    devices.command(["xcrun", "simctl", "boot", device], cwd, env)
+    devices.command(["xcrun", "simctl", "bootstatus", device, "-b"], cwd, env)
+    return None
 
 
 def run(options):
@@ -57,20 +73,21 @@ def run(options):
         raise ValueError("unit-mobile-contract")
     env = devices.environment(options)
     env["PATH"] = str(Path(options["tool"]).parent) + os.pathsep + env["PATH"]
-    devices.prepare_device(cwd, env, machine)
+    shared = options.get("device", "")
+    if not shared:
+        devices.prepare_device(cwd, env, machine)
+    device = shared or env.get("MOBILE_IOS_UDID", "emulator-5554")
     emulator = None
-    device = env.get("MOBILE_IOS_UDID", "emulator-5554")
     try:
-        if machine == "ios":
-            devices.command(["xcrun", "simctl", "boot", device], cwd, env)
-            devices.command(["xcrun", "simctl", "bootstatus", device, "-b"], cwd, env)
-        else:
-            emulator = android_device(cwd, env)
+        if not shared:
+            emulator = boot(machine, device, cwd, env)
+        elif machine == "android":
+            android_environment(env)
         key = "CARGO_TARGET_" + TARGETS[machine].upper().replace("-", "_") + "_RUNNER"
         env[key] = "cargo dinghy -d " + device + " runner --"
         return subprocess.run(options["argv"], cwd=cwd, env=env, check=False).returncode
     finally:
-        if machine == "ios":
+        if not shared and machine == "ios":
             devices.command(["xcrun", "simctl", "shutdown", device], cwd, env)
         elif emulator is not None:
             stop(emulator)

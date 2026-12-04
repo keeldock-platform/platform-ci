@@ -23,6 +23,12 @@ def install(capture, state, venue):
         raise ValueError("unit-mobile-tool")
 
 
+def device(environment, venue):
+    """The job's already booted device, so a Dinghy command never boots a second one."""
+    name = "KD_CI_SIMULATOR_UDID" if venue == "ios" else "ANDROID_SERIAL"
+    return environment.get(name, "")
+
+
 class Capture:
     """Keep the original capture owner; only target commands enter the trusted mobile child."""
 
@@ -51,7 +57,8 @@ class Capture:
         record.write_text(json.dumps(dict(argv=argv, machine=self.venue,
             tool=str(self.state / "dinghy/bin/cargo-dinghy"),
             sdk=os.environ.get("ANDROID_HOME", ""),
-            java=os.environ.get("JAVA_HOME_17_X64", os.environ.get("JAVA_HOME", "")))))
+            java=os.environ.get("JAVA_HOME_17_X64", os.environ.get("JAVA_HOME", "")),
+            device=device(self.capture.environment, self.venue))))
         record.chmod(0o600)
         return self.capture.run([sys.executable, str(Path(__file__).with_name("mobile_child.py")),
                                  str(record)], cwd, **options)

@@ -51,21 +51,37 @@ def android_acceleration(app, env):
     command(["emulator", "-accel-check"], app, env, timeout=60)
 
 
-def prepare_device(app, env, machine):
+def android_api(variant):
+    """apiNN selects the system image; no variant keeps the original API 35 device."""
+    if variant is None:
+        return "35"
+    if re.fullmatch(r"api[0-9]{2}", variant) is None:
+        raise ValueError("unit-device-variant")
+    return variant[3:]
+
+
+def prepare_android(app, env, variant):
+    manager = Path(env["ANDROID_HOME"]) / "cmdline-tools/latest/bin"
+    image = "system-images;android-" + android_api(variant) + ";google_apis;x86_64"
+    command([str(manager / "sdkmanager"), "emulator", image], app, env)
+    android_acceleration(app, env)
+    name = "ci" if variant is None else "ci-" + variant
+    command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", name,
+             "--package", image, "--device", "pixel_6"], app, env)
+    env["MOBILE_ANDROID_AVD"] = name
+
+
+def prepare_device(app, env, machine, variant=None):
+    """Choose or create the machine's device; an iOS variant selects iPhone ("phone") or iPad."""
     if machine == "android":
-        manager = Path(env["ANDROID_HOME"]) / "cmdline-tools/latest/bin"
-        image = "system-images;android-35;google_apis;x86_64"
-        command([str(manager / "sdkmanager"), "emulator", image], app, env)
-        android_acceleration(app, env)
-        command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", "ci",
-                 "--package", image, "--device", "pixel_6"], app, env)
-        env["MOBILE_ANDROID_AVD"] = "ci"
-        return
+        return prepare_android(app, env, variant)
+    family = "iPhone" if variant in (None, "phone") else "iPad"
     data = json.loads(command(["xcrun", "simctl", "list", "devices", "available", "-j"],
                               app, env))
     devices = [device["udid"] for key, devices in data["devices"].items()
                if "iOS" in key for device in devices
-               if device["isAvailable"] and device["state"] == "Shutdown"]
+               if device["isAvailable"] and device["state"] == "Shutdown"
+               and (variant is None or device["name"].startswith(family))]
     if devices:
         env["MOBILE_IOS_UDID"] = devices[0]
         return
@@ -74,7 +90,7 @@ def prepare_device(app, env, machine):
     runtime = next(item["identifier"] for item in runtimes["runtimes"]
                    if item["isAvailable"] and item["name"].startswith("iOS "))
     kind = next(item["identifier"] for item in types["devicetypes"]
-                if item["name"].startswith("iPhone "))
+                if item["name"].startswith(family + " "))
     env["MOBILE_IOS_UDID"] = command(
         ["xcrun", "simctl", "create", "CI", kind, runtime], app, env).decode().strip()
 

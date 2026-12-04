@@ -32,8 +32,9 @@ class Stages:
 
 
 class Lifecycle(Session):
-    def attach(self, stages, control, request):
+    def attach(self, stages, control, request, devices=None):
         self.stages, self.control, self.work_request = stages, control, request
+        self.devices = devices
         self.check_started = None
 
     def authorize(self, request):
@@ -46,10 +47,19 @@ class Lifecycle(Session):
             self.fence.record()
         self.check_started = now()
 
+    def slot(self, slot):
+        """Boot the device this slot's variant needs, before its commands and deadline start."""
+        if self.devices is not None:
+            self.devices.activate(slot)
+
     def close_authority(self):
         self.check_completed = now()
         with self.stages.observe("cleanup"):
-            super().close_authority()
+            try:
+                if self.devices is not None:
+                    self.devices.close()
+            finally:
+                super().close_authority()
             if self.project.exists() or self.lease.record.get("release_complete") is not True:
                 raise ValueError("unit-source-cleanup")
             owner.remove_tree(self.capture.test_root)

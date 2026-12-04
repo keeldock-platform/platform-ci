@@ -1,0 +1,228 @@
+"""Route-owned device session: boot before the slot, export, switch by variant, tear down."""
+
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from kit.ci.machines import mobile_driver
+from kit.ci.unit_route import browsers, devices, devices_child, mobile_child
+
+UDID = "A1B2C3D4-0000-4000-8000-0123456789AB"
+SDK = dict(ANDROID_HOME="/sdk", JAVA_HOME_17_X64="/java", PATH="/usr/bin")
+
+
+def session(platform, variants, output=b""):
+    capture = Mock(environment={}, records=[])
+    capture.run.return_value = output
+    row = dict(platform=platform)
+    return devices.Devices(capture, Path("/state"), row, variants), capture
+
+
+class AndroidTests(unittest.TestCase):
+    def setUp(self):
+        self.environment = patch.dict(os.environ, SDK)
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+        patcher = patch.object(devices.process_ownership, "start")
+        self.start = patcher.start()
+        self.owned = self.start.return_value
+        self.emulators = lambda: [c for c in self.start.call_args_list if c.args[0][0] == "emulator"]
+        self.addCleanup(patcher.stop)
+
+    def test_prepare_creates_each_variant_image_once(self):
+        android, capture = session("android-emulator", {"b0": "api36", "b1": "api35", "b2": "api36"})
+        android.prepare()
+        calls = [json_options(call) for call in capture.run.call_args_list]
+        self.assertEqual([(c["action"], c["variant"]) for c in calls],
+                         [("android-prepare", "api35"), ("android-prepare", "api36")])
+
+    def test_activation_owns_emulator_and_exports_serial_and_tools(self):
+        android, capture = session("android-emulator", {"b0": "api35"})
+        android.activate("b0")
+        self.assertEqual([c.args[0][:3] for c in self.start.call_args_list],
+                         [["adb", "server", "nodaemon"], ["emulator", "-avd", "ci-api35"]])
+        argv = self.start.call_args
+        self.assertEqual(argv.args[0], mobile_child.emulator_argv("ci-api35"))
+        self.assertEqual(argv.kwargs["stdout"], subprocess.DEVNULL)
+        self.assertEqual(argv.kwargs["stderr"], subprocess.DEVNULL)
+        self.assertEqual(argv.kwargs["cwd"], Path("/state"))
+        self.assertTrue(argv.kwargs["env"]["PATH"].startswith("/java/bin:/sdk/platform-tools:"))
+        self.assertEqual(json_options(capture.run.call_args)["action"], "android-ready")
+        exported = capture.environment
+        self.assertEqual(exported["ANDROID_SERIAL"], "emulator-5554")
+        self.assertEqual(exported["ANDROID_HOME"], "/sdk")
+        self.assertTrue(exported["PATH"].startswith("/sdk/platform-tools:"))
+
+    def test_same_variant_keeps_device_and_other_variant_replaces_it(self):
+        android, capture = session("android-emulator", {"b0": "api35", "b1": "api35", "b2": "api36"})
+        android.activate("b0")
+        android.activate("b1")
+        self.assertEqual(len(self.emulators()), 1)
+        android.activate("b2")
+        self.assertEqual(len(self.emulators()), 2)
+        self.assertEqual(self.owned.terminate.call_count, 2)
+        self.assertEqual(self.actions_variants(capture), ["api35", "api36"])
+
+    def actions_variants(self, capture):
+        return [json_options(call)["variant"] for call in capture.run.call_args_list]
+
+    def test_boot_failure_stops_emulator_clears_environment_and_raises(self):
+        android, capture = session("android-emulator", {"b0": "api35"})
+        capture.run.side_effect = AssertionError("boot")
+        with self.assertRaises(AssertionError):
+            android.activate("b0")
+        self.assertEqual(self.owned.terminate.call_count, 2)
+        self.assertEqual(self.owned.close.call_count, 2)
+        self.assertEqual(capture.environment, {})
+
+    def test_close_terminates_and_restores_path(self):
+        android, capture = session("android-emulator", {"b0": "api35"})
+        capture.environment["PATH"] = "/original"
+        android.activate("b0")
+        android.close()
+        self.assertEqual(self.owned.terminate.call_count, 2)
+        self.assertEqual(capture.environment, {"PATH": "/original"})
+        android.close()
+        self.assertEqual(self.owned.terminate.call_count, 2)
+
+    def test_unknown_slot_uses_default_variant(self):
+        android, capture = session("android-emulator", {})
+        android.activate("missing")
+        self.assertEqual(self.start.call_args.args[0],
+                         mobile_child.emulator_argv("ci-api35"))
+
+
+class IosAndOtherTests(unittest.TestCase):
+    def test_boot_exports_validated_udid_and_close_shuts_it_down(self):
+        ios, capture = session("ios-simulator", {"b0": "phone"},
+                               b"Monitoring boot status...\n" + UDID.encode() + b"\n")
+        ios.activate("b0")
+        self.assertEqual(capture.environment["KD_CI_SIMULATOR_UDID"], UDID)
+        ios.close()
+        self.assertEqual(json_options(capture.run.call_args),
+                         dict(action="ios-shutdown", machine="ios", sdk="", java=java(),
+                              udid=UDID))
+        self.assertEqual(capture.environment, {})
+
+    def test_variant_switch_shuts_previous_simulator_before_booting_next(self):
+        ios, capture = session("ios-simulator", {"b0": "phone", "b1": "tablet"},
+                               UDID.encode())
+        ios.activate("b0")
+        ios.activate("b1")
+        self.assertEqual([json_options(c)["action"] for c in capture.run.call_args_list],
+                         ["ios-boot", "ios-shutdown", "ios-boot"])
+
+    def test_untrusted_boot_output_is_refused(self):
+        ios, capture = session("ios-simulator", {"b0": "phone"}, b"not-a-udid\n")
+        with self.assertRaisesRegex(ValueError, "udid"):
+            ios.activate("b0")
+        self.assertEqual(capture.environment, {})
+
+    def test_web_and_unrelated_platforms_never_start_devices(self):
+        for platform in ("web-linux", "linux-debian", "windows-x64"):
+            other, capture = session(platform, {"b0": "chromium"})
+            other.prepare()
+            other.activate("b0")
+            other.close()
+            capture.run.assert_not_called()
+
+
+class ChildAndDriverTests(unittest.TestCase):
+    def test_android_ready_refuses_wrong_api_level(self):
+        env = dict(PATH="/usr/bin", ANDROID_NDK_HOME="/ndk")
+        with patch.object(devices_child.mobile_child, "android_environment"), \
+                patch.object(devices_child.mobile_child, "wait_boot"), \
+                patch.object(devices_child.devices, "command", return_value=b"34\n"):
+            with self.assertRaisesRegex(ValueError, "api"):
+                devices_child.android_ready(Path("."), env, "api35")
+            devices_child.devices.command.return_value = b"35\n"
+            devices_child.android_ready(Path("."), env, "api35")
+
+    def test_driver_variants_select_image_avd_and_device_family(self):
+        self.assertEqual(mobile_driver.android_api(None), "35")
+        self.assertEqual(mobile_driver.android_api("api36"), "36")
+        with self.assertRaisesRegex(ValueError, "variant"):
+            mobile_driver.android_api("api36; rm")
+        env = dict(ANDROID_HOME="/sdk")
+        with patch.object(mobile_driver, "command") as command, \
+                patch.object(mobile_driver, "android_acceleration"):
+            mobile_driver.prepare_device(Path("."), env, "android", "api36")
+            self.assertEqual(env["MOBILE_ANDROID_AVD"], "ci-api36")
+            self.assertIn("system-images;android-36;google_apis;x86_64",
+                          command.call_args_list[0].args[0])
+            mobile_driver.prepare_device(Path("."), env, "android")
+            self.assertEqual(env["MOBILE_ANDROID_AVD"], "ci")
+
+    def test_ios_variant_picks_matching_family(self):
+        listing = b'{"devices":{"iOS 18":[{"udid":"P","name":"iPhone 16","isAvailable":true,' \
+                  b'"state":"Shutdown"},{"udid":"T","name":"iPad Pro","isAvailable":true,' \
+                  b'"state":"Shutdown"}]}}'
+        for variant, expected in (("phone", "P"), ("tablet", "T"), (None, "P")):
+            env = {}
+            with patch.object(mobile_driver, "command", return_value=listing):
+                mobile_driver.prepare_device(Path("."), env, "ios", variant)
+            self.assertEqual(env["MOBILE_IOS_UDID"], expected)
+
+
+class LifecycleTests(unittest.TestCase):
+    def lifecycle(self, device):
+        from kit.ci.unit_route.lifecycle import Lifecycle, Stages
+        life = Lifecycle(Mock(), Mock(), Path("/state"), Path("/project"), Mock(), Mock(),
+                         lambda profiles: None)
+        life.attach(Stages(), Mock(), Mock(), device)
+        return life
+
+    def test_slot_activates_and_close_authority_tears_down_before_lease_close(self):
+        order = []
+        device = Mock()
+        device.activate.side_effect = lambda slot: order.append("activate:" + slot)
+        device.close.side_effect = lambda: order.append("device-close")
+        life = self.lifecycle(device)
+        life.lease.close.side_effect = lambda: order.append("lease-close")
+        life.slot("b00000")
+        with self.assertRaises(ValueError):  # project still exists in this stub; order is what matters
+            life.close_authority()
+        self.assertEqual(order, ["activate:b00000", "device-close", "lease-close"])
+
+    def test_lease_still_closes_when_device_teardown_fails(self):
+        device = Mock()
+        device.close.side_effect = AssertionError("stop")
+        life = self.lifecycle(device)
+        with self.assertRaises(AssertionError):
+            life.close_authority()
+        life.lease.close.assert_called_once()
+
+    def test_no_devices_is_a_noop(self):
+        life = self.lifecycle(None)
+        life.slot("b00000")
+
+
+class BrowserTests(unittest.TestCase):
+    def test_only_web_linux_installs_pinned_browsers_and_exports_path(self):
+        capture = Mock(environment={})
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(browsers.linux_qualification, "install_browsers") as install:
+            state = Path(temporary)
+            browsers.install(capture, state, dict(platform="android-emulator"))
+            install.assert_not_called()
+            browsers.install(capture, state, dict(platform="web-linux"))
+            install.assert_called_once()
+            self.assertEqual(capture.environment["PLAYWRIGHT_BROWSERS_PATH"],
+                             str(state / "public-tools/playwright-1.65.1"))
+            self.assertEqual(install.call_args.args[2], browsers.ROOT)
+
+
+def java():
+    return os.environ.get("JAVA_HOME_17_X64", os.environ.get("JAVA_HOME", ""))
+
+
+def json_options(call):
+    import json
+    return json.loads(call.args[0][-1])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -214,6 +214,7 @@ def execute(request, gate, runtime, select):
             first_failure = None
             if not failed:
                 try:
+                    getattr(runtime.hooks, "slot", lambda _: None)(item.slot)
                     _one(runtime, item)
                 except Exception as error:
                     state, failed = "failed", True
