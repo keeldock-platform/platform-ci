@@ -99,6 +99,13 @@ def execute(mode, capture, state, authority, stages):
     return expected, row, completed, sealed
 
 
+def failed_line(stages, failure):
+    """Fixed vocabulary only: stage slot names and exception class names, never messages."""
+    failed = [name for name, value in stages.values.items() if value["state"] == "failed"]
+    detail = " ".join(failure) or "none"
+    return "UNIT_ROUTE_FAILED stage=" + (failed[0] if failed else "none") + " error=" + detail
+
+
 def dispose(capture, state, output, sealed):
     try:
         seed.cleanup(capture)
@@ -143,27 +150,29 @@ def main():
     expected, row = None, None
     authority = {}
     seed_secrets = {}
+    stages, failure = Stages(), []
     try:
         seed_secrets = seed.take(os.environ)
         authority = bootstrap.authority(os.environ)
         authority["seed"] = seed_secrets
-        expected, row, completed, sealed = execute(mode, capture, state, authority, Stages())
-    except Exception:
-        completed = False
+        expected, row, completed, sealed = execute(mode, capture, state, authority, stages)
+    except Exception as error:
+        completed, failure = False, [type(error).__name__]
         if capture.directory.exists() and not (state / "upload").exists():
             try:
                 owner.write(capture.directory / "route-failure.json", '{"state":"failed"}')
                 owner.seal(capture, state, owner.RECIPIENT, dict(kind="unit-route-failure"))
                 sealed = True
-            except Exception:
+            except Exception as error:
                 sealed = False
+                failure.append("seal:" + type(error).__name__)
     finally:
         authority.clear()
         seed_secrets.clear()
         if not dispose(capture, state, output, sealed):
             completed = False
     if not completed or not sealed:
-        print("UNIT_ROUTE_FAILED")
+        print(failed_line(stages, failure))
         return 1
     publish(mode, expected, row, output)
     print("UNIT_ROUTE_COMPLETED")

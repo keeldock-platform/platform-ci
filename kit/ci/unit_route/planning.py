@@ -43,7 +43,7 @@ def routing(expected):
         target = "shared" if row["execution"] == "shared" else "execute"
         partitions[target]["include"].append(dict(work=row,
             runner=(catalog.DEFAULTS | catalog.EXTRA)[venue],
-            container=catalog.CONTAINERS.get(venue, ""), timeout=catalog.TIMEOUTS[venue][0]))
+            container=catalog.container(venue), timeout=catalog.TIMEOUTS[venue][0]))
     if any(not value["include"] for value in partitions.values()):
         raise ValueError("unit-route-empty")
     return partitions

@@ -25,9 +25,28 @@ class PlanningTests(unittest.TestCase):
                             for row in value["execute"]["include"]))
         self.assertTrue(any(row["container"] for row in rows))
         self.assertTrue(any(not row["container"] for row in rows))
+        for row in rows:
+            if row["container"]:
+                # Same container shape as the legacy jobs: --init reaps pacman/gpg daemons
+                # and an explicit PATH/HOME keeps bash resolvable in every image.
+                self.assertEqual(row["container"]["options"], "--init")
+                self.assertIn("/usr/bin", row["container"]["env"]["PATH"])
+                self.assertEqual(row["container"]["env"]["HOME"], "/root")
         public = json.dumps(value)
         self.assertNotIn("sample-native", public)
         self.assertNotIn("sample-policy", public)
+
+
+class FailureLineTests(unittest.TestCase):
+    def test_failure_line_names_only_stage_and_exception_class(self):
+        from kit.ci.unit_route import cli
+        stages = cli.Stages()
+        with self.assertRaises(KeyError):
+            with stages.observe("acquire"):
+                raise KeyError("secret-value")
+        line = cli.failed_line(stages, ["KeyError", "seal:AssertionError"])
+        self.assertEqual(line, "UNIT_ROUTE_FAILED stage=acquire error=KeyError seal:AssertionError")
+        self.assertNotIn("secret", line)
 
 
 if __name__ == "__main__":

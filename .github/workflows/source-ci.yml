@@ -249,18 +249,24 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          log="$RUNNER_TEMP/unit-bootstrap.log"
+          status=0
+          {
           case "$VALIDATION_MACHINE" in
             fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel ;;
             arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl ;;
             debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config ;;
             opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel ;;
             *) exit 1 ;;
-          esac > "$RUNNER_TEMP/unit-bootstrap.log" 2>&1
+          esac
+          } > "$log" 2>&1 || status=$?
+          # Package-manager output holds no source or secret; keep it as job evidence.
+          tail -n 30 "$log"
+          test "$status" -eq 0
           # The route and seed entries run as `python`; only the Arch image provides it.
           command -v python >/dev/null || ln -s "$(command -v python3)" /usr/local/bin/python
           # The signature policy requires OS-installed git and ssh-keygen under /usr/bin.
           test -x /usr/bin/git && test -x /usr/bin/ssh-keygen
-          printf 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' >> "$GITHUB_ENV"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
@@ -357,18 +363,24 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          log="$RUNNER_TEMP/unit-bootstrap.log"
+          status=0
+          {
           case "$VALIDATION_MACHINE" in
             fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel ;;
             arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl ;;
             debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config ;;
             opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel ;;
             *) exit 1 ;;
-          esac > "$RUNNER_TEMP/unit-bootstrap.log" 2>&1
+          esac
+          } > "$log" 2>&1 || status=$?
+          # Package-manager output holds no source or secret; keep it as job evidence.
+          tail -n 30 "$log"
+          test "$status" -eq 0
           # The route and seed entries run as `python`; only the Arch image provides it.
           command -v python >/dev/null || ln -s "$(command -v python3)" /usr/local/bin/python
           # The signature policy requires OS-installed git and ssh-keygen under /usr/bin.
           test -x /usr/bin/git && test -x /usr/bin/ssh-keygen
-          printf 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' >> "$GITHUB_ENV"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
