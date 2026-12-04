@@ -25,8 +25,13 @@ def prepare(capture, state):
         raise ValueError("unit-kit-binding")
     target = kit / "cmd/unit-acquire"
     target.mkdir(mode=0o700)
-    for name in ("trusted_acquisition.go", "trusted_acquisition_test.go", "unit_acquisition.go"):
-        shutil.copyfile(ROOT / "kit/ci" / name, target / name)
+    sources = {"unit_acquisition.go": "acquisition.go",
+               "unit_acquisition_test.go": "acquisition_test.go"}
+    for name in ("trusted_acquisition.go", "trusted_acquisition_test.go", *sources):
+        source = ROOT / "kit/ci" / name
+        if name in sources:
+            source = Path(__file__).with_name(sources[name])
+        shutil.copyfile(source, target / name)
     capture.run(["go", "mod", "verify"], kit, timeout=600)
     capture.run(["go", "test", "-p", "2", "./cmd/unit-acquire"], kit, timeout=600)
     suffix = ".exe" if os.name == "nt" else ""

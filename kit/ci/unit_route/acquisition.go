@@ -1,4 +1,4 @@
-// This unit-only adapter is copied beside the established acquisition bridge.
+// This route-owned adapter is copied beside the established acquisition bridge.
 package main
 
 import (
@@ -38,13 +38,29 @@ func verifyUnitSource(ctx context.Context, root, source, base string) error {
 		return unitsynthetic.Verify(ctx, root, current)
 	}
 	if concern != "core" || registered.Concern != concern || registered.Incident ||
-		!registered.CapacityAvailable || registered.Caller.Repository != current.Repository ||
-		registered.Caller.ID != callerID || registered.Caller.Actor != current.Actor ||
+		!registered.CapacityAvailable {
+		return acquire.ErrRefused
+	}
+	if err := registeredCaller(registered, current); err != nil {
+		return err
+	}
+	return registeredSource(registered, current)
+}
+
+func registeredCaller(registered provider.Registration, current unitsynthetic.Context) error {
+	if registered.Caller.Repository != current.Repository ||
+		registered.Caller.ID != current.CallerRepositoryID || registered.Caller.Actor != current.Actor ||
 		registered.Caller.WorkflowPath != ".github/workflows/source-ci.yml" ||
 		registered.Caller.WorkflowID != current.WorkflowID ||
-		registered.Source.Repository != current.SourceRepository ||
+		registered.ControlSHA != current.ControlSHA || registered.KitSHA != unitKitSHA {
+		return acquire.ErrRefused
+	}
+	return nil
+}
+
+func registeredSource(registered provider.Registration, current unitsynthetic.Context) error {
+	if registered.Source.Repository != current.SourceRepository ||
 		registered.Source.ID != current.SourceRepositoryID ||
-		registered.ControlSHA != current.ControlSHA || registered.KitSHA != unitKitSHA ||
 		registered.SourceMapSHA256 != current.SourceMapSHA256 {
 		return acquire.ErrRefused
 	}
