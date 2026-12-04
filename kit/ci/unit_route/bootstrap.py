@@ -45,15 +45,24 @@ def prepare(capture, state):
 
 
 def protect_capture(control, capture, state):
+    """Replace the bootstrap capture with the owner-created private one at the same path.
+
+    The acquisition owner writes its sink under state/capture, so the private directory
+    keeps that exact name and the sink stays inside the sealed capture.
+    """
     private = state / "private"
     if control.call("private-dir", dict(path=str(private))) != {"path": str(private)}:
         raise ValueError("unit-capture-custody")
-    target = private / "capture"
-    target.mkdir(mode=0o700)
-    for path in capture.directory.iterdir():
+    staging = capture.directory.with_name("capture-bootstrap")
+    target = capture.directory
+    target.rename(staging)
+    capture.directory = staging
+    if control.call("private-dir", dict(path=str(target))) != {"path": str(target)}:
+        raise ValueError("unit-capture-custody")
+    for path in staging.iterdir():
         shutil.copyfile(path, target / path.name)
         (target / path.name).chmod(0o600)
-    shutil.rmtree(capture.directory)
+    shutil.rmtree(staging)
     capture.directory = target
     shutil.rmtree(capture.test_root)
     capture.test_root = private / "test-root"

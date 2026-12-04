@@ -252,10 +252,12 @@ jobs:
           case "$VALIDATION_MACHINE" in
             fedora) dnf install -y git python3 tar gzip curl gcc make openssl-devel ;;
             arch) pacman -Syu --noconfirm --needed git python tar gzip curl base-devel openssl ;;
-            debian) apt-get update && apt-get install -y git python3 tar gzip curl gcc make pkg-config ;;
+            debian) apt-get update && apt-get install -y git python3 tar gzip curl ca-certificates gcc make pkg-config ;;
             opensuse) zypper --non-interactive install git python3 tar gzip curl gcc make libopenssl-devel ;;
             *) exit 1 ;;
           esac > "$RUNNER_TEMP/unit-bootstrap.log" 2>&1
+          # The route and seed entries run as `python`; only the Arch image provides it.
+          command -v python >/dev/null || ln -s "$(command -v python3)" /usr/local/bin/python
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
@@ -355,10 +357,12 @@ jobs:
           case "$VALIDATION_MACHINE" in
             fedora) dnf install -y git python3 tar gzip curl gcc make openssl-devel ;;
             arch) pacman -Syu --noconfirm --needed git python tar gzip curl base-devel openssl ;;
-            debian) apt-get update && apt-get install -y git python3 tar gzip curl gcc make pkg-config ;;
+            debian) apt-get update && apt-get install -y git python3 tar gzip curl ca-certificates gcc make pkg-config ;;
             opensuse) zypper --non-interactive install git python3 tar gzip curl gcc make libopenssl-devel ;;
             *) exit 1 ;;
           esac > "$RUNNER_TEMP/unit-bootstrap.log" 2>&1
+          # The route and seed entries run as `python`; only the Arch image provides it.
+          command -v python >/dev/null || ln -s "$(command -v python3)" /usr/local/bin/python
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
