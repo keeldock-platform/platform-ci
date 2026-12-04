@@ -1,0 +1,11 @@
+{
+  "schema": "seed-v1",
+  "enabled": false,
+  "service_roles_qualified": false,
+  "publication_qualified": false,
+  "qualified_venues": [],
+  "entries": {},
+  "allowed_signers": "",
+  "producer": {},
+  "consumer": {}
+}
