@@ -31,12 +31,12 @@ def prepare():
             target.write("eligible=false\n")
         return
     venue = os.environ["VALIDATION_MACHINE"]
-    if venue not in policy["qualified_venues"]:
+    if not admission.eligible(policy, venue):
         with output.open("a") as target:
             target.write("eligible=false\n")
         return
     entry = admission.authorize(policy, "consumer", venue)
-    identity = admission.decode(secrets["CORE_SEED_IDENTITY"].encode())
+    identity = admission.identity_for(secrets["CORE_SEED_IDENTITY"], venue)
     admission.bind(entry, identity, secrets["CORE_SEED_KEY_HMAC"])
     root = state()
     root.mkdir(mode=0o700)
@@ -53,7 +53,7 @@ def restore(owner, capture, directory, secrets, control):
         return
     venue = os.environ["VALIDATION_MACHINE"]
     entry = admission.authorize(policy, "consumer", venue)
-    identity = admission.decode(secrets["CORE_SEED_IDENTITY"].encode())
+    identity = admission.identity_for(secrets["CORE_SEED_IDENTITY"], venue)
     admission.bind(entry, identity, secrets["CORE_SEED_KEY_HMAC"])
     match = os.environ.get("SEED_MATCHED_KEY", "")
     admission.require(os.environ.get("SEED_CACHE_OUTCOME") == "success")

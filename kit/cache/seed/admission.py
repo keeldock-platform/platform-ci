@@ -58,8 +58,8 @@ def key(entry, identity, secret):
 def policy(current=None):
     value = decode(ROOT.read_bytes())
     require(set(value) == {"schema", "enabled", "service_roles_qualified",
-        "publication_qualified", "qualified_venues", "entries", "allowed_signers",
-        "producer", "consumer"} and value["schema"] == "seed-v1")
+        "publication_qualified", "qualified_venues", "pilot_venues", "entries",
+        "allowed_signers", "producer", "consumer"} and value["schema"] == "seed-v1")
     if value["enabled"] is True:
         # Protected environment policy is independent of both the cache and this commit.
         # Otherwise a key containing the builder SHA would require a self-hashing commit.
@@ -70,13 +70,46 @@ def policy(current=None):
     return value
 
 
+def pilot(value, venue):
+    # Pilot stage lets a venue run the producer and consumers before being added to
+    # qualified_venues, while preserving venue ordering (windows -> macos-intel -> others).
+    # Integrity never relies on these flags: externally pinned digest and signature are verified.
+    if (value["enabled"] is not True or venue not in value.get("pilot_venues", [])
+            or venue in value["qualified_venues"]):
+        return False
+    if venue == PILOT[0]:
+        return True
+    if not (value["service_roles_qualified"] is True and value["publication_qualified"] is True):
+        return False
+    if venue == "macos-intel":
+        return "windows" in value["qualified_venues"]
+    return all(item in value["qualified_venues"] for item in PILOT)
+
+
+def eligible(value, venue):
+    return value["enabled"] is True and (venue in value["qualified_venues"]
+                                         or pilot(value, venue))
+
+
 def qualification(value, venue):
+    if pilot(value, venue):
+        return
     require(value["enabled"] is True and value["service_roles_qualified"] is True
             and value["publication_qualified"] is True and venue in value["qualified_venues"])
     if venue == "macos-intel":
         require("windows" in value["qualified_venues"])
     if venue not in PILOT:
         require(all(item in value["qualified_venues"] for item in PILOT))
+
+
+def identity_for(text, venue):
+    # One protected secret holds either a single identity or {"venues": {venue: identity}}.
+    value = decode(text.encode())
+    if set(value) == {"venues"}:
+        require(type(value["venues"]) is dict and venue in value["venues"])
+        value = value["venues"][venue]
+    require(type(value) is dict and value.get("venue") == venue)
+    return value
 
 
 def origin(value, role, env):
