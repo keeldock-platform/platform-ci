@@ -9,6 +9,7 @@ from kit.ci.unit_execution.portable import pinned_commands
 from kit.ci.unit_results import matrix
 from .bootstrap import ProvisionCapture, owner
 from .lifecycle import Lifecycle
+from . import mobile
 
 
 @dataclass(repr=False)
@@ -30,6 +31,7 @@ def provision(context):
     venue = row["venue"]
     proxy = ProvisionCapture(capture, venue in catalog.CONTAINERS)
     owner.machine_provision.prepare(proxy, state, venue)
+    mobile.install(capture, state, venue)
     setup = []
     for definition in snapshot["shared"].values():
         pack = definition["packs"].get(row["platform"])
@@ -56,7 +58,8 @@ def run(context):
         unit = units[entry["Unit"]]
         budgets[slot] = policy.Budget(unit["timeout_seconds"], unit["resources"]["weight"],
             tuple(unit["resources"].get("exclusive", [])), "native-app")
-    runtime = native.Runtime(project, capture, budgets, session)
+    command_capture = mobile.Capture(capture, state, row["venue"])
+    runtime = native.Runtime(project, command_capture, budgets, session)
     gate_type = shared.Gate if row["execution"] == "shared" else native.Gate
     gate = gate_type(identity, expected.sha256, context.prerequisites, row)
     reports = declared.Reports(control, plan_request, snapshot, owner.production_profile)

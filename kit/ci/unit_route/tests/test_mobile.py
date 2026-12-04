@@ -1,0 +1,53 @@
+"""Mobile glue preserves command failures and refuses local installation/foreign targets."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from kit.ci.unit_route import mobile, mobile_child
+
+
+class MobileTests(unittest.TestCase):
+    def test_install_refuses_local_and_non_mobile_does_nothing(self):
+        capture = Mock()
+        with patch.dict("os.environ", {}, clear=True):
+            mobile.install(capture, Path("/absent"), "linux")
+            with self.assertRaisesRegex(ValueError, "hosted-only"):
+                mobile.install(capture, Path("/absent"), "ios")
+        capture.run.assert_not_called()
+
+    def test_wrapper_preserves_argv_and_rejects_arm_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            capture = Mock(directory=root, records=[])
+            wrapped = mobile.Capture(capture, root, "android")
+            argv = ["cargo", "nextest", "run", "--target", "x86_64-linux-android"]
+            wrapped.run(argv, root, timeout=4)
+            record = json.loads((root / "mobile-0.json").read_bytes())
+            self.assertEqual(record["argv"], argv)
+            self.assertEqual(capture.run.call_args.kwargs, dict(timeout=4))
+            with self.assertRaisesRegex(ValueError, "target"):
+                wrapped.run([*argv[:-1], "aarch64-linux-android"], root)
+
+    def test_runner_keeps_failed_exit_and_shuts_down_simulator(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tool = Path(temporary) / "cargo-dinghy"
+            tool.touch()
+            argv = ["cargo", "test", "--doc", "--target", "aarch64-apple-ios-sim"]
+            env = dict(PATH="/usr/bin", MOBILE_IOS_UDID="test-udid")
+            with patch.object(mobile_child.devices, "environment", return_value=env), \
+                    patch.object(mobile_child.devices, "prepare_device"), \
+                    patch.object(mobile_child.devices, "command") as command, \
+                    patch.object(mobile_child.subprocess, "run",
+                                 return_value=SimpleNamespace(returncode=7)) as run:
+                result = mobile_child.run(dict(machine="ios", tool=str(tool), argv=argv))
+            self.assertEqual(result, 7)
+            self.assertEqual(run.call_args.args[0], argv)
+            key = "CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER"
+            self.assertEqual(run.call_args.kwargs["env"][key],
+                             "cargo dinghy -d test-udid runner --")
+            self.assertEqual(command.call_args.args[0],
+                             ["xcrun", "simctl", "shutdown", "test-udid"])
