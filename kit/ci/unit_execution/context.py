@@ -92,5 +92,6 @@ class JobFence:
         if actual.strip() != request.identity["source_sha"].encode("ascii"):
             raise ValueError("unit-acquired-sha")
         venue_current(request.row.get("venue"))
+        cache_mode = "encrypted-seed-v1" if getattr(self.capture, "seed_attached", False) else "none"
         return Fence(request.identity, request.digest, request.platform,
-                     "hosted-ephemeral-vm", True)
+                     "hosted-ephemeral-vm", True, cache_mode)

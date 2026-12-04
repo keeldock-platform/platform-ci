@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from kit.cache.seed import runtime as seed
 
 from kit.ci.unit_execution.session import Session
 from kit.ci.unit_results import manifest, matrix
@@ -42,6 +43,7 @@ class Lifecycle(Session):
     def prepare(self, profiles):
         with self.stages.observe("setup"):
             super().prepare(profiles)
+            self.fence.record()
         self.check_started = now()
 
     def close_authority(self):
@@ -52,6 +54,10 @@ class Lifecycle(Session):
                 raise ValueError("unit-source-cleanup")
             owner.remove_tree(self.capture.test_root)
             self.capture.test_root.mkdir(mode=0o700)
+            seed.cleanup(self.capture)
+            cargo = self.directory / "private/seed-cargo"
+            if cargo.exists():
+                owner.remove_tree(cargo)
 
     def seal(self, outcomes):
         request = self.work_request

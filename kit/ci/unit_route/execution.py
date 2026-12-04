@@ -1,6 +1,7 @@
 """Connect declared execution to existing provisioning and same-job hosted fences."""
 
 from dataclasses import dataclass
+from kit.cache.seed import runtime as seed
 
 from kit.ci.machines import catalog
 from kit.ci.unit_execution import declared, native, policy, shared
@@ -32,6 +33,7 @@ def provision(context):
     proxy = ProvisionCapture(capture, venue in catalog.CONTAINERS)
     owner.machine_provision.prepare(proxy, state, venue)
     mobile.install(capture, state, venue)
+    seed.attach(capture, project, state, venue)
     setup = []
     for definition in snapshot["shared"].values():
         pack = definition["packs"].get(row["platform"])

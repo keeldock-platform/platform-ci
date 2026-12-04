@@ -8,6 +8,7 @@ import signal
 import sys
 import tempfile
 import time
+from kit.cache.seed import runtime as seed
 
 from kit.ci.machines.catalog import TIMEOUTS
 from kit.ci.unit_execution.context import JobFence
@@ -45,9 +46,13 @@ def execute(mode, capture, state, authority, stages):
     lease, sealed = None, False
     expected, row, completed = None, None, False
     try:
+        seed_secrets = authority.pop("seed", {})
         with stages.observe("preflight"):
             control = bootstrap.prepare(capture, state)
             request = inputs(control)
+            if mode in ("shared", "execute"):
+                seed.restore(owner, capture, state, seed_secrets, control)
+            seed_secrets.clear()
         if mode == "preflight":
             owner.seal(capture, state, owner.RECIPIENT, dict(kind="unit-preflight"))
             return None, None, True, True
@@ -90,6 +95,11 @@ def execute(mode, capture, state, authority, stages):
 
 
 def main():
+    if (os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
+        print("UNIT_ROUTE_HOSTED_ONLY")
+        return 2
+    os.umask(0o077)
     if len(sys.argv) != 2 or sys.argv[1] not in ("preflight", "plan", "shared", "execute"):
         return 2
     mode = sys.argv[1]
@@ -105,8 +115,11 @@ def main():
     sealed, completed = False, False
     expected, row = None, None
     authority = {}
+    seed_secrets = {}
     try:
+        seed_secrets = seed.take(os.environ)
         authority = bootstrap.authority(os.environ)
+        authority["seed"] = seed_secrets
         expected, row, completed, sealed = execute(mode, capture, state, authority, Stages())
     except Exception:
         completed = False
@@ -119,6 +132,11 @@ def main():
                 sealed = False
     finally:
         authority.clear()
+        seed_secrets.clear()
+        try:
+            seed.cleanup(capture)
+        except Exception:
+            completed = False
         if (state / "upload/diagnostics.age").is_file():
             shutil.copyfile(state / "upload/diagnostics.age", output / "diagnostics.age")
         if capture.test_root.exists():

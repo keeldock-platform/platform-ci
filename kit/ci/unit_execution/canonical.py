@@ -6,7 +6,8 @@ from pathlib import Path
 
 from kit.ci.unit_results.manifest import canonical
 
-OPERATIONS = frozenset(("plan", "census", "reports", "result", "request", "tools", "registration"))
+OPERATIONS = frozenset(("plan", "census", "reports", "result", "request", "tools", "registration",
+                        "private-dir", "private-tree"))
 
 
 class Control:

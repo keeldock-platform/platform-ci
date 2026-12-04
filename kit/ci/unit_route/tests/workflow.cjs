@@ -41,8 +41,15 @@ for (const name of ['preflight', 'plan', 'shared', 'execute']) {
   assert.ok(!source.env.SOURCE_READ_01);
   for (const step of job.steps) {
     if (step.uses) {
-      assert.match(step.uses, /^actions\/[a-z-]+@[a-f0-9]{40}$/);
-      assert.ok(!step.uses.startsWith('actions/cache'));
+      assert.match(step.uses, /^actions\/[a-z-]+(?:\/restore)?@[a-f0-9]{40}$/);
+      if (step.uses.startsWith('actions/cache')) {
+        assert.ok(['shared', 'execute'].includes(name));
+        assert.equal(step.uses, 'actions/cache/restore@3edfce9056124e459a23f683a21433670d47daca');
+        assert.equal(step.if, "steps.seed.outputs.eligible == 'true'");
+        assert.equal(step.with.path, '${{ runner.temp }}/unit-seed/opaque');
+        assert.equal(step.with['restore-keys'], '');
+        assert.equal(step.with.enableCrossOsArchive, false);
+      }
     }
     if (step.uses?.startsWith('actions/setup-go')) assert.equal(step.with.cache, false);
     if (step.uses?.startsWith('actions/setup-node')) {
@@ -61,4 +68,17 @@ for (const name of ['shared', 'execute']) {
   assert.equal(job.container, '${{ matrix.container }}');
   assert.equal(job.name, 'unit-${{ matrix.work.slot }}');
 }
+const producer = YAML.parse(fs.readFileSync('.github/workflows/core-seed-cache.yml', 'utf8'));
+assert.deepEqual(Object.keys(producer.on), ['workflow_dispatch']);
+assert.deepEqual(Object.keys(producer.jobs), ['package-seed']);
+const job = producer.jobs['package-seed'];
+assert.equal(job.environment, 'core-seed-cache-produce');
+assert.deepEqual(job.permissions, { contents: 'read' });
+assert.ok(job.if.includes("github.ref == 'refs/heads/main'"));
+assert.ok(job.if.includes('github.run_attempt == 1'));
+assert.equal(job.steps.filter(s => s.uses?.startsWith('actions/cache/')).length, 1);
+assert.ok(job.steps.find(s => s.uses?.startsWith('actions/cache/')).uses.includes('/save@'));
+assert.ok(!JSON.stringify(producer).includes('SOURCE_READ'));
+assert.ok(!JSON.stringify(producer).includes('SOURCE_MAP'));
+assert.equal(fs.readdirSync('.github/workflows').length, 25);
 console.log('installed unit workflow policy PASS');

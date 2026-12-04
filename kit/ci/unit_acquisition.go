@@ -14,7 +14,7 @@ import (
 )
 
 func init() {
-	unitKitSHA = "a81eded5405c759a38c128df5924f46eb72b54d9"
+	unitKitSHA = "02431280852385a1f6c0a48808a0a0e29b16cb1d"
 	unitSourcePolicy = verifyUnitSource
 }
 

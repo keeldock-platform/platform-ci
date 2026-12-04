@@ -239,7 +239,8 @@ jobs:
       VALIDATION_MACHINE: ${{ matrix.work.venue }}
     permissions:
       contents: read
-    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' || 'source-read-core' }}
+    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' ||
+      (vars.CORE_SEED_ENABLED == 'true' && 'core-seed-cache-restore' || 'source-read-core') }}
     steps:
       - name: Prepare source-free container tools
         if: matrix.container != ''
@@ -268,10 +269,35 @@ jobs:
           go-version: '1.27.4'
           check-latest: false
           cache: false
+      - name: Prepare admitted opaque seed slot
+        id: seed
+        shell: bash
+        env:
+          CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
+          CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
+          REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_RESTORE_CONTROL_SHA }}
+          REVIEWED_SEED_RUN_ID: ${{ vars.CORE_SEED_RESTORE_RUN_ID }}
+        run: python -B -m kit.cache.seed.runtime
+      - name: Restore two opaque files only
+        id: seed-cache
+        if: steps.seed.outputs.eligible == 'true'
+        uses: actions/cache/restore@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: ${{ runner.temp }}/unit-seed/opaque
+          key: ${{ steps.seed.outputs.key }}
+          enableCrossOsArchive: false
+          restore-keys: ''
       - name: Run trusted shared owner
         id: route
         shell: bash
         env:
+          CORE_SEED_AGE_IDENTITY: ${{ secrets.CORE_SEED_AGE_IDENTITY }}
+          CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
+          CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
+          SEED_MATCHED_KEY: ${{ steps.seed-cache.outputs.cache-matched-key }}
+          SEED_CACHE_OUTCOME: ${{ steps.seed-cache.outcome }}
+          REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_RESTORE_CONTROL_SHA }}
+          REVIEWED_SEED_RUN_ID: ${{ vars.CORE_SEED_RESTORE_RUN_ID }}
           UNIT_NEEDS: ${{ toJSON(needs) }}
           REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
           REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
@@ -314,7 +340,8 @@ jobs:
       VALIDATION_MACHINE: ${{ matrix.work.venue }}
     permissions:
       contents: read
-    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' || 'source-read-core' }}
+    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' ||
+      (vars.CORE_SEED_ENABLED == 'true' && 'core-seed-cache-restore' || 'source-read-core') }}
     steps:
       - name: Prepare source-free container tools
         if: matrix.container != ''
@@ -343,10 +370,35 @@ jobs:
           go-version: '1.27.4'
           check-latest: false
           cache: false
+      - name: Prepare admitted opaque seed slot
+        id: seed
+        shell: bash
+        env:
+          CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
+          CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
+          REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_RESTORE_CONTROL_SHA }}
+          REVIEWED_SEED_RUN_ID: ${{ vars.CORE_SEED_RESTORE_RUN_ID }}
+        run: python -B -m kit.cache.seed.runtime
+      - name: Restore two opaque files only
+        id: seed-cache
+        if: steps.seed.outputs.eligible == 'true'
+        uses: actions/cache/restore@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: ${{ runner.temp }}/unit-seed/opaque
+          key: ${{ steps.seed.outputs.key }}
+          enableCrossOsArchive: false
+          restore-keys: ''
       - name: Run trusted execute owner
         id: route
         shell: bash
         env:
+          CORE_SEED_AGE_IDENTITY: ${{ secrets.CORE_SEED_AGE_IDENTITY }}
+          CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
+          CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
+          SEED_MATCHED_KEY: ${{ steps.seed-cache.outputs.cache-matched-key }}
+          SEED_CACHE_OUTCOME: ${{ steps.seed-cache.outcome }}
+          REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_RESTORE_CONTROL_SHA }}
+          REVIEWED_SEED_RUN_ID: ${{ vars.CORE_SEED_RESTORE_RUN_ID }}
           UNIT_NEEDS: ${{ toJSON(needs) }}
           REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
           REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}

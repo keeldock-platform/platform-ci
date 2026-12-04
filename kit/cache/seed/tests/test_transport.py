@@ -44,7 +44,9 @@ class TransportTests(unittest.TestCase):
             self.assertEqual(restored, manifest())
             with (opaque / "seed.tar.age").open("r+b") as stream:
                 stream.seek(-1, 2)
-                stream.write(b"x")
+                last = stream.read(1)
+                stream.seek(-1, 2)
+                stream.write(bytes([last[0] ^ 1]))
             with self.assertRaises(ValueError):
                 transport.authenticate(capture, opaque, entry, signers)
             forged = dict(entry, ciphertext_sha256=admission.sha256(opaque / "seed.tar.age"))

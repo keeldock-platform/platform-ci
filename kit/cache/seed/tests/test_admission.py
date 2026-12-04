@@ -1,6 +1,8 @@
 """Disabled pilot, exact provider identity, current generations and domain-separated naming."""
 
 import copy
+import contextlib
+import io
 import json
 import tempfile
 import time
@@ -8,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from kit.cache.seed import admission, runtime
+from kit.cache.seed import admission, producer, runtime
 
 
 def fixture():
@@ -31,6 +33,15 @@ def fixture():
 
 
 class AdmissionTests(unittest.TestCase):
+    def test_producer_refuses_local_before_any_tool_or_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = io.StringIO()
+            with patch.dict("os.environ", dict(RUNNER_TEMP=temporary), clear=True), \
+                    contextlib.redirect_stdout(output):
+                self.assertEqual(producer.main(), 2)
+            self.assertEqual(output.getvalue(), "SEED_HOSTED_ONLY\n")
+            self.assertFalse(any(Path(temporary).iterdir()))
+
     def test_checked_in_policy_is_disabled_and_prepare_does_not_create_restore_root(self):
         self.assertIs(admission.policy()["enabled"], False)
         with tempfile.TemporaryDirectory() as temporary:

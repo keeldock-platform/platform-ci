@@ -1,6 +1,6 @@
 {
   "kit_repository": "keeldock-platform/ci-kit",
-  "kit_sha": "a81eded5405c759a38c128df5924f46eb72b54d9",
+  "kit_sha": "02431280852385a1f6c0a48808a0a0e29b16cb1d",
   "descriptor_schema": "schemas/unit-v1.json",
   "descriptor_validator": "internal/catalog/catalog.go",
   "graph_projection": "internal/planner/nx.go",

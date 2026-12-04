@@ -41,6 +41,16 @@
     "default_sha256": "3daba2df520507cefbf6eeb9b28279445c72f03f5e85d8b0662de200712ee21f"
   },
   {
+    "workflow": "core-seed-cache.yml",
+    "status": "not-applicable",
+    "group": "source-free-seed",
+    "implementation": "Cargo fetch, age, OpenSSH, standard tar and official split cache action",
+    "identity": "Exact main dispatch attempt1 provider tuple, external current generation and producer signature",
+    "needs": "Disabled until native custody, role enforcement and publication qualification pass",
+    "risk": "No source reader or product tests; seed never substitutes for admission; consumer never saves",
+    "default_sha256": "95034dfc47ea9d34cc8a4e55d91ffdb8dab5943441f058681351b6e6bda6077f"
+  },
+  {
     "workflow": "core-three-platform.yml",
     "status": "supported",
     "group": "verified-core",
@@ -199,7 +209,7 @@
     "identity": "Exact registered caller/control/kit/source/base and manifest/slot/attempt binding",
     "needs": "Hosted all-venue qualification, independent admission and encrypted seed service/native qualification remain required",
     "risk": "Cold full route does not qualify affected cutover; public completeness is necessary and coordinator admission remains authoritative",
-    "default_sha256": "3d36d1f106bd4703e0d46f7c9565504db404aab4519b2fd0cfc593ab0db22683"
+    "default_sha256": "8878b64661ed8f9f769f9b394856ed7275c0c674b0c6800bef364d12dba4bfc5"
   },
   {
     "workflow": "windows-confinement-diagnostic.yml",

@@ -2,6 +2,7 @@
 
 import hmac
 import os
+import re
 from pathlib import Path
 import shutil
 
@@ -13,7 +14,8 @@ def produce(owner, capture, state, secrets, venue):
     venue_current(venue)
     policy = admission.policy()
     entry = admission.authorize(policy, "producer", venue)
-    admission.require(bool(os.environ.get("REVIEWED_SEED_RECIPE_ID"))
+    admission.require(bool(re.fullmatch(r"[a-f0-9]{32}", os.environ.get("SEED_RECIPE_ID", "")))
+        and bool(os.environ.get("REVIEWED_SEED_RECIPE_ID"))
         and hmac.compare_digest(os.environ.get("SEED_RECIPE_ID", ""),
                                 os.environ["REVIEWED_SEED_RECIPE_ID"]))
     recipe = admission.decode(secrets["CORE_SEED_RECIPE"].encode())
@@ -54,6 +56,10 @@ def produce(owner, capture, state, secrets, venue):
 
 
 def main():
+    if (os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
+        print("SEED_HOSTED_ONLY")
+        return 2
     os.umask(0o077)
     # Imported lazily: three_platform owns tool verification, capture, sealing and cleanup.
     from kit.ci.unit_route.bootstrap import owner, prepare

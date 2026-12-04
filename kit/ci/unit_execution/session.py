@@ -53,7 +53,8 @@ class Session:
         identity, digest, platform = self.request
         if (snapshot.identity != identity or snapshot.manifest_sha256 != digest
                 or snapshot.platform != platform or snapshot.active is not True
-                or snapshot.credentials_disposed is not True or snapshot.cache_mode != "none"
+                or snapshot.credentials_disposed is not True
+                or snapshot.cache_mode not in ("none", "encrypted-seed-v1")
                 or snapshot.boundary != "hosted-ephemeral-vm"):
             raise ValueError("unit-dispatch-fence")
 

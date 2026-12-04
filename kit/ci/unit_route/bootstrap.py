@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "kit/ci"))
 from kit.ci import three_platform as owner
 from kit.ci.unit_execution.canonical import Control
 
-KIT_SHA = "a81eded5405c759a38c128df5924f46eb72b54d9"
+KIT_SHA = "02431280852385a1f6c0a48808a0a0e29b16cb1d"
 
 
 def prepare(capture, state):
@@ -34,7 +34,27 @@ def prepare(capture, state):
                             ("unit-control", "unit-control")):
         capture.run(["go", "build", "-p", "2", "-trimpath", "-mod=readonly", "-o",
                      str(state / (binary + suffix)), "./cmd/" + command], kit, timeout=600)
-    return Control(state / ("unit-control" + suffix), capture, state / "owned-source")
+    control = Control(state / ("unit-control" + suffix), capture, state / "owned-source")
+    protect_capture(control, capture, state)
+    return control
+
+
+def protect_capture(control, capture, state):
+    private = state / "private"
+    if control.call("private-dir", dict(path=str(private))) != {"path": str(private)}:
+        raise ValueError("unit-capture-custody")
+    target = private / "capture"
+    target.mkdir(mode=0o700)
+    for path in capture.directory.iterdir():
+        shutil.copyfile(path, target / path.name)
+        (target / path.name).chmod(0o600)
+    shutil.rmtree(capture.directory)
+    capture.directory = target
+    shutil.rmtree(capture.test_root)
+    capture.test_root = private / "test-root"
+    capture.test_root.mkdir(mode=0o700)
+    capture.environment["KEELDOCK_POLICY_TEST_ROOT"] = str(capture.test_root)
+    control.call("private-tree", dict(path=str(private)))
 
 
 def authority(environment):
