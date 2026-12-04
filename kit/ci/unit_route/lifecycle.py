@@ -35,6 +35,10 @@ class Lifecycle(Session):
         self.stages, self.control, self.work_request = stages, control, request
         self.check_started = None
 
+    def authorize(self, request):
+        super().authorize(request)
+        self.fence.record()
+
     def prepare(self, profiles):
         with self.stages.observe("setup"):
             super().prepare(profiles)

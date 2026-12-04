@@ -10,6 +10,8 @@ import tempfile
 import time
 
 from kit.ci.machines.catalog import TIMEOUTS
+from kit.ci.unit_execution.context import JobFence
+from kit.ci.unit_execution.policy import Request
 from kit.ci.unit_results import manifest, matrix
 from . import bootstrap, execution, planning
 from .bootstrap import owner
@@ -65,6 +67,10 @@ def execute(mode, capture, state, authority, stages):
                 if (row["execution"] == "shared") != (mode == "shared"):
                     raise ValueError("unit-phase")
         if mode == "plan":
+            row = planning.routing(expected)["shared"]["include"][0]["work"]
+            request = Request(expected, expected.data()["identity"], expected.sha256,
+                              row["slot"], row["platform"], row)
+            JobFence(owner, capture, project, request, lease).record()
             lease.close()
             owner.seal(capture, state, owner.RECIPIENT,
                        dict(identity=expected.data()["identity"], manifest_sha256=expected.sha256))

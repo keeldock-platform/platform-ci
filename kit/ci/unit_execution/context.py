@@ -1,6 +1,6 @@
 """Same-job acquisition and environment readback for the hosted VM unit route only."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import platform
 import re
 import shutil
 
-from kit.ci.unit_results.manifest import validate
+from kit.ci.unit_results.manifest import canonical, validate
 from .session import Fence
 
 SOURCE_NAMES = re.compile(r"^(?:SOURCE_READ_[0-9]{2}|SOURCE_MAP|SOURCE_READER_.*|"
@@ -56,6 +56,14 @@ class JobFence:
     project: Path
     request: object
     lease: object
+
+    def record(self):
+        """Seal the same-job observed boundary, including plan-only source jobs."""
+        observed = dict(asdict(self()), venue=self.request.row["venue"],
+                        system=platform.system(), architecture=platform.machine(),
+                        image=os.environ.get("ImageOS", ""),
+                        image_version=os.environ.get("ImageVersion", ""))
+        self.owner.write(self.capture.directory / "unit-fence.json", canonical(observed).decode())
 
     def __call__(self):
         request = self.request

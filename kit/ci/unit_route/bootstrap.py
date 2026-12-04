@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "kit/ci"))
 from kit.ci import three_platform as owner
 from kit.ci.unit_execution.canonical import Control
 
-KIT_SHA = "722e93a5c5d6bcea9e0f4aea67bc35ea4c9bf6a4"
+KIT_SHA = "a81eded5405c759a38c128df5924f46eb72b54d9"
 
 
 def prepare(capture, state):

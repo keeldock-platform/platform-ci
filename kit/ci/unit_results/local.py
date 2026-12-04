@@ -26,6 +26,7 @@ class Authority:
     repository_id: int
     needs: dict
     batch_size: int = 1
+    ref: str = "main"
 
 
 def _api(path):
@@ -56,12 +57,16 @@ def _run(authority):
     validate_identity(identity)
     if type(authority.repository_id) is not int or authority.repository_id < 1:
         raise ValueError("unit-provider-binding")
+    synthetic = "experiment/ci-unit-l9-1203"
+    if (authority.ref not in ("main", synthetic)
+            or (identity["concern"] == "canary") != (authority.ref == synthetic)):
+        raise ValueError("unit-provider-binding")
     path = f'repos/{identity["ci_repo"]}/actions/runs/{identity["run_id"]}'
     run = _api(path + f'/attempts/{identity["attempt"]}')
     expected = dict(id=int(identity["run_id"]), run_attempt=identity["attempt"],
                     workflow_id=int(identity["workflow_id"]), head_sha=identity["control_sha"],
                     path=".github/workflows/source-ci.yml", event="workflow_dispatch",
-                    head_branch="main", status="completed", conclusion="success")
+                    head_branch=authority.ref, status="completed", conclusion="success")
     if type(run) is not dict or any(run.get(key) != value for key, value in expected.items()):
         raise ValueError("unit-provider-binding")
     repository = run.get("repository", {})

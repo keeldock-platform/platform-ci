@@ -54,7 +54,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   validate:
-    if: ${{ !((inputs.concern == 'core' || inputs.concern == 'canary') && inputs.mode == 'full' && inputs.purpose == 'admission') }}
+    if: >-
+      ${{ !(((inputs.concern == 'core' && github.ref == 'refs/heads/main') ||
+             (inputs.concern == 'canary' && github.ref ==
+              'refs/heads/experiment/ci-unit-l9-1203')) &&
+            inputs.mode == 'full' && inputs.purpose == 'admission') }}
     permissions:
       actions: read
     uses: keeldock-platform/ci-kit/.github/workflows/validate.yml@fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303
@@ -106,7 +110,9 @@ jobs:
       SOURCE_READ_32: ${{ secrets.SOURCE_READ_32 }}
   preflight:
     if: >-
-      ${{ (inputs.concern == 'core' || inputs.concern == 'canary') &&
+      ${{ ((inputs.concern == 'core' && github.ref == 'refs/heads/main') ||
+           (inputs.concern == 'canary' && github.ref ==
+            'refs/heads/experiment/ci-unit-l9-1203')) &&
           inputs.mode == 'full' && inputs.purpose == 'admission' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40

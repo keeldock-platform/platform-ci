@@ -138,6 +138,12 @@ func acquisitionError(err, callbackError error) error {
 	return failed("ACQUIRE", err)
 }
 
+func verifySourceSignatures(ctx context.Context, root, sha, base, kit string) error {
+	_, revision := route(os.Getenv)
+	return provider.VerifySignaturesWithAuthority(ctx, root, sha, base,
+		provider.SignerAuthority{KitRoot: kit, KitSHA: revision})
+}
+
 func run() error {
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
@@ -198,8 +204,7 @@ func run() error {
 		return nil
 	}
 	request.VerifySignatures = func(ctx context.Context, root, sha, base string) error {
-		_, revision := route(os.Getenv)
-		if err := provider.VerifySignaturesWithAuthority(ctx, root, sha, base, provider.SignerAuthority{KitRoot: kit, KitSHA: revision}); err != nil {
+		if err := verifySourceSignatures(ctx, root, sha, base, kit); err != nil {
 			return callbackFailed("SIGNATURE_POLICY", err)
 		}
 		return nil

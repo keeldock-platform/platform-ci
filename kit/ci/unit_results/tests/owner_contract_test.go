@@ -15,9 +15,10 @@ func TestUnitResultsCanonicalProtocol(t *testing.T) {
 		t.Fatal("result fixtures unavailable")
 	}
 	var records []json.RawMessage
-	if json.Unmarshal(data, &records) != nil || len(records) != 18 {
+	if json.Unmarshal(data, &records) != nil || len(records) != 2*len(protocol.Platforms) {
 		t.Fatal("result fixtures incomplete")
 	}
+	seen := map[string]int{}
 	for _, raw := range records {
 		var value any
 		var result protocol.Result
@@ -29,6 +30,15 @@ func TestUnitResultsCanonicalProtocol(t *testing.T) {
 		}
 		if result.ValidateSemantics() != nil {
 			t.Fatal("result fixture disagrees with canonical semantics")
+		}
+		if len(result.Coverage.Expected) != 1 {
+			t.Fatal("result fixture platform scope invalid")
+		}
+		seen[result.Coverage.Expected[0]]++
+	}
+	for _, platform := range protocol.Platforms {
+		if seen[platform] != 2 {
+			t.Fatal("result fixtures omit or duplicate a canonical platform")
 		}
 	}
 }

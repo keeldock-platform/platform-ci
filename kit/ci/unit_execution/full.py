@@ -5,7 +5,7 @@ import copy
 from kit.ci.unit_results import manifest, matrix
 from . import venues
 
-BATCH_SIZE = 256
+BATCH_SIZE = 128
 EXECUTIONS = frozenset(("shared", "portable", "native", "browser"))
 
 

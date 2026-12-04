@@ -13,6 +13,19 @@ const legacy = { ...source.jobs.validate };
 delete legacy.if;
 assert.deepEqual(legacy, prior.jobs.validate, 'legacy transport job changed');
 assert.ok(source.jobs.validate.if.includes('inputs.mode'));
+const decide = (condition, inputs, ref) => Function('inputs', 'github',
+  'return ' + condition.trim().slice(3, -2))(inputs, { ref });
+for (const [concern, ref, mode, unit] of [
+  ['core', 'refs/heads/main', 'full', true],
+  ['canary', 'refs/heads/experiment/ci-unit-l9-1203', 'full', true],
+  ['canary', 'refs/heads/main', 'full', false],
+  ['sample', 'refs/heads/main', 'full', false],
+  ['core', 'refs/heads/main', 'candidate', false],
+]) {
+  const inputs = { concern, mode, purpose: 'admission' };
+  assert.equal(decide(source.jobs.preflight.if, inputs, ref), unit);
+  assert.equal(decide(source.jobs.validate.if, inputs, ref), !unit);
+}
 assert.deepEqual(source.jobs.execute.needs, ['preflight', 'plan', 'shared']);
 assert.deepEqual(source.jobs.shared.needs, ['preflight', 'plan']);
 assert.equal(source.jobs.rollup.if, "${{ always() && needs.preflight.result != 'skipped' }}");
