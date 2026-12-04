@@ -1,0 +1,64 @@
+"""Private canonical planning and the fixed opaque GitHub matrix projection."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+
+from kit.ci.machines import catalog
+from kit.ci.unit_execution import full
+from kit.ci.unit_results import manifest, matrix
+from .bootstrap import KIT_SHA
+
+
+def snapshot(control, project, state, inputs):
+    mapping = json.loads((state / "source-map.private.json").read_bytes())
+    alias = mapping["root"]
+    request = dict(sources={alias: dict(Root=str(project), SHA=inputs["source_sha"])},
+                   root_alias=alias, source_sha=inputs["source_sha"], base_sha=inputs["base_sha"],
+                   tool_directory=str(state / "tooling"), executables={"git": shutil.which("git")})
+    result = control.call("plan", request)
+    classification = control.call("census", request)
+    registration = json.loads((project / "ci/registration.json").read_bytes())
+    environment = os.environ
+    identity = dict(concern=inputs["concern"], source_sha=inputs["source_sha"],
+                    base_sha=inputs["base_sha"], control_sha=environment["GITHUB_SHA"],
+                    kit_sha=KIT_SHA, composition_sha256=registration["composition_sha256"],
+                    selector_sha256=hashlib.sha256(inputs["selector"].encode()).hexdigest(),
+                    request_id=inputs["request_id"], ci_repo=environment["GITHUB_REPOSITORY"],
+                    workflow_id=environment["REVIEWED_WORKFLOW_ID"],
+                    run_id=environment["GITHUB_RUN_ID"], attempt=int(environment["GITHUB_RUN_ATTEMPT"]),
+                    url="https://github.com/" + environment["GITHUB_REPOSITORY"] +
+                        "/actions/runs/" + environment["GITHUB_RUN_ID"], purpose=inputs["purpose"])
+    expected = full.compile(result, identity, classification)
+    return request, result, expected
+
+
+def routing(expected):
+    partitions = {"shared": {"include": []}, "execute": {"include": []}}
+    for row in matrix.matrix(expected, full.BATCH_SIZE, max_rows=248)["include"]:
+        venue = row["venue"]
+        target = "shared" if row["execution"] == "shared" else "execute"
+        partitions[target]["include"].append(dict(work=row,
+            runner=(catalog.DEFAULTS | catalog.EXTRA)[venue],
+            container=catalog.CONTAINERS.get(venue, ""), timeout=catalog.TIMEOUTS[venue][0]))
+    if any(not value["include"] for value in partitions.values()):
+        raise ValueError("unit-route-empty")
+    return partitions
+
+
+def public_binding(expected):
+    identity = expected.data()["identity"]
+    return dict({key: identity[key] for key in
+                 ("source_sha", "base_sha", "control_sha", "run_id", "attempt")},
+                manifest_sha256=expected.sha256)
+
+
+def publish(values, output):
+    if set(values) != {"shared", "execute", "manifest_sha256"}:
+        raise ValueError("unit-public-output")
+    with Path(output).open("a", encoding="utf8") as target:
+        for name, value in values.items():
+            target.write(name + "=" + manifest.canonical(value).decode() + "\n"
+                         if name != "manifest_sha256" else name + "=" + value + "\n")
