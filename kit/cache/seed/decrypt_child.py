@@ -7,6 +7,15 @@ import sys
 LIMIT = 1_000_000_000
 
 
+def copy_bounded(source, target):
+    total = 0
+    for chunk in iter(lambda: source.read(1024 * 1024), b""):
+        total += len(chunk)
+        if total > LIMIT:
+            raise ValueError("seed-plaintext-bound")
+        target.write(chunk)
+
+
 def decrypt(arguments):
     age, key, ciphertext, destination = arguments
     path = Path(destination)
@@ -14,12 +23,7 @@ def decrypt(arguments):
     completed = False
     try:
         with path.open("xb") as target:
-            total = 0
-            for chunk in iter(lambda: process.stdout.read(1024 * 1024), b""):
-                total += len(chunk)
-                if total > LIMIT:
-                    raise ValueError("seed-plaintext-bound")
-                target.write(chunk)
+            copy_bounded(process.stdout, target)
         if process.wait() != 0:
             raise ValueError("seed-age-authentication")
         completed = True

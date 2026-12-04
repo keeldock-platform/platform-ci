@@ -16,6 +16,14 @@ SOURCE_NAMES = re.compile(r"^(?:SOURCE_READ_[0-9]{2}|SOURCE_MAP|SOURCE_READER_.*
 CHILD_NAMES = re.compile(r"^(?:ACTIONS_|GITHUB_|RUNNER_)|TOKEN|SECRET|PASSWORD|PRIVATE_KEY", re.I)
 
 
+def hosted(owner, lease):
+    if (os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+            or not isinstance(lease, owner.SourceLease)
+            or lease.process is None or lease.process.poll() is not None):
+        raise ValueError("unit-hosted-source-lease")
+
+
 def credentials(environment, child):
     """Inspect names only, including empty variables; no value is formatted or returned."""
     if any(SOURCE_NAMES.match(name) for name in environment):
@@ -69,11 +77,7 @@ class JobFence:
     def __call__(self):
         request = self.request
         validate(request.manifest, request.identity, request.digest)
-        if (os.environ.get("GITHUB_ACTIONS") != "true"
-                or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
-                or not isinstance(self.lease, self.owner.SourceLease)
-                or self.lease.process is None or self.lease.process.poll() is not None):
-            raise ValueError("unit-hosted-source-lease")
+        hosted(self.owner, self.lease)
         child = dict(self.owner.clean_environment(), **self.capture.environment)
         credentials(os.environ, child)
         project = self.project.absolute()

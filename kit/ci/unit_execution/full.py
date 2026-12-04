@@ -26,13 +26,7 @@ def _family(entry, unit, shared):
     return "native"
 
 
-def compile(snapshot, identity, classification):
-    """Consume private output of unit-control plan, never a descriptor-provided authority flag.
-
-    All canonical root shared units run once, preserving their commands and assertions. Existing
-    affected Policy's stricter scoped recipes remain separate and unqualified. No private ID map
-    or parallel schema/catalogue/graph is introduced by this full-only composition.
-    """
+def catalogue(snapshot):
     if type(snapshot) is not dict or set(snapshot) != {"plan", "catalogue", "origins", "shared"}:
         raise ValueError("unit-full-snapshot")
     units = {}
@@ -44,6 +38,12 @@ def compile(snapshot, identity, classification):
               for unit in definition["units"]}
     if not shared or not shared <= set(units):
         raise ValueError("unit-full-shared-census")
+    return units, shared
+
+
+def compile(snapshot, identity, classification):
+    """Compile every canonical shared/native check; affected qualification stays separate."""
+    units, shared = catalogue(snapshot)
     plan = copy.deepcopy(snapshot["plan"])
     present = set()
     for entry in plan["Selected"]:

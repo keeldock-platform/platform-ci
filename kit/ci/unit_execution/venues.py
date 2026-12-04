@@ -11,16 +11,7 @@ DIRECT = {"linux-arch": "arch", "windows-x64": "windows", "windows-arm64": "wind
 NATIVE = frozenset(("windows-x64", "windows-arm64", "macos-arm64", "macos-x64"))
 
 
-def expand(manifest):
-    """Map applicable Linux-native checks onto retained distro/architecture obligations.
-
-    Commands and dependency selection are unchanged canonical planner output. Each venue receives
-    a distinct private work slot, including distro/architecture readback in its sealed receipt.
-    A Linux-only portable unit remains Linux-only. Mobile entries must exist explicitly.
-    """
-    data = validate(manifest, manifest.data()["identity"])
-    plan = copy.deepcopy(data["plan"])
-    original = plan["Selected"]
+def census(original):
     units = {}
     checks = set()
     for entry in original:
@@ -29,6 +20,15 @@ def expand(manifest):
         units.setdefault(entry["Unit"], set()).add(entry["Platform"])
         checks.add((entry["Unit"], entry["Check"], entry["Variant"], entry["Shard"],
                     entry["Platform"]))
+    return units, checks
+
+
+def expand(manifest):
+    """Expand applicable canonical checks to all retained venues, without changing commands."""
+    data = validate(manifest, manifest.data()["identity"])
+    plan = copy.deepcopy(data["plan"])
+    original = plan["Selected"]
+    units, checks = census(original)
     expanded = []
     for entry in original:
         platform = entry["Platform"]

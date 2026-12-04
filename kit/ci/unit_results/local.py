@@ -143,28 +143,65 @@ def _decrypt(artifact, key, age):
         return _results(output)
 
 
+def _member(member, index, total):
+    path = PurePosixPath(member.name)
+    if (index >= 4096 or not member.isfile() or member.size < 0
+            or member.size > 16 * 1024 * 1024 or total > MAX_ARCHIVE
+            or path.is_absolute() or ".." in path.parts or "\\" in member.name
+            or ":" in member.name or str(path) != member.name):
+        raise ValueError("unit-private-archive")
+
+
+def _read_results(archive, member, previous):
+    if previous is not None:
+        raise ValueError("unit-private-archive")
+    return archive.extractfile(member).read(8 * 1024 * 1024 + 1)
+
+
 def _results(stream):
     payload = None
     total = 0
     with tarfile.open(fileobj=stream, mode="r:") as archive:
         for index, member in enumerate(archive):
-            path = PurePosixPath(member.name)
             total += member.size
-            if (index >= 4096 or not member.isfile() or member.size < 0
-                    or member.size > 16 * 1024 * 1024 or total > MAX_ARCHIVE
-                    or path.is_absolute() or ".." in path.parts or "\\" in member.name
-                    or ":" in member.name or str(path) != member.name):
-                raise ValueError("unit-private-archive")
+            _member(member, index, total)
             if member.name == "unit-results.json":
-                if payload is not None:
-                    raise ValueError("unit-private-archive")
-                payload = archive.extractfile(member).read(8 * 1024 * 1024 + 1)
+                payload = _read_results(archive, member, payload)
     if payload is None or len(payload) > 8 * 1024 * 1024:
         raise ValueError("unit-private-envelope")
     result = _json(payload)
     if canonical(result) != payload:
         raise ValueError("unit-private-envelope")
     return result
+
+
+@dataclass(frozen=True, repr=False)
+class _Envelope:
+    authority: Authority
+    row: dict
+    key: Path
+    age: Path
+
+
+def _payload(metadata, artifact, context):
+    identity = context.authority.identity
+    producer = metadata.get("workflow_run", {})
+    if (producer.get("id") != int(identity["run_id"])
+            or producer.get("head_sha") != identity["control_sha"]
+            or producer.get("head_repository_id") != context.authority.repository_id):
+        raise ValueError("unit-artifact-binding")
+    _regular(artifact, MAX_ARCHIVE)
+    with artifact.open("rb") as source:
+        digest = "sha256:" + hashlib.file_digest(source, "sha256").hexdigest()
+    if metadata.get("digest") != digest:
+        raise ValueError("unit-artifact-binding")
+    with _ciphertext(artifact) as ciphertext:
+        payload = _decrypt(ciphertext, context.key, context.age)
+    if (type(payload) is not dict or set(payload) != {"row", "results"}
+            or canonical(payload["row"]) != canonical(context.row)
+            or type(payload["results"]) is not list):
+        raise ValueError("unit-private-envelope")
+    return payload["results"]
 
 
 def load(artifacts, authority, rebuild, key, age):
@@ -190,24 +227,8 @@ def load(artifacts, authority, rebuild, key, age):
         if (name not in wanted or name in seen or type(identifier) is not int
                 or metadata.get("expired") is not False or identifier not in artifacts):
             raise ValueError("unit-artifact-binding")
-        producer = metadata.get("workflow_run", {})
-        if (producer.get("id") != int(authority.identity["run_id"])
-                or producer.get("head_sha") != authority.identity["control_sha"]
-                or producer.get("head_repository_id") != authority.repository_id):
-            raise ValueError("unit-artifact-binding")
-        artifact = Path(artifacts[identifier])
-        _regular(artifact, MAX_ARCHIVE)
-        with artifact.open("rb") as source:
-            digest = "sha256:" + hashlib.file_digest(source, "sha256").hexdigest()
-        if metadata.get("digest") != digest:
-            raise ValueError("unit-artifact-binding")
-        with _ciphertext(artifact) as ciphertext:
-            payload = _decrypt(ciphertext, Path(key), Path(age))
-        if (type(payload) is not dict or set(payload) != {"row", "results"}
-                or canonical(payload["row"]) != canonical(wanted[name])
-                or type(payload["results"]) is not list):
-            raise ValueError("unit-private-envelope")
-        records.extend(payload["results"])
+        context = _Envelope(authority, wanted[name], Path(key), Path(age))
+        records.extend(_payload(metadata, Path(artifacts[identifier]), context))
         seen.add(name)
     if set(artifacts) != {item["id"] for item in listing}:
         raise ValueError("unit-artifact-completeness")

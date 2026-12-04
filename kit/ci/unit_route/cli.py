@@ -42,6 +42,16 @@ def publish_receipt(output, expected, row):
     (output / "receipt.json").write_bytes(manifest.canonical(receipt))
 
 
+def resolve(expected, mode):
+    if expected.sha256 != os.environ["UNIT_MANIFEST_SHA256"]:
+        raise ValueError("unit-manifest-binding")
+    row = json.loads(os.environ["UNIT_ROW"])
+    matrix.resolve_row(expected, row, expected.sha256)
+    if (row["execution"] == "shared") != (mode == "shared"):
+        raise ValueError("unit-phase")
+    return row
+
+
 def execute(mode, capture, state, authority, stages):
     lease, sealed = None, False
     expected, row, completed = None, None, False
@@ -65,12 +75,7 @@ def execute(mode, capture, state, authority, stages):
             planned = planning.snapshot(control, project, state, request)
             expected = planned[2]
             if mode != "plan":
-                if expected.sha256 != os.environ["UNIT_MANIFEST_SHA256"]:
-                    raise ValueError("unit-manifest-binding")
-                row = json.loads(os.environ["UNIT_ROW"])
-                matrix.resolve_row(expected, row, expected.sha256)
-                if (row["execution"] == "shared") != (mode == "shared"):
-                    raise ValueError("unit-phase")
+                row = resolve(expected, mode)
         if mode == "plan":
             row = planning.routing(expected)["shared"]["include"][0]["work"]
             request = Request(expected, expected.data()["identity"], expected.sha256,
@@ -92,6 +97,28 @@ def execute(mode, capture, state, authority, stages):
         if marker.exists():
             marker.unlink()
     return expected, row, completed, sealed
+
+
+def dispose(capture, state, output, sealed):
+    try:
+        seed.cleanup(capture)
+        if (state / "upload/diagnostics.age").is_file():
+            shutil.copyfile(state / "upload/diagnostics.age", output / "diagnostics.age")
+        if capture.test_root.exists():
+            owner.remove_tree(capture.test_root)
+        if sealed and capture.directory.exists():
+            owner.remove_tree(capture.directory)
+        return True
+    except Exception:
+        return False
+
+
+def publish(mode, expected, row, output):
+    if mode == "plan":
+        planning.publish(dict(planning.routing(expected), manifest_sha256=expected.sha256),
+                         os.environ["GITHUB_OUTPUT"])
+    elif mode in ("shared", "execute"):
+        publish_receipt(output, expected, row)
 
 
 def main():
@@ -133,24 +160,12 @@ def main():
     finally:
         authority.clear()
         seed_secrets.clear()
-        try:
-            seed.cleanup(capture)
-        except Exception:
+        if not dispose(capture, state, output, sealed):
             completed = False
-        if (state / "upload/diagnostics.age").is_file():
-            shutil.copyfile(state / "upload/diagnostics.age", output / "diagnostics.age")
-        if capture.test_root.exists():
-            owner.remove_tree(capture.test_root)
-        if sealed and capture.directory.exists():
-            owner.remove_tree(capture.directory)
     if not completed or not sealed:
         print("UNIT_ROUTE_FAILED")
         return 1
-    if mode == "plan":
-        planning.publish(dict(planning.routing(expected), manifest_sha256=expected.sha256),
-                         os.environ["GITHUB_OUTPUT"])
-    elif mode in ("shared", "execute"):
-        publish_receipt(output, expected, row)
+    publish(mode, expected, row, output)
     print("UNIT_ROUTE_COMPLETED")
     return 0
 

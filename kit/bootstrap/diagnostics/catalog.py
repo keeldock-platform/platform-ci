@@ -185,10 +185,9 @@ def selected_jobs(jobs, mode, identity):
     for job in jobs:
         name = job.get("name")
         if name == "diagnostic-selection":
-            if (name in names or job.get("status") != "completed"
-                    or job.get("conclusion") != "success"
-                    or any(job.get(key) != value for key, value in identity.items())):
+            if name in names:
                 raise ValueError("diagnostic-selection-failed")
+            completed(job, "success", identity)
             names.add(name)
             continue
         if name in names or name not in own | foreign:
@@ -196,7 +195,14 @@ def selected_jobs(jobs, mode, identity):
         names.add(name)
         if name in own:
             selected.append(job)
-        elif (job.get("status") != "completed" or job.get("conclusion") != "skipped"
-              or any(job.get(key) != value for key, value in identity.items())):
-            raise ValueError("diagnostic-foreign-job-active")
+        else:
+            completed(job, "skipped", identity)
     return selected
+
+
+def completed(job, conclusion, identity):
+    if (job.get("status") != "completed" or job.get("conclusion") != conclusion
+            or any(job.get(key) != value for key, value in identity.items())):
+        reason = ("diagnostic-selection-failed" if conclusion == "success"
+                  else "diagnostic-foreign-job-active")
+        raise ValueError(reason)

@@ -27,6 +27,13 @@ def jobs(authority):
     raise ValueError("unit-provider-jobs")
 
 
+def successful_job(job, identity, seen):
+    if (job["name"] in seen or job.get("run_id") != int(identity["run_id"])
+            or job.get("head_sha") != identity["control_sha"]
+            or job.get("status") != "completed" or job.get("conclusion") != "success"):
+        raise ValueError("unit-provider-job-binding")
+
+
 def observed_needs(authority, expected):
     rows = matrix.matrix(expected, authority.batch_size, max_rows=248)["include"]
     if not any(row.get("execution") == "shared" for row in rows):
@@ -41,10 +48,7 @@ def observed_needs(authority, expected):
             if name.startswith("unit-"):
                 raise ValueError("unit-provider-job-binding")
             continue
-        if (name in seen or job.get("run_id") != int(authority.identity["run_id"])
-                or job.get("head_sha") != authority.identity["control_sha"]
-                or job.get("status") != "completed" or job.get("conclusion") != "success"):
-            raise ValueError("unit-provider-job-binding")
+        successful_job(job, authority.identity, seen)
         seen.add(name)
     if seen != wanted:
         raise ValueError("unit-provider-job-completeness")

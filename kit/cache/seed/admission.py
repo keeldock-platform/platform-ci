@@ -70,14 +70,16 @@ def policy(current=None):
     return value
 
 
-def authorize(value, role, venue, environment=None):
-    env = os.environ if environment is None else environment
+def qualification(value, venue):
     require(value["enabled"] is True and value["service_roles_qualified"] is True
             and value["publication_qualified"] is True and venue in value["qualified_venues"])
     if venue == "macos-intel":
         require("windows" in value["qualified_venues"])
     if venue not in PILOT:
         require(all(item in value["qualified_venues"] for item in PILOT))
+
+
+def origin(value, role, env):
     bound = value[role]
     for name in ("GITHUB_REPOSITORY", "GITHUB_REPOSITORY_ID", "GITHUB_ACTOR_ID",
                  "GITHUB_TRIGGERING_ACTOR", "GITHUB_WORKFLOW_REF"):
@@ -90,13 +92,18 @@ def authorize(value, role, venue, environment=None):
     path = "core-seed-cache.yml" if role == "producer" else "source-ci.yml"
     require(env["GITHUB_WORKFLOW_REF"] == env["GITHUB_REPOSITORY"] +
             "/.github/workflows/" + path + "@refs/heads/main")
+
+
+def release(env):
     require(bool(env.get("REVIEWED_SEED_CONTROL_SHA"))
             and env.get("REVIEWED_SEED_CONTROL_SHA") == env.get("GITHUB_SHA")
             and bool(env.get("REVIEWED_SEED_RUN_ID"))
             and env.get("REVIEWED_SEED_RUN_ID") == env.get("GITHUB_RUN_ID"))
     for name in ("RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "ACTIONS_RUNNER_DEBUG"):
         require(env.get(name, "").lower() not in ("1", "true"))
-    entry = value["entries"][venue]
+
+
+def current_entry(entry, role):
     require(set(entry) == {"epoch", "generation", "key", "ciphertext_sha256", "ciphertext_bytes",
         "identity_commitment", "recipe_commitment", "issued_at", "expires_at"})
     require(type(entry["epoch"]) is int and entry["epoch"] > 0
@@ -111,6 +118,14 @@ def authorize(value, role, venue, environment=None):
         # before any consumer may use it; the cache cannot supply the current pointer.
         require(entry["ciphertext_bytes"] is None and entry["ciphertext_sha256"] is None)
     return entry
+
+
+def authorize(value, role, venue, environment=None):
+    env = os.environ if environment is None else environment
+    qualification(value, venue)
+    origin(value, role, env)
+    release(env)
+    return current_entry(value["entries"][venue], role)
 
 
 def bind(entry, identity, secret):

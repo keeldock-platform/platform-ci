@@ -20,27 +20,28 @@ def binding(value):
         raise ValueError("unit-public-binding")
 
 
-def verify(matrix, receipts, current, needs):
-    """Require one exact successful batch receipt; private unit completeness is checked locally.
-
-    Inputs must come from the current provider-bound run and its public plan, never a candidate
-    file. This verdict is only necessary: encrypted envelopes and canonical admission still gate.
-    """
-    binding(current)
+def completeness(matrix, receipts, needs):
     if (type(matrix) is not dict or set(matrix) != {"include"}
             or type(matrix["include"]) is not list or not 0 < len(matrix["include"]) <= 248
             or type(receipts) is not list or len(receipts) != len(matrix["include"])
             or needs != {"preflight": "success", "plan": "success", "shared": "success"}):
         raise ValueError("unit-public-completeness")
-    canonical(receipts)
+
+
+def row_shape(row):
+    if (type(row) is not dict or not {"slot", "platform", "batch_size"} <= set(row)
+            or set(row) - {"slot", "platform", "batch_size", "venue", "execution"}
+            or type(row["slot"]) is not str or not re.fullmatch(r"b[0-9]{5}", row["slot"])
+            or type(row["platform"]) is not str or row["platform"] not in PLATFORMS
+            or type(row["batch_size"]) is not int or not 1 <= row["batch_size"] <= 256):
+        raise ValueError("unit-public-row")
+
+
+def expected_rows(matrix):
     expected = {}
     for row in matrix["include"]:
-        if (type(row) is not dict or not {"slot", "platform", "batch_size"} <= set(row)
-                or set(row) - {"slot", "platform", "batch_size", "venue", "execution"}
-                or type(row["slot"]) is not str or not re.fullmatch(r"b[0-9]{5}", row["slot"])
-                or row["slot"] in expected or type(row["platform"]) is not str
-                or row["platform"] not in PLATFORMS
-                or type(row["batch_size"]) is not int or not 1 <= row["batch_size"] <= 256):
+        row_shape(row)
+        if row["slot"] in expected:
             raise ValueError("unit-public-row")
         if "venue" in row and row["venue"] not in FULL:
             raise ValueError("unit-public-row")
@@ -48,13 +49,25 @@ def verify(matrix, receipts, current, needs):
         if "execution" in row and row["execution"] not in executions:
             raise ValueError("unit-public-row")
         expected[row["slot"]] = row
+    return expected
+
+
+def receipt_shape(receipt, current):
+    if (type(receipt) is not dict or set(receipt) != {"binding", "row", "outcome"}
+            or canonical(receipt["binding"]) != canonical(current)
+            or receipt["outcome"] != "success" or type(receipt["row"]) is not dict):
+        raise ValueError("unit-public-receipt")
+
+
+def verify(matrix, receipts, current, needs):
+    """Necessary completeness only; canonical admission independently checks private results."""
+    binding(current)
+    completeness(matrix, receipts, needs)
+    canonical(receipts)
+    expected = expected_rows(matrix)
     seen = set()
     for receipt in receipts:
-        if (type(receipt) is not dict or set(receipt) != {"binding", "row", "outcome"}
-                or canonical(receipt["binding"]) != canonical(current)
-                or receipt["outcome"] != "success"
-                or type(receipt["row"]) is not dict):
-            raise ValueError("unit-public-receipt")
+        receipt_shape(receipt, current)
         row = receipt["row"]
         slot = row.get("slot")
         if (type(slot) is not str or slot in seen

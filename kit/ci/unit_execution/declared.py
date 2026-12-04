@@ -59,6 +59,15 @@ class Reports:
     snapshot: dict
     browser_owner: object
 
+    def junit(self, entry, window):
+        result = self.control.call("reports", dict(plan=self.plan_request,
+            entry={key: entry[key] for key in ENTRY_FIELDS},
+            started_at=datetime.fromtimestamp(window[0], timezone.utc).isoformat()))
+        if (type(result) is not dict or set(result) != {"tests"}
+                or type(result["tests"]) is not int or result["tests"] < 0
+                or entry["Check"] not in ("format", "lint", "types") and not result["tests"]):
+            raise ValueError("unit-declared-tests")
+
     def verifier(self, entry):
         units = [unit for unit in self.snapshot["catalogue"] if unit["id"] == entry["Unit"]]
         if len(units) != 1 or entry["Check"] not in units[0]["checks"]:
@@ -68,14 +77,7 @@ class Reports:
         def verify(outputs, window):
             reports = [_fresh(root, name, window) for name in check["reports"]]
             if not reports or all(raw.lstrip().startswith(b"<") for raw in reports):
-                result = self.control.call("reports", dict(plan=self.plan_request,
-                    entry={key: entry[key] for key in ENTRY_FIELDS},
-                    started_at=datetime.fromtimestamp(window[0], timezone.utc).isoformat()))
-                if (type(result) is not dict or set(result) != {"tests"}
-                        or type(result["tests"]) is not int or result["tests"] < 0
-                        or entry["Check"] not in ("format", "lint", "types")
-                        and not result["tests"]):
-                    raise ValueError("unit-declared-tests")
+                self.junit(entry, window)
                 return
             if not all(raw.lstrip().startswith(b"{") for raw in reports):
                 raise ValueError("unit-declared-report")

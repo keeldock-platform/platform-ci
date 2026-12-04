@@ -475,7 +475,7 @@ PINNED_FILE_SHA256 = {
     '.github/workflows/windows-confinement-diagnostic.yml': (
         'bdcde4eb8edaef209dbb8c38eaf03adcc6785c53cbf5f0424fbd7e760bfc2867'
     ),
-    'kit/bootstrap/diagnostics/catalog.py': '83e08b9820bf7d70888c6564ec4d0db9dd1d9d25dc6d27eaf7787a6459a0b4da',
+    'kit/bootstrap/diagnostics/catalog.py': '0b38b07cfc823b32fb65136b22077f06ed417809bb27ff09d0c10bec01905ebf',
     'kit/bootstrap/diagnostics/inventory.json': (
         'deb615f8df617530502b29c432a9dd375534263b14297b23b3ba7c2f7d02b888'
     ),
@@ -550,7 +550,7 @@ PINNED_FILE_SHA256 = {
     'kit/bootstrap/policy_linux.py': '815128d9a0bf69ec1d676c234108fd0278ffbd9e07edc4153d2b691fff6f6a2b',
     'kit/bootstrap/policy_npm.py': 'b110b4573b2919003792e05bdcec60a0108f9e2ea1ebc1ce820ff77216271794',
     'kit/bootstrap/policy_rust.py': '4306a55701a5a04c884b2b21091a6d06307134e3570f0d5d65cb103ff84023ec',
-    'kit/bootstrap/public_tree.py': 'a9125a9fc8d8435e904e2ce0850eecbb6a29009224bc56030d9e865eff439c96',
+    'kit/bootstrap/public_tree.py': '93d6ce26e27fb507374ede899641f31a4ab15e0daad402669951b84de4a6988d',
     'kit/bootstrap/test_policy_baselines.py': '56ab7f96010d4b9c576c488bdb59687bf1af871560f4ce60b77ab06a9fc916a7',
     'kit/bootstrap/test_policy_handoff.py': '0c2732cf7efad4a625b85808bf67514e2a15a2c86c3b895836649f72d1e3aaaf',
     'kit/bootstrap/test_policy_linux.py': '29df040c67e84a7577b238767cdc32f11270ad204e6fb9c30121d6d7f1741f0c',
