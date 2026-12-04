@@ -54,6 +54,16 @@ class SeedKeySetupTests(unittest.TestCase):
         self.assertFalse(any("SIGNING_KEY" in call for call in calls[3:]))
         self.assertFalse(any("AGE_IDENTITY" in call for call in calls[:3]))
         self.assertEqual(list(self.root.glob(".seed-keys.*")), [])
+        payload = self.root / "envelope"
+        payload.write_bytes(b"temporary-test-envelope")
+        signed = subprocess.run(["ssh-keygen", "-Y", "sign", "-f", str(output / "signing"),
+                                 "-n", "seed-v1", str(payload)], capture_output=True)
+        self.assertEqual(signed.returncode, 0)
+        verify = ["ssh-keygen", "-Y", "verify", "-f", str(output / "allowed-signers"),
+                  "-I", "seed-producer", "-n", "seed-v1", "-s", str(payload) + ".sig"]
+        for content, succeeds in ((payload.read_bytes(), True), (b"tampered", False)):
+            result = subprocess.run(verify, input=content, capture_output=True)
+            self.assertEqual(result.returncode == 0, succeeds)
 
     def test_ci_existing_directory_and_symlink_refuse_before_generation_or_gh(self):
         existing = self.root / "existing"

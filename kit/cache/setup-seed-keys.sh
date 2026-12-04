@@ -17,16 +17,17 @@ if [[ ! -d "$seed_parent" || -L "$seed_parent" ]]; then
   printf '%s\n' 'SEED_KEY_PARENT_REFUSED' >&2
   exit 2
 fi
-for seed_tool in openssl age-keygen gh; do
+for seed_tool in openssl ssh-keygen age-keygen gh; do
   command -v "$seed_tool" >/dev/null || exit 2
 done
 
 seed_pending="$(mktemp -d "$seed_parent/.seed-keys.XXXXXXXX")"
 chmod 0700 "$seed_pending"
 trap 'rm -rf -- "$seed_pending"' EXIT
-openssl genpkey -algorithm ED25519 -out "$seed_pending/signing.pem" 2>/dev/null
-openssl pkey -in "$seed_pending/signing.pem" -pubout \
-  -out "$seed_pending/verification.pem" 2>/dev/null
+ssh-keygen -q -t ed25519 -N '' -C seed-producer \
+  -f "$seed_pending/signing" >/dev/null 2>&1
+printf 'seed-producer %s\n' "$(cat "$seed_pending/signing.pub")" \
+  > "$seed_pending/allowed-signers"
 age-keygen -o "$seed_pending/identity.txt" 2>/dev/null
 age-keygen -y "$seed_pending/identity.txt" > "$seed_pending/recipient.txt" 2>/dev/null
 openssl rand -hex 32 > "$seed_pending/key-hmac.txt" 2>/dev/null
@@ -35,7 +36,7 @@ chmod 0600 "$seed_pending/"*
 # These environments must already exist with the reviewed main-only branch policy.
 seed_repository=keeldock-platform/platform-ci
 gh secret set CORE_SEED_SIGNING_KEY --repo "$seed_repository" \
-  --env core-seed-cache-produce < "$seed_pending/signing.pem" >/dev/null 2>&1
+  --env core-seed-cache-produce < "$seed_pending/signing" >/dev/null 2>&1
 gh secret set CORE_SEED_AGE_RECIPIENT --repo "$seed_repository" \
   --env core-seed-cache-produce < "$seed_pending/recipient.txt" >/dev/null 2>&1
 gh secret set CORE_SEED_KEY_HMAC --repo "$seed_repository" \
