@@ -14,6 +14,32 @@ TARGETS = {
     "ios": frozenset(("aarch64-apple-ios-sim",)),
     "android": frozenset(("x86_64-linux-android", "aarch64-linux-android")),
 }
+DINGHY_PLATFORMS = {
+    "x86_64-linux-android": "auto-android-x86_64",
+    "aarch64-linux-android": "auto-android-aarch64",
+}
+
+
+def dinghy_runner(tool, target, device):
+    """Serialize cargo-dinghy invocations and bind the exact Android ABI platform."""
+    lock_path = Path(tool).parent / "dinghy-runner.lock"
+    parts = [sys.executable, str(Path(__file__).resolve()), "--runner", str(lock_path), "--",
+             "cargo", "dinghy"]
+    if target in DINGHY_PLATFORMS:
+        parts.extend(["--platform", DINGHY_PLATFORMS[target]])
+    parts.extend(["-d", device, "runner", "--"])
+    if any(any(ch.isspace() for ch in part) for part in parts):
+        raise ValueError("unit-mobile-runner")
+    return " ".join(parts)
+
+
+def run_locked(lock_path, argv):
+    if len(argv) < 2 or argv[:2] != ["cargo", "dinghy"]:
+        raise ValueError("unit-mobile-runner")
+    import fcntl
+    with open(lock_path, "a+", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        return subprocess.run(argv, check=False).returncode
 
 
 def target_from_argv(machine, argv):
@@ -102,7 +128,7 @@ def run(options):
         elif machine == "android":
             android_environment(env)
         key = "CARGO_TARGET_" + target.upper().replace("-", "_") + "_RUNNER"
-        env[key] = "cargo dinghy -d " + device + " runner --"
+        env[key] = dinghy_runner(options["tool"], target, device)
         return subprocess.run(options["argv"], cwd=cwd, env=env, check=False).returncode
     finally:
         if not shared and machine == "ios":
@@ -112,4 +138,6 @@ def run(options):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 5 and sys.argv[1] == "--runner" and sys.argv[3] == "--":
+        raise SystemExit(run_locked(sys.argv[2], sys.argv[4:]))
     raise SystemExit(run(json.loads(Path(sys.argv[1]).read_bytes())))

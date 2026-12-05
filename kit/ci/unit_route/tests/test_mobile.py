@@ -52,7 +52,7 @@ class MobileTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0], argv)
             key = "CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER"
             self.assertEqual(run.call_args.kwargs["env"][key],
-                             "cargo dinghy -d test-udid runner --")
+                             mobile_child.dinghy_runner(tool, "aarch64-apple-ios-sim", "test-udid"))
             self.assertEqual(command.call_args.args[0],
                              ["xcrun", "simctl", "shutdown", "test-udid"])
 
@@ -82,9 +82,12 @@ class MobileTests(unittest.TestCase):
             boot.assert_not_called()
             stop.assert_not_called()
             prepared.assert_called_once()
-            self.assertEqual(run.call_args.kwargs["env"][
-                "CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER"],
-                "cargo dinghy -d emulator-5554 runner --")
+            self.assertEqual(
+                run.call_args.kwargs["env"]["CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER"],
+                mobile_child.dinghy_runner(tool, "x86_64-linux-android", "emulator-5554"),
+            )
+            self.assertIn("--platform auto-android-x86_64",
+                          run.call_args.kwargs["env"]["CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER"])
 
     def test_shared_ios_device_is_not_shut_down_by_a_command(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -117,8 +120,12 @@ class MobileTests(unittest.TestCase):
                                              device="emulator-5554"))
             self.assertEqual(code, 0)
             child_env = run.call_args.kwargs["env"]
-            self.assertEqual(child_env["CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER"],
-                             "cargo dinghy -d emulator-5554 runner --")
+            self.assertEqual(
+                child_env["CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER"],
+                mobile_child.dinghy_runner(tool, "aarch64-linux-android", "emulator-5554"),
+            )
+            self.assertIn("--platform auto-android-aarch64",
+                          child_env["CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER"])
             self.assertEqual(child_env["CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"],
                              str(tools / "aarch64-linux-android35-clang"))
             self.assertEqual(child_env["CC_aarch64_linux_android"],
@@ -130,3 +137,14 @@ class MobileTests(unittest.TestCase):
                 mobile_child.run(dict(machine="android", tool=str(tool),
                                       argv=["cargo", "test", "--target", "armv7-linux-androideabi"],
                                       device="emulator-5554"))
+
+    def test_run_locked_only_runs_cargo_dinghy_under_lock(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            lock = Path(temporary) / "dinghy.lock"
+            with self.assertRaisesRegex(ValueError, "runner"):
+                mobile_child.run_locked(str(lock), ["echo", "nope"])
+            with patch.object(mobile_child.subprocess, "run",
+                              return_value=SimpleNamespace(returncode=5)) as run:
+                code = mobile_child.run_locked(str(lock), ["cargo", "dinghy", "-d", "dev", "runner"])
+            self.assertEqual(code, 5)
+            self.assertEqual(run.call_args.args[0], ["cargo", "dinghy", "-d", "dev", "runner"])
