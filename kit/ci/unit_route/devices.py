@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -16,6 +17,10 @@ MACHINES = {"android-emulator": "android", "ios-simulator": "ios"}
 DEFAULT = {"android": "api35", "ios": "phone"}
 UDID = re.compile(r"[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}", re.I)
 SERIAL = "emulator-5554"
+ADB_HOST = "127.0.0.1"
+ADB_PORT = 5037
+ADB_READY_TIMEOUT = 15.0
+ADB_RELEASE_TIMEOUT = 2.0
 NAMES = ("ANDROID_SERIAL", "ANDROID_HOME", "ANDROID_SDK_ROOT", "KD_CI_SIMULATOR_UDID")
 
 
@@ -34,6 +39,47 @@ def _stop_owned(owned):
     return first
 
 
+def _adb_port():
+    raw = os.environ.get("ANDROID_ADB_SERVER_PORT", "").strip()
+    if not raw:
+        return ADB_PORT
+    port = int(raw)
+    if not 1 <= port <= 65535:
+        raise ValueError("unit-device-adb-port")
+    return port
+
+
+def _adb_exited(owned):
+    proc = getattr(owned, "process", None)
+    return proc is not None and proc.poll() is not None
+
+
+def _tcp_listening(port):
+    try:
+        with socket.create_connection((ADB_HOST, port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def _wait_adb_server(owned, port, timeout=None):
+    deadline = time.monotonic() + (ADB_READY_TIMEOUT if timeout is None else timeout)
+    while True:
+        if _adb_exited(owned):
+            raise ValueError("unit-device-adb-exited")
+        if _tcp_listening(port):
+            return
+        if time.monotonic() >= deadline:
+            raise ValueError("unit-device-adb-timeout")
+        time.sleep(0.05)
+
+
+def _wait_adb_released(port, timeout=None):
+    deadline = time.monotonic() + (ADB_RELEASE_TIMEOUT if timeout is None else timeout)
+    while _tcp_listening(port) and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
 class Devices:
     """Provision once, activate the device a slot's variant needs, close before sealing."""
 
@@ -41,6 +87,7 @@ class Devices:
         self.capture, self.state, self.variants = capture, state, variants
         self.machine = MACHINES.get(row["platform"], "")
         self.active, self.owned, self.udid = None, [], ""
+        self.adb_port = None
         self.path = None
 
     def options(self, action, **extra):
@@ -76,16 +123,24 @@ class Devices:
 
     def android(self, variant):
         sdk, home = Path(os.environ["ANDROID_HOME"]), Path(java())
+        port = _adb_port()
         base = owner.clean_environment()
         env = dict(base, ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk), JAVA_HOME=str(home),
                    PATH=os.pathsep.join([str(home / "bin"), str(sdk / "platform-tools"),
                                          str(sdk / "emulator"), base["PATH"]]))
+        if os.environ.get("ANDROID_ADB_SERVER_PORT", "").strip():
+            env["ANDROID_ADB_SERVER_PORT"] = str(port)
         # The emulator and the adb server must outlive any one captured command (each capture
         # kills its process group), so the route owns both; stdio never reaches the public log.
-        for argv in (["adb", "server", "nodaemon"], mobile_child.emulator_argv("ci-" + variant)):
-            self.owned.append(process_ownership.start(
-                argv, cwd=self.state, env=env, stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        self.adb_port = port
+        adb = process_ownership.start(
+            ["adb", "server", "nodaemon"], cwd=self.state, env=env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.owned.append(adb)
+        _wait_adb_server(adb, port)
+        self.owned.append(process_ownership.start(
+            mobile_child.emulator_argv("ci-" + variant), cwd=self.state, env=env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         self.child("android-ready", 600, variant=variant)
         self.path = self.capture.environment.get("PATH", os.environ["PATH"])
         self.capture.environment.update(ANDROID_SERIAL=SERIAL, ANDROID_HOME=str(sdk),
@@ -114,12 +169,15 @@ class Devices:
 
     def deactivate(self, best_effort=False):
         """Stop the running device; a failed stop is raised after the environment is cleared."""
-        udid, owned, self.udid, self.owned, self.active = self.udid, self.owned, "", [], None
+        udid, owned, adb_port = self.udid, self.owned, self.adb_port
+        self.udid, self.owned, self.adb_port, self.active = "", [], None, None
         for name in NAMES:
             self.capture.environment.pop(name, None)
         if self.path is not None:
             self.capture.environment["PATH"], self.path = self.path, None
         first = _stop_owned(owned)
+        if owned and adb_port is not None:
+            _wait_adb_released(adb_port)
         if udid:
             try:
                 self._shutdown_ios(udid, best_effort=best_effort)

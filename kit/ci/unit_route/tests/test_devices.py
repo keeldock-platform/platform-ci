@@ -1,6 +1,7 @@
 """Route-owned device session: boot before the slot, export, switch by variant, tear down."""
 
 import os
+import socket
 import subprocess
 import tempfile
 import time
@@ -26,12 +27,20 @@ class AndroidTests(unittest.TestCase):
     def setUp(self):
         self.environment = patch.dict(os.environ, SDK)
         self.environment.start()
+        os.environ.pop("ANDROID_ADB_SERVER_PORT", None)
         self.addCleanup(self.environment.stop)
         patcher = patch.object(devices.process_ownership, "start")
         self.start = patcher.start()
         self.owned = self.start.return_value
+        self.owned.process.poll.return_value = None
         self.emulators = lambda: [c for c in self.start.call_args_list if c.args[0][0] == "emulator"]
         self.addCleanup(patcher.stop)
+        wait_ready = patch.object(devices, "_wait_adb_server")
+        self.wait_adb = wait_ready.start()
+        self.addCleanup(wait_ready.stop)
+        wait_release = patch.object(devices, "_wait_adb_released")
+        self.wait_release = wait_release.start()
+        self.addCleanup(wait_release.stop)
 
     def test_prepare_creates_each_variant_image_once(self):
         android, capture = session("android-emulator", {"b0": "api36", "b1": "api35", "b2": "api36"})
@@ -109,7 +118,119 @@ class AndroidTests(unittest.TestCase):
         emulator.close.assert_called_once()
         adb.terminate.assert_called_once()
         adb.close.assert_called_once()
+        self.wait_release.assert_called_once_with(5037)
         self.assertEqual(capture.environment, {"PATH": "/usr/bin"})
+
+
+class AndroidAdbReadinessTests(unittest.TestCase):
+    def setUp(self):
+        self.environment = patch.dict(os.environ, SDK)
+        self.environment.start()
+        os.environ.pop("ANDROID_ADB_SERVER_PORT", None)
+        self.addCleanup(self.environment.stop)
+
+    def test_waits_for_adb_ready_before_starting_emulator_and_android_ready(self):
+        events = []
+        adb, emulator = Mock(), Mock()
+        adb.process.poll.return_value = None
+        probes = iter([OSError("refused"), OSError("refused"), None])
+
+        def fake_start(argv, **kwargs):
+            events.append("start:" + argv[0])
+            return adb if argv[0] == "adb" else emulator
+
+        def fake_connect(address, timeout=None):
+            events.append(("probe", address))
+            outcome = next(probes)
+            if outcome is not None:
+                raise outcome
+            return Mock(__enter__=Mock(return_value=None), __exit__=Mock(return_value=False))
+
+        android, capture = session("android-emulator", {"b0": "api35"})
+        capture.run.side_effect = lambda *a, **kw: events.append("android-ready") or b""
+        with patch.object(devices.process_ownership, "start", side_effect=fake_start), \
+                patch.object(devices.socket, "create_connection", side_effect=fake_connect), \
+                patch.object(devices.time, "sleep"):
+            android.activate("b0")
+        self.assertEqual(events, [
+            "start:adb",
+            ("probe", ("127.0.0.1", 5037)),
+            ("probe", ("127.0.0.1", 5037)),
+            ("probe", ("127.0.0.1", 5037)),
+            "start:emulator",
+            "android-ready",
+        ])
+
+    def test_adb_port_override_probes_real_loopback_listener(self):
+        adb, emulator = Mock(), Mock()
+        adb.process.poll.return_value = None
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen(1)
+            port = server.getsockname()[1]
+            with patch.dict(os.environ, {"ANDROID_ADB_SERVER_PORT": str(port)}), \
+                    patch.object(devices.process_ownership, "start",
+                                 side_effect=[adb, emulator]) as start:
+                android, capture = session("android-emulator", {"b0": "api35"})
+                android.activate("b0")
+                self.assertEqual(start.call_args_list[0].kwargs["env"]["ANDROID_ADB_SERVER_PORT"],
+                                 str(port))
+                capture.run.assert_called_once()
+
+    def test_adb_early_exit_fails_fast_and_tears_down_owned_processes(self):
+        adb = Mock()
+        adb.process.poll.return_value = 1
+        android, capture = session("android-emulator", {"b0": "api35"})
+        with patch.object(devices.process_ownership, "start", return_value=adb) as start, \
+                patch.object(devices.socket, "create_connection", side_effect=OSError("refused")):
+            with self.assertRaisesRegex(ValueError, "unit-device-adb-exited"):
+                android.activate("b0")
+        start.assert_called_once()
+        capture.run.assert_not_called()
+        adb.terminate.assert_called_once()
+        adb.close.assert_called_once()
+        self.assertEqual(capture.environment, {})
+
+    def test_adb_timeout_raises_and_tears_down_owned_processes(self):
+        adb = Mock()
+        adb.process.poll.return_value = None
+        android, capture = session("android-emulator", {"b0": "api35"})
+        with patch.object(devices.process_ownership, "start", return_value=adb) as start, \
+                patch.object(devices, "ADB_READY_TIMEOUT", 0.0), \
+                patch.object(devices.socket, "create_connection", side_effect=OSError("refused")):
+            with self.assertRaisesRegex(ValueError, "unit-device-adb-timeout"):
+                android.activate("b0")
+        start.assert_called_once()
+        capture.run.assert_not_called()
+        adb.terminate.assert_called_once()
+        adb.close.assert_called_once()
+        self.assertEqual(capture.environment, {})
+
+    def test_deactivate_waits_for_adb_port_release(self):
+        adb, emulator = Mock(), Mock()
+        adb.process.poll.return_value = None
+        probes = iter([
+            Mock(__enter__=Mock(return_value=None), __exit__=Mock(return_value=False)),
+            Mock(__enter__=Mock(return_value=None), __exit__=Mock(return_value=False)),
+            OSError("refused"),
+        ])
+
+        def fake_connect(address, timeout=None):
+            outcome = next(probes)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+
+        android, _ = session("android-emulator", {"b0": "api35"})
+        with patch.object(devices.process_ownership, "start", side_effect=[adb, emulator]), \
+                patch.object(devices.socket, "create_connection",
+                             side_effect=fake_connect) as connect, \
+                patch.object(devices.time, "sleep"):
+            android.activate("b0")
+            android.deactivate()
+        self.assertEqual(connect.call_count, 3)
+        adb.terminate.assert_called_once()
+        emulator.terminate.assert_called_once()
 
 
 class IosAndOtherTests(unittest.TestCase):
