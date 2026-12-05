@@ -76,6 +76,21 @@ def android_environment(env):
     )
 
 
+def ios_environment(env):
+    """Avoid macOS libcurl HTTP/2 git-upload-pack stalls and SwiftPM cache maintenance races."""
+    pairs = (
+        ("http.version", "HTTP/1.1"),
+        ("maintenance.auto", "false"),
+        ("gc.auto", "0"),
+    )
+    count = int(env.get("GIT_CONFIG_COUNT", "0"))
+    for key, value in pairs:
+        env[f"GIT_CONFIG_KEY_{count}"] = key
+        env[f"GIT_CONFIG_VALUE_{count}"] = value
+        count += 1
+    env["GIT_CONFIG_COUNT"] = str(count)
+
+
 def stop(emulator):
     emulator.terminate()
     try:
@@ -137,6 +152,8 @@ def run(options):
             emulator = boot(machine, device, cwd, env)
         elif machine == "android":
             android_environment(env)
+        if machine == "ios":
+            ios_environment(env)
         key = "CARGO_TARGET_" + target.upper().replace("-", "_") + "_RUNNER"
         env[key] = dinghy_runner(options["tool"], target, device)
         return subprocess.run(options["argv"], cwd=cwd, env=env, check=False).returncode

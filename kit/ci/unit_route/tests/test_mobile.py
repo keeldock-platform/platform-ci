@@ -157,3 +157,13 @@ class MobileTests(unittest.TestCase):
             self.assertEqual(code, 5)
             self.assertEqual(popen.call_args.args[0], ["cargo", "dinghy", "-d", "dev", "runner"])
             self.assertEqual(captured.getvalue(), b"tests::ok: test\n")
+
+    def test_ios_environment_sets_http1_and_disables_git_maintenance(self):
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "1"}
+        mobile_child.ios_environment(env)
+        self.assertEqual(env["GIT_CONFIG_COUNT"], "4")
+        pairs = {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"] for i in range(4)}
+        self.assertEqual(pairs["a.b"], "1")
+        self.assertEqual(pairs["http.version"], "HTTP/1.1")
+        self.assertEqual(pairs["maintenance.auto"], "false")
+        self.assertEqual(pairs["gc.auto"], "0")
