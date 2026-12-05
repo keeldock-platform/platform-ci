@@ -139,12 +139,21 @@ class MobileTests(unittest.TestCase):
                                       device="emulator-5554"))
 
     def test_run_locked_only_runs_cargo_dinghy_under_lock(self):
+        import io
         with tempfile.TemporaryDirectory() as temporary:
             lock = Path(temporary) / "dinghy.lock"
             with self.assertRaisesRegex(ValueError, "runner"):
                 mobile_child.run_locked(str(lock), ["echo", "nope"])
-            with patch.object(mobile_child.subprocess, "run",
-                              return_value=SimpleNamespace(returncode=5)) as run:
+            fake_out = io.BytesIO(
+                b"tests::ok: test\nFORWARD_RESULT_TO_DINGHY_BECAUSE_ADB_DOES_NOT=0\n"
+            )
+            fake_proc = Mock(stdout=fake_out)
+            fake_proc.wait.return_value = 5
+            captured = io.BytesIO()
+            fake_stdout = SimpleNamespace(buffer=captured)
+            with patch.object(mobile_child.subprocess, "Popen", return_value=fake_proc) as popen, \
+                    patch.object(mobile_child.sys, "stdout", fake_stdout):
                 code = mobile_child.run_locked(str(lock), ["cargo", "dinghy", "-d", "dev", "runner"])
             self.assertEqual(code, 5)
-            self.assertEqual(run.call_args.args[0], ["cargo", "dinghy", "-d", "dev", "runner"])
+            self.assertEqual(popen.call_args.args[0], ["cargo", "dinghy", "-d", "dev", "runner"])
+            self.assertEqual(captured.getvalue(), b"tests::ok: test\n")

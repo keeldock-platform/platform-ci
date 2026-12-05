@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -33,13 +34,22 @@ def dinghy_runner(tool, target, device):
     return " ".join(parts)
 
 
+_DINGHY_SENTINEL = re.compile(rb"^FORWARD_RESULT_TO_DINGHY_BECAUSE_ADB_DOES_NOT=[0-9]+\r?\n?$")
+
+
 def run_locked(lock_path, argv):
     if len(argv) < 2 or argv[:2] != ["cargo", "dinghy"]:
         raise ValueError("unit-mobile-runner")
     import fcntl
     with open(lock_path, "a+", encoding="utf-8") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        return subprocess.run(argv, check=False).returncode
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE)
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if not _DINGHY_SENTINEL.fullmatch(line):
+                sys.stdout.buffer.write(line)
+                sys.stdout.buffer.flush()
+        return proc.wait()
 
 
 def target_from_argv(machine, argv):
