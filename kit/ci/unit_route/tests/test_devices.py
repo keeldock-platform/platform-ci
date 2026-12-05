@@ -179,30 +179,60 @@ class IosAndOtherTests(unittest.TestCase):
 
 
 class ChildAndDriverTests(unittest.TestCase):
-    def test_android_ready_refuses_wrong_api_level(self):
+    def test_android_ready_refuses_wrong_api_level_or_missing_arm64_translation(self):
         env = dict(PATH="/usr/bin", ANDROID_NDK_HOME="/ndk")
         with patch.object(devices_child.mobile_child, "android_environment"), \
                 patch.object(devices_child.mobile_child, "wait_boot"), \
-                patch.object(devices_child.devices, "command", return_value=b"34\n"):
+                patch.object(devices_child.devices, "command") as command:
+            command.side_effect = [b"34\n"]
             with self.assertRaisesRegex(ValueError, "api"):
                 devices_child.android_ready(Path("."), env, "api35")
-            devices_child.devices.command.return_value = b"35\n"
+            command.side_effect = [b"35\n", b"x86_64,x86\n"]
+            with self.assertRaisesRegex(ValueError, "abi"):
+                devices_child.android_ready(Path("."), env, "api35")
+            command.side_effect = [b"35\n", b"x86_64,arm64-v8a\n"]
             devices_child.android_ready(Path("."), env, "api35")
 
-    def test_driver_variants_select_image_avd_and_device_family(self):
+    def test_driver_variants_select_pinned_image_avd_and_device_family(self):
         self.assertEqual(mobile_driver.android_api(None), "35")
         self.assertEqual(mobile_driver.android_api("api36"), "36")
-        with self.assertRaisesRegex(ValueError, "variant"):
-            mobile_driver.android_api("api36; rm")
-        env = dict(ANDROID_HOME="/sdk")
-        with patch.object(mobile_driver, "command") as command, \
-                patch.object(mobile_driver, "android_acceleration"):
-            mobile_driver.prepare_device(Path("."), env, "android", "api36")
-            self.assertEqual(env["MOBILE_ANDROID_AVD"], "ci-api36")
-            self.assertIn("system-images;android-36;google_apis;x86_64",
-                          command.call_args_list[0].args[0])
-            mobile_driver.prepare_device(Path("."), env, "android")
-            self.assertEqual(env["MOBILE_ANDROID_AVD"], "ci")
+        self.assertEqual(mobile_driver.android_required_abis("api35"), ("x86_64", "arm64-v8a"))
+        for bad in ("api29", "api36; rm", "api99"):
+            with self.assertRaisesRegex(ValueError, "variant"):
+                mobile_driver.android_api(bad)
+        with tempfile.TemporaryDirectory() as temporary:
+            sdk = Path(temporary)
+            for variant in ("api35", "api36"):
+                pin = mobile_driver.android_image_pin(variant)
+                props = sdk.joinpath(*pin["package"].split(";")) / "source.properties"
+                props.parent.mkdir(parents=True)
+                props.write_text(
+                    f"Pkg.Revision={pin['revision']}\n"
+                    f"AndroidVersion.ApiLevel={pin['api']}\n"
+                    f"SystemImage.TagId={pin['tag']}\n"
+                    f"SystemImage.Abi={pin['abi']}\n",
+                    encoding="utf-8",
+                )
+            env = dict(ANDROID_HOME=str(sdk))
+            with patch.object(mobile_driver, "command") as command, \
+                    patch.object(mobile_driver, "android_acceleration"):
+                mobile_driver.prepare_device(Path("."), env, "android", "api36")
+                self.assertEqual(env["MOBILE_ANDROID_AVD"], "ci-api36")
+                self.assertIn("system-images;android-36;google_apis;x86_64",
+                              command.call_args_list[0].args[0])
+                mobile_driver.prepare_device(Path("."), env, "android")
+                self.assertEqual(env["MOBILE_ANDROID_AVD"], "ci")
+            bad_props = sdk / "system-images/android-35/google_apis/x86_64/source.properties"
+            bad_props.write_text(
+                "Pkg.Revision=999\nAndroidVersion.ApiLevel=35\n"
+                "SystemImage.TagId=google_apis\nSystemImage.Abi=x86_64\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "image-pin"):
+                mobile_driver.verify_android_image(sdk, mobile_driver.android_image_pin("api35"))
+            bad_props.unlink()
+            with self.assertRaisesRegex(ValueError, "image-pin"):
+                mobile_driver.verify_android_image(sdk, mobile_driver.android_image_pin("api35"))
 
     def test_ios_variant_picks_matching_family(self):
         listing = b'{"devices":{"iOS 18":[{"udid":"P","name":"iPhone 16","isAvailable":true,' \

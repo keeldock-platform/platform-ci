@@ -11,13 +11,17 @@ from machines import mobile_driver as devices
 
 
 def android_ready(cwd, env, variant):
-    """Boot completion and the exact API level of the requested image, read from the device."""
+    """Boot completion, exact API level, and native + translated ABIs read from the device."""
     mobile_child.android_environment(env)
     mobile_child.wait_boot(cwd, env)
     api = devices.command(["adb", "-s", "emulator-5554", "shell", "getprop",
                            "ro.build.version.sdk"], cwd, env).strip()
     if api != devices.android_api(variant).encode():
         raise ValueError("unit-device-api")
+    abis = devices.command(["adb", "-s", "emulator-5554", "shell", "getprop",
+                            "ro.product.cpu.abilist"], cwd, env).decode().strip().split(",")
+    if not set(devices.android_required_abis(variant)) <= set(abis):
+        raise ValueError("unit-device-abi")
 
 
 def ios_boot(cwd, env, variant):

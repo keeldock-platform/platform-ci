@@ -10,7 +10,19 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from machines import mobile_driver as devices
 
-TARGETS = {"ios": "aarch64-apple-ios-sim", "android": "x86_64-linux-android"}
+TARGETS = {
+    "ios": frozenset(("aarch64-apple-ios-sim",)),
+    "android": frozenset(("x86_64-linux-android", "aarch64-linux-android")),
+}
+
+
+def target_from_argv(machine, argv):
+    if "--target" not in argv or argv.count("--target") != 1:
+        raise ValueError("unit-mobile-target")
+    index = argv.index("--target") + 1
+    if index == len(argv) or argv[index] not in TARGETS[machine]:
+        raise ValueError("unit-mobile-target")
+    return argv[index]
 
 
 def android_environment(env):
@@ -18,9 +30,14 @@ def android_environment(env):
     if len(toolchains) != 1:
         raise ValueError("unit-mobile-ndk")
     tools = toolchains[0] / "bin"
-    env.update(CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=str(tools / "x86_64-linux-android35-clang"),
-               CC_x86_64_linux_android=str(tools / "x86_64-linux-android35-clang"),
-               AR_x86_64_linux_android=str(tools / "llvm-ar"))
+    env.update(
+        CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=str(tools / "x86_64-linux-android35-clang"),
+        CC_x86_64_linux_android=str(tools / "x86_64-linux-android35-clang"),
+        AR_x86_64_linux_android=str(tools / "llvm-ar"),
+        CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=str(tools / "aarch64-linux-android35-clang"),
+        CC_aarch64_linux_android=str(tools / "aarch64-linux-android35-clang"),
+        AR_aarch64_linux_android=str(tools / "llvm-ar"),
+    )
 
 
 def stop(emulator):
@@ -71,6 +88,7 @@ def run(options):
     machine, cwd = options["machine"], Path.cwd()
     if machine not in TARGETS or not Path(options["tool"]).is_file():
         raise ValueError("unit-mobile-contract")
+    target = target_from_argv(machine, options["argv"])
     env = devices.environment(options)
     env["PATH"] = str(Path(options["tool"]).parent) + os.pathsep + env["PATH"]
     shared = options.get("device", "")
@@ -83,7 +101,7 @@ def run(options):
             emulator = boot(machine, device, cwd, env)
         elif machine == "android":
             android_environment(env)
-        key = "CARGO_TARGET_" + TARGETS[machine].upper().replace("-", "_") + "_RUNNER"
+        key = "CARGO_TARGET_" + target.upper().replace("-", "_") + "_RUNNER"
         env[key] = "cargo dinghy -d " + device + " runner --"
         return subprocess.run(options["argv"], cwd=cwd, env=env, check=False).returncode
     finally:

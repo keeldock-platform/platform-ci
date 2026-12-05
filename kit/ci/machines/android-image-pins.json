@@ -1,0 +1,26 @@
+{
+  "api35": {
+    "api": "35",
+    "tag": "google_apis",
+    "abi": "x86_64",
+    "translated_abis": ["arm64-v8a"],
+    "package": "system-images;android-35;google_apis;x86_64",
+    "revision": "9",
+    "archive": "x86_64-35_r09.zip",
+    "sha1": "0103e6dab21290c4b9d16550a3ce99476f884eef",
+    "manifest": "https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-3.xml",
+    "resolved_date": "2026-12-05"
+  },
+  "api36": {
+    "api": "36",
+    "tag": "google_apis",
+    "abi": "x86_64",
+    "translated_abis": ["arm64-v8a"],
+    "package": "system-images;android-36;google_apis;x86_64",
+    "revision": "7",
+    "archive": "x86_64-36_r07.zip",
+    "sha1": "c6bf44bdcd885bb902b4ba752d111a073ad7a817",
+    "manifest": "https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-3.xml",
+    "resolved_date": "2026-12-05"
+  }
+}

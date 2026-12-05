@@ -19,18 +19,22 @@ class MobileTests(unittest.TestCase):
                 mobile.install(capture, Path("/absent"), "ios")
         capture.run.assert_not_called()
 
-    def test_wrapper_preserves_argv_and_rejects_arm_target(self):
+    def test_wrapper_preserves_android_x64_and_arm64_and_rejects_foreign_targets(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             capture = Mock(directory=root, records=[], environment={})
             wrapped = mobile.Capture(capture, root, "android")
-            argv = ["cargo", "nextest", "run", "--target", "x86_64-linux-android"]
-            wrapped.run(argv, root, timeout=4)
-            record = json.loads((root / "mobile-0.json").read_bytes())
-            self.assertEqual(record["argv"], argv)
-            self.assertEqual(capture.run.call_args.kwargs, dict(timeout=4))
-            with self.assertRaisesRegex(ValueError, "target"):
-                wrapped.run([*argv[:-1], "aarch64-linux-android"], root)
+            for index, target in enumerate(("x86_64-linux-android", "aarch64-linux-android")):
+                argv = ["cargo", "nextest", "run", "--target", target]
+                wrapped.run(argv, root, timeout=4)
+                record = json.loads((root / f"mobile-{index}.json").read_bytes())
+                self.assertEqual(record["argv"], argv)
+                self.assertEqual(capture.run.call_args.kwargs, dict(timeout=4))
+                capture.records.append(record)
+            for foreign in ("armv7-linux-androideabi", "aarch64-apple-ios-sim",
+                            "x86_64-unknown-linux-gnu"):
+                with self.assertRaisesRegex(ValueError, "target"):
+                    wrapped.run(["cargo", "nextest", "run", "--target", foreign], root)
 
     def test_runner_keeps_failed_exit_and_shuts_down_simulator(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -96,3 +100,33 @@ class MobileTests(unittest.TestCase):
                                                        argv=argv, device="UDID")), 0)
             command.assert_not_called()
             prepare.assert_not_called()
+
+    def test_arm64_android_sets_ndk_linker_and_arm64_dinghy_runner(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tools = root / "ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            tools.mkdir(parents=True)
+            tool = root / "cargo-dinghy"
+            tool.touch()
+            argv = ["cargo", "nextest", "run", "--target", "aarch64-linux-android"]
+            env = dict(PATH="/usr/bin", ANDROID_NDK_HOME=str(root / "ndk"))
+            with patch.object(mobile_child.devices, "environment", return_value=env), \
+                    patch.object(mobile_child.subprocess, "run",
+                                 return_value=SimpleNamespace(returncode=0)) as run:
+                code = mobile_child.run(dict(machine="android", tool=str(tool), argv=argv,
+                                             device="emulator-5554"))
+            self.assertEqual(code, 0)
+            child_env = run.call_args.kwargs["env"]
+            self.assertEqual(child_env["CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER"],
+                             "cargo dinghy -d emulator-5554 runner --")
+            self.assertEqual(child_env["CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"],
+                             str(tools / "aarch64-linux-android35-clang"))
+            self.assertEqual(child_env["CC_aarch64_linux_android"],
+                             str(tools / "aarch64-linux-android35-clang"))
+            self.assertEqual(child_env["AR_aarch64_linux_android"], str(tools / "llvm-ar"))
+            self.assertEqual(child_env["CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"],
+                             str(tools / "x86_64-linux-android35-clang"))
+            with self.assertRaisesRegex(ValueError, "target"):
+                mobile_child.run(dict(machine="android", tool=str(tool),
+                                      argv=["cargo", "test", "--target", "armv7-linux-androideabi"],
+                                      device="emulator-5554"))

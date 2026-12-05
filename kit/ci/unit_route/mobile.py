@@ -6,7 +6,10 @@ from pathlib import Path
 import sys
 
 VERSION = "0.8.6"
-TARGETS = {"ios": "aarch64-apple-ios-sim", "android": "x86_64-linux-android"}
+TARGETS = {
+    "ios": frozenset(("aarch64-apple-ios-sim",)),
+    "android": frozenset(("x86_64-linux-android", "aarch64-linux-android")),
+}
 
 
 def install(capture, state, venue):
@@ -50,7 +53,7 @@ class Capture:
         if self.venue not in TARGETS or "--target" not in argv:
             return self.capture.run(argv, cwd, **options)
         index = argv.index("--target") + 1
-        if (argv[0] != "cargo" or index == len(argv) or argv[index] != TARGETS[self.venue]
+        if (argv[0] != "cargo" or index == len(argv) or argv[index] not in TARGETS[self.venue]
                 or argv.count("--target") != 1):
             raise ValueError("unit-mobile-target")
         record = self.capture.directory / ("mobile-" + str(len(self.capture.records)) + ".json")
