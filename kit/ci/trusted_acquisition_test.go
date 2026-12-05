@@ -118,6 +118,36 @@ func TestUnitRouteRequiresExactPathRefAndInstalledOwner(t *testing.T) {
 	}
 }
 
+func TestUnitScheduleAcceptedOnlyOnMainCoreUnitRoute(t *testing.T) {
+	previous, revision := unitSourcePolicy, unitKitSHA
+	t.Cleanup(func() { unitSourcePolicy, unitKitSHA = previous, revision })
+	unitSourcePolicy = func(context.Context, string, string, string) error { return nil }
+	unitKitSHA = strings.Repeat("d", 40)
+	env := fixtureEnvironment(t)
+	env["GITHUB_EVENT_NAME"] = "schedule"
+	env["GITHUB_REF"] = "refs/heads/main"
+	env["GITHUB_WORKFLOW_REF"] = "keeldock-platform/platform-ci/.github/workflows/" +
+		"source-ci.yml@refs/heads/main"
+	if _, _, _, err := admission(func(k string) string { return env[k] }); err != nil {
+		t.Fatal("scheduled main unit route refused")
+	}
+	canary := fixtureEnvironment(t)
+	canary["GITHUB_EVENT_NAME"] = "schedule"
+	canary["GITHUB_REF"] = "refs/heads/experiment/ci-unit-l9-1203"
+	canary["GITHUB_WORKFLOW_REF"] = "keeldock-platform/platform-ci/.github/workflows/" +
+		"source-ci.yml@" + canary["GITHUB_REF"]
+	canary["SOURCE_MAP"] = strings.ReplaceAll(canary["SOURCE_MAP"], "core", "canary")
+	bindMap(canary)
+	if _, _, _, err := admission(func(k string) string { return canary[k] }); err == nil {
+		t.Fatal("scheduled canary route accepted")
+	}
+	legacy := fixtureEnvironment(t)
+	legacy["GITHUB_EVENT_NAME"] = "schedule"
+	if _, _, _, err := admission(func(k string) string { return legacy[k] }); err == nil {
+		t.Fatal("scheduled legacy route accepted")
+	}
+}
+
 func TestAdmissionAcceptsCompleteFixtureWithoutNetworkOrCredentials(t *testing.T) {
 	env := fixtureEnvironment(t)
 	m, state, kit, err := admission(func(k string) string { return env[k] })

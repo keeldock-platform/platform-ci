@@ -77,9 +77,17 @@ func admission(get func(string) string) (acquire.SourceMap, string, string, erro
 	if concern != "" && get("GITHUB_WORKFLOW_REF") != wantWorkflow {
 		wantRef, wantWorkflow = get("GITHUB_REF"), get("GITHUB_WORKFLOW_REF")
 	}
+	wantEvent := "workflow_dispatch"
+	unitMain := "keeldock-platform/platform-ci/.github/workflows/source-ci.yml@refs/heads/main"
+	if unitSourcePolicy != nil && concern == "core" &&
+		get("GITHUB_REF") == "refs/heads/main" &&
+		get("GITHUB_WORKFLOW_REF") == unitMain &&
+		get("GITHUB_EVENT_NAME") == "schedule" {
+		wantEvent = "schedule"
+	}
 	for _, guard := range []struct{ key, want, code string }{
 		{"GITHUB_REPOSITORY", "keeldock-platform/platform-ci", "REPOSITORY"},
-		{"GITHUB_EVENT_NAME", "workflow_dispatch", "EVENT"},
+		{"GITHUB_EVENT_NAME", wantEvent, "EVENT"},
 		{"GITHUB_REF", wantRef, "REF"},
 		{"GITHUB_WORKFLOW_REF", wantWorkflow, "WORKFLOW_REF"},
 		{"GITHUB_SHA", get("REVIEWED_CONTROL_SHA"), "CONTROL_SHA"},

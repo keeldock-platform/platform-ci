@@ -209,7 +209,7 @@
     "identity": "Exact registered caller/control/kit/source/base and manifest/slot/attempt binding",
     "needs": "Hosted all-venue qualification, independent admission and encrypted seed service/native qualification remain required",
     "risk": "Cold full route does not qualify affected cutover; public completeness is necessary and coordinator admission remains authoritative",
-    "default_sha256": "3b23c3938878f3bb614f8f2073489481130ba4070d28098ffba17f349505371f"
+    "default_sha256": "a1cf401b849d3410732984385afb35ce077462251efb1be47e8804250b295afb"
   },
   {
     "workflow": "windows-confinement-diagnostic.yml",

@@ -4,17 +4,22 @@ const assert = require('node:assert/strict');
 const YAML = require('yaml');
 const source = YAML.parse(fs.readFileSync('.github/workflows/source-ci.yml', 'utf8'));
 const prior = YAML.parse(fs.readFileSync('kit/ci/callers/templates/source-ci.yml', 'utf8'));
-assert.deepEqual(Object.keys(source.on), ['workflow_dispatch']);
+assert.deepEqual(Object.keys(source.on), ['workflow_dispatch', 'schedule']);
 assert.equal(Object.keys(source.on.workflow_dispatch.inputs).length, 10);
+assert.deepEqual(source.on.schedule, [{ cron: '17 2 * * *' }]);
 assert.equal(source.concurrency['cancel-in-progress'], false);
+assert.ok(source.concurrency.group.includes('unit-core-nightly'));
 assert.ok(source.concurrency.group.includes('github.run_id'));
 assert.ok(source.concurrency.group.includes('github.run_attempt'));
+assert.equal(source.jobs['release-freeze']['runs-on'], 'ubuntu-24.04');
+assert.deepEqual(source.jobs['release-freeze'].permissions, {});
 const legacy = { ...source.jobs.validate };
 delete legacy.if;
 assert.deepEqual(legacy, prior.jobs.validate, 'legacy transport job changed');
 assert.ok(source.jobs.validate.if.includes('inputs.mode'));
-const decide = (condition, inputs, ref) => Function('inputs', 'github',
-  'return ' + condition.trim().slice(3, -2))(inputs, { ref });
+const decide = (condition, inputs, ref, eventName = 'workflow_dispatch', vars = {}) =>
+  Function('inputs', 'github', 'vars', 'return ' + condition.trim().slice(3, -2))(
+    inputs, { ref, event_name: eventName }, vars);
 for (const [concern, ref, mode, unit] of [
   ['core', 'refs/heads/main', 'full', true],
   ['canary', 'refs/heads/experiment/ci-unit-l9-1203', 'full', true],
@@ -25,7 +30,33 @@ for (const [concern, ref, mode, unit] of [
   const inputs = { concern, mode, purpose: 'admission' };
   assert.equal(decide(source.jobs.preflight.if, inputs, ref), unit);
   assert.equal(decide(source.jobs.validate.if, inputs, ref), !unit);
+  assert.equal(decide(source.jobs['release-freeze'].if, inputs, ref), false);
 }
+assert.equal(decide(source.jobs.preflight.if, {}, 'refs/heads/main', 'schedule', {}), true);
+assert.equal(decide(source.jobs.validate.if, {}, 'refs/heads/main', 'schedule', {}), false);
+assert.equal(decide(source.jobs['release-freeze'].if, {}, 'refs/heads/main', 'schedule',
+  { UNIT_RELEASE_FREEZE: 'true' }), false);
+assert.equal(decide(source.jobs.preflight.if, {}, 'refs/heads/main', 'schedule',
+  { UNIT_NIGHTLY_ENABLED: 'false' }), false);
+const frozen = { UNIT_RELEASE_FREEZE: 'true', UNIT_RELEASE_SHA: 'a'.repeat(40) };
+const ordinary = { concern: 'core', mode: 'full', purpose: 'admission', platforms: 'all',
+  selector: 'all', source_sha: 'b'.repeat(40) };
+assert.equal(decide(source.jobs['release-freeze'].if, ordinary, 'refs/heads/main',
+  'workflow_dispatch', frozen), true);
+assert.equal(decide(source.jobs.preflight.if, ordinary, 'refs/heads/main',
+  'workflow_dispatch', frozen), false);
+assert.equal(decide(source.jobs.validate.if, ordinary, 'refs/heads/main',
+  'workflow_dispatch', frozen), false);
+const releaseFull = { ...ordinary, source_sha: 'a'.repeat(40) };
+assert.equal(decide(source.jobs['release-freeze'].if, releaseFull, 'refs/heads/main',
+  'workflow_dispatch', frozen), false);
+assert.equal(decide(source.jobs.preflight.if, releaseFull, 'refs/heads/main',
+  'workflow_dispatch', frozen), true);
+const releaseCandidate = { concern: 'core', mode: 'candidate', purpose: 'admission' };
+assert.equal(decide(source.jobs['release-freeze'].if, releaseCandidate, 'refs/heads/main',
+  'workflow_dispatch', frozen), false);
+assert.equal(decide(source.jobs.validate.if, releaseCandidate, 'refs/heads/main',
+  'workflow_dispatch', frozen), true);
 assert.deepEqual(source.jobs.execute.needs, ['preflight', 'plan', 'shared']);
 assert.deepEqual(source.jobs.shared.needs, ['preflight', 'plan']);
 assert.equal(source.jobs.rollup.if, "${{ always() && needs.preflight.result != 'skipped' }}");

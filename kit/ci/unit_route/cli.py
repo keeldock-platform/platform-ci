@@ -11,6 +11,7 @@ import time
 from kit.cache.seed import runtime as seed
 
 from kit.ci.machines.catalog import TIMEOUTS
+from kit.ci.nightly import schedule
 from kit.ci.unit_execution.context import JobFence
 from kit.ci.unit_execution.policy import Request
 from kit.ci.unit_results import manifest, matrix
@@ -24,7 +25,8 @@ def interrupted(signum, frame):
 
 
 def inputs(control):
-    value = json.loads(os.environ["UNIT_INPUTS"])
+    value = schedule.resolve_inputs(os.environ)
+    schedule.enforce_release_freeze(os.environ, value)
     control.call("request", dict(ref=os.environ["GITHUB_REF_NAME"], inputs=value))
     return value
 

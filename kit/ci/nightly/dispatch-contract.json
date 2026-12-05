@@ -16,12 +16,26 @@
     "migration": "missing-sequence-or-clock-state-stays-frozen-until-fresh-bound-full"
   },
   "schedule": {
-    "trigger_enabled": false,
+    "trigger_enabled": true,
+    "workflow": ".github/workflows/source-ci.yml",
+    "branch": "refs/heads/main",
+    "cron": "17 2 * * *",
+    "kill_switch_var": "UNIT_NIGHTLY_ENABLED",
     "cadence": "every-UTC-night",
     "tip": "current-admitted-immutable-source-composition",
     "obligation": "kit.ci.nightly.policy.window",
     "default_completion_allowance_hours": 8,
     "unobserved_deadline": "persist-frozen-before-affected-admission"
+  },
+  "release_freeze": {
+    "switch_var": "UNIT_RELEASE_FREEZE",
+    "release_sha_var": "UNIT_RELEASE_SHA",
+    "allowed_modes": [
+      "candidate",
+      "full"
+    ],
+    "non_release_outcome": "fail-closed",
+    "enforcer": "kit.ci.nightly.schedule.enforce_release_freeze"
   },
   "dispatch_template": {
     "owner": "existing-coordinator-only",

@@ -27,6 +27,7 @@ class Authority:
     needs: dict
     batch_size: int = 1
     ref: str = "main"
+    event: str = "workflow_dispatch"
 
 
 def _api(path):
@@ -61,11 +62,15 @@ def _run(authority):
     if (authority.ref not in ("main", synthetic)
             or (identity["concern"] == "canary") != (authority.ref == synthetic)):
         raise ValueError("unit-provider-binding")
+    if authority.event not in ("workflow_dispatch", "schedule"):
+        raise ValueError("unit-provider-binding")
+    if authority.event == "schedule" and (authority.ref != "main" or identity["concern"] != "core"):
+        raise ValueError("unit-provider-binding")
     path = f'repos/{identity["ci_repo"]}/actions/runs/{identity["run_id"]}'
     run = _api(path + f'/attempts/{identity["attempt"]}')
     expected = dict(id=int(identity["run_id"]), run_attempt=identity["attempt"],
                     workflow_id=int(identity["workflow_id"]), head_sha=identity["control_sha"],
-                    path=".github/workflows/source-ci.yml", event="workflow_dispatch",
+                    path=".github/workflows/source-ci.yml", event=authority.event,
                     head_branch=authority.ref, status="completed", conclusion="success")
     if type(run) is not dict or any(run.get(key) != value for key, value in expected.items()):
         raise ValueError("unit-provider-binding")

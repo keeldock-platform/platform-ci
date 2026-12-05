@@ -9,6 +9,7 @@ import re
 import subprocess
 import tempfile
 
+from kit.ci.nightly import schedule
 from kit.ci.unit_execution import full
 from kit.ci.unit_execution.canonical import Control
 from kit.ci.unit_route.bootstrap import ROOT, owner
@@ -41,14 +42,23 @@ def rebuild(control, source, identity):
 
 def authority(registration, dispatch, run_id):
     inputs, caller = dispatch["inputs"], registration["caller"]
-    if (re.fullmatch(r"[1-9][0-9]{0,18}", run_id) is None
+    event = dispatch.get("event", "workflow_dispatch")
+    if (event not in ("workflow_dispatch", "schedule")
+            or re.fullmatch(r"[1-9][0-9]{0,18}", run_id) is None
             or caller["repository"] != "keeldock-platform/platform-ci"
             or caller["workflow_path"] != ".github/workflows/source-ci.yml"):
         raise ValueError("unit-local-caller")
     route = f'repos/{caller["repository"]}/actions/runs/{run_id}'
     run = local._api(route)
-    title = "/".join(("kd", inputs["concern"], inputs["purpose"],
-                      inputs["request_id"], inputs["request_digest"]))
+    if event == "schedule":
+        expected = schedule.nightly_inputs(run_id, registration["control_sha"],
+                                           inputs["source_sha"], inputs["base_sha"])
+        if dispatch.get("ref") != "main" or inputs != expected:
+            raise ValueError("unit-local-registration")
+        title = schedule.nightly_title(run_id, run.get("run_attempt"))
+    else:
+        title = "/".join(("kd", inputs["concern"], inputs["purpose"],
+                          inputs["request_id"], inputs["request_digest"]))
     if (run.get("display_title") != title or run.get("actor", {}).get("login") != caller["actor"]
             or run.get("triggering_actor", {}).get("login") != caller["actor"]
             or registration["concern"] != inputs["concern"] or registration["incident"]
@@ -62,7 +72,7 @@ def authority(registration, dispatch, run_id):
         workflow_id=caller["workflow_id"], run_id=run_id, attempt=run["run_attempt"],
         url=f'https://github.com/{caller["repository"]}/actions/runs/{run_id}',
         purpose=inputs["purpose"])
-    current = local.Authority(identity, caller["id"], {}, full.BATCH_SIZE, dispatch["ref"])
+    current = local.Authority(identity, caller["id"], {}, full.BATCH_SIZE, dispatch["ref"], event)
     local._run(current)
     return current
 
@@ -79,7 +89,7 @@ def admit(arguments):
         state = Path(temporary).resolve()
         capture = owner.Capture(state / "capture")
         control = Control(arguments.unit_control.absolute(), capture, source)
-        control.call("request", dispatch)
+        control.call("request", dict(ref=dispatch["ref"], inputs=dispatch["inputs"]))
         control.call("registration", dict(registration=registered,
             control_sha=registered["control_sha"], kit_sha=registered["kit_sha"]))
         current = authority(registered, dispatch, arguments.run_id)
