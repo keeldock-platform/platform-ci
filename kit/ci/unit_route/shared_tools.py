@@ -157,12 +157,38 @@ def prepare_advisory_db(capture, cargo_home):
     _require_no_symlinks(destination)
 
 
-def fetch_cargo_manifests(capture, project):
+SKIP_CARGO_DIRS = frozenset((".git", "target", "node_modules", ".ci-tools"))
+
+
+def discover_cargo_manifests(project):
+    found = []
+    seen = set()
     for manifest in CARGO_MANIFESTS:
         path = project / manifest
         if path.is_file() and not path.is_symlink():
-            capture.run(["cargo", "fetch", "--manifest-path", manifest, "--locked"],
-                        project, timeout=600)
+            found.append(manifest)
+            seen.add(manifest)
+    extra = []
+    for root_str, dirs, files in os.walk(project, followlinks=False):
+        root = Path(root_str)
+        dirs[:] = sorted(
+            name for name in dirs
+            if name not in SKIP_CARGO_DIRS and not (root / name).is_symlink()
+        )
+        if "Cargo.lock" in files and "Cargo.toml" in files:
+            manifest_path = root / "Cargo.toml"
+            if manifest_path.is_file() and not manifest_path.is_symlink():
+                rel = manifest_path.relative_to(project).as_posix()
+                if rel not in seen:
+                    extra.append(rel)
+                    seen.add(rel)
+    return found + sorted(extra)
+
+
+def fetch_cargo_manifests(capture, project):
+    for manifest in discover_cargo_manifests(project):
+        capture.run(["cargo", "fetch", "--manifest-path", manifest, "--locked"],
+                    project, timeout=600)
 
 
 def _sync_default_cargo_cache(cargo_home, home_dir=None):

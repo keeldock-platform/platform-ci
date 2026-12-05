@@ -80,6 +80,8 @@ def provision(context, devices):
         with directory.pin() as cwd:
             capture.run(argv, cwd, timeout=seconds or 900)
     _attach_pack_tools(capture, project, row)
+    if row["execution"] != "shared" and row["platform"] != "web-linux":
+        shared_tools.fetch_cargo_manifests(capture, project)
 
 
 def run(context):

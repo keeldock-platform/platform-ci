@@ -66,6 +66,10 @@ def _setup_shared_fixture(root, rust_pins):
         exe.chmod(0o700)
     for manifest in ("Cargo.toml", "runtime/Cargo.toml", "fuzz/Cargo.toml"):
         (project / manifest).write_text("[workspace]\n")
+    nested = project / "crates/kernel/redact/fuzz"
+    nested.mkdir(parents=True)
+    (nested / "Cargo.toml").write_text("[package]\nname = \"f\"\n")
+    (nested / "Cargo.lock").write_text("version = 4\n")
     capture = owner.Capture(state / "capture")
     capture.environment["PATH"] = str(ext_bin)
     commands = []
@@ -235,6 +239,8 @@ class SharedToolsTests(unittest.TestCase):
                 ["cargo", "fetch", "--manifest-path", "Cargo.toml", "--locked"],
                 ["cargo", "fetch", "--manifest-path", "runtime/Cargo.toml", "--locked"],
                 ["cargo", "fetch", "--manifest-path", "fuzz/Cargo.toml", "--locked"],
+                ["cargo", "fetch", "--manifest-path", "crates/kernel/redact/fuzz/Cargo.toml",
+                 "--locked"],
             ])
             self.assertIn((["go", "mod", "download"], (state / "public-kit").resolve()), commands)
             self._assert_kd_ci_env(capture, state, project, toolchain_cargo)
