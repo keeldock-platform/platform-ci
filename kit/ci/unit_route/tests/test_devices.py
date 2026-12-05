@@ -3,6 +3,7 @@
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -94,6 +95,22 @@ class AndroidTests(unittest.TestCase):
         self.assertEqual(self.start.call_args.args[0],
                          mobile_child.emulator_argv("ci-api35"))
 
+    def test_partial_teardown_still_stops_adb_when_emulator_terminate_raises(self):
+        adb, emulator = Mock(), Mock()
+        error = devices.process_ownership.OwnershipError("ownership-not-empty")
+        emulator.terminate.side_effect = error
+        self.start.side_effect = [adb, emulator]
+        android, capture = session("android-emulator", {"b0": "api35"})
+        android.activate("b0")
+        with self.assertRaises(devices.process_ownership.OwnershipError) as raised:
+            android.close()
+        self.assertIs(raised.exception, error)
+        emulator.terminate.assert_called_once()
+        emulator.close.assert_called_once()
+        adb.terminate.assert_called_once()
+        adb.close.assert_called_once()
+        self.assertEqual(capture.environment, {"PATH": "/usr/bin"})
+
 
 class IosAndOtherTests(unittest.TestCase):
     def test_boot_exports_validated_udid_and_close_shuts_it_down(self):
@@ -129,6 +146,37 @@ class IosAndOtherTests(unittest.TestCase):
             other.close()
             capture.run.assert_not_called()
 
+    def test_close_grants_teardown_reserve_when_deadline_expired(self):
+        ios, capture = session("ios-simulator", {"b0": "phone"}, UDID.encode())
+        ios.activate("b0")
+        expired = time.monotonic() - 1
+        capture.deadline = expired
+        remaining = []
+
+        def check_deadline(*args, **kwargs):
+            timeout = min(kwargs["timeout"], capture.deadline - time.monotonic())
+            assert timeout > 0
+            remaining.append(timeout)
+            return b""
+
+        capture.run.side_effect = check_deadline
+        ios.close()
+        self.assertEqual(len(remaining), 1)
+        self.assertGreater(remaining[0], 0)
+        self.assertLessEqual(remaining[0], 120)
+        self.assertEqual(capture.deadline, expired)
+
+    def test_close_does_not_mask_sealing_when_ios_shutdown_fails(self):
+        ios, capture = session("ios-simulator", {"b0": "phone"}, UDID.encode())
+        ios.activate("b0")
+        expired = time.monotonic() - 1
+        capture.deadline = expired
+        capture.run.side_effect = AssertionError("simctl shutdown failed")
+        ios.close()
+        self.assertEqual(json_options(capture.run.call_args)["action"], "ios-shutdown")
+        self.assertEqual(capture.deadline, expired)
+        self.assertEqual(capture.environment, {})
+
 
 class ChildAndDriverTests(unittest.TestCase):
     def test_android_ready_refuses_wrong_api_level(self):
@@ -160,11 +208,19 @@ class ChildAndDriverTests(unittest.TestCase):
         listing = b'{"devices":{"iOS 18":[{"udid":"P","name":"iPhone 16","isAvailable":true,' \
                   b'"state":"Shutdown"},{"udid":"T","name":"iPad Pro","isAvailable":true,' \
                   b'"state":"Shutdown"}]}}'
-        for variant, expected in (("phone", "P"), ("tablet", "T"), (None, "P")):
+        cases = (("phone", "P"), ("iphone", "P"), ("tablet", "T"), ("ipad", "T"), (None, "P"))
+        for variant, expected in cases:
             env = {}
             with patch.object(mobile_driver, "command", return_value=listing):
                 mobile_driver.prepare_device(Path("."), env, "ios", variant)
             self.assertEqual(env["MOBILE_IOS_UDID"], expected)
+
+    def test_ios_variant_refuses_unknown_values(self):
+        for bad in ("watch", "unknown", "", "iPhone", "tablet; rm"):
+            with patch.object(mobile_driver, "command") as command:
+                with self.assertRaisesRegex(ValueError, "unit-device-variant"):
+                    mobile_driver.prepare_device(Path("."), {}, "ios", bad)
+                command.assert_not_called()
 
 
 class LifecycleTests(unittest.TestCase):

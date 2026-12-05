@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 from kit.ci import process_ownership, three_platform as owner
 from . import mobile_child
@@ -20,6 +21,17 @@ NAMES = ("ANDROID_SERIAL", "ANDROID_HOME", "ANDROID_SDK_ROOT", "KD_CI_SIMULATOR_
 
 def java():
     return os.environ.get("JAVA_HOME_17_X64", os.environ.get("JAVA_HOME", ""))
+
+
+def _stop_owned(owned):
+    first = None
+    for process in reversed(owned):
+        for action in (process.terminate, process.close):
+            try:
+                action()
+            except BaseException as error:
+                first = first or error
+    return first
 
 
 class Devices:
@@ -87,17 +99,34 @@ class Devices:
         self.udid = lines[-1]
         self.capture.environment["KD_CI_SIMULATOR_UDID"] = self.udid
 
-    def deactivate(self):
+    def _shutdown_ios(self, udid, best_effort=False):
+        deadline = getattr(self.capture, "deadline", None)
+        if isinstance(deadline, (int, float)):
+            self.capture.deadline = max(deadline, time.monotonic() + 120)
+        try:
+            self.child("ios-shutdown", 120, udid=udid)
+        except Exception:
+            if not best_effort:
+                raise
+        finally:
+            if isinstance(deadline, (int, float)):
+                self.capture.deadline = deadline
+
+    def deactivate(self, best_effort=False):
         """Stop the running device; a failed stop is raised after the environment is cleared."""
         udid, owned, self.udid, self.owned, self.active = self.udid, self.owned, "", [], None
         for name in NAMES:
             self.capture.environment.pop(name, None)
         if self.path is not None:
             self.capture.environment["PATH"], self.path = self.path, None
-        for process in reversed(owned):
-            process.terminate()
-            process.close()
+        first = _stop_owned(owned)
         if udid:
-            self.child("ios-shutdown", 120, udid=udid)
+            try:
+                self._shutdown_ios(udid, best_effort=best_effort)
+            except BaseException as error:
+                first = first or error
+        if first is not None:
+            raise first
 
-    close = deactivate
+    def close(self):
+        self.deactivate(best_effort=True)

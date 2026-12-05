@@ -71,11 +71,20 @@ def prepare_android(app, env, variant):
     env["MOBILE_ANDROID_AVD"] = name
 
 
+def ios_family(variant):
+    """Map an iOS variant to its simulator family, failing closed on unknown values."""
+    if variant in (None, "phone", "iphone"):
+        return "iPhone"
+    if variant in ("tablet", "ipad"):
+        return "iPad"
+    raise ValueError("unit-device-variant")
+
+
 def prepare_device(app, env, machine, variant=None):
-    """Choose or create the machine's device; an iOS variant selects iPhone ("phone") or iPad."""
+    """Choose or create the machine's device; an iOS variant selects iPhone or iPad."""
     if machine == "android":
         return prepare_android(app, env, variant)
-    family = "iPhone" if variant in (None, "phone") else "iPad"
+    family = ios_family(variant)
     data = json.loads(command(["xcrun", "simctl", "list", "devices", "available", "-j"],
                               app, env))
     devices = [device["udid"] for key, devices in data["devices"].items()
