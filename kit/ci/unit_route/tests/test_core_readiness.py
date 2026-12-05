@@ -235,12 +235,13 @@ class SharedToolsTests(unittest.TestCase):
             self.assertTrue((deny_db / "crates.toml").is_file())
             self.assertTrue((fake_home / ".cargo/registry/cache/sample.crate").is_file())
             fetch_cmds = [argv for argv, _ in commands if argv[:2] == ["cargo", "fetch"]]
+            prefix = ["cargo", "fetch", "--config", "http.multiplexing=false",
+                      "--config", "net.retry=5", "--manifest-path"]
             self.assertEqual(fetch_cmds, [
-                ["cargo", "fetch", "--manifest-path", "Cargo.toml", "--locked"],
-                ["cargo", "fetch", "--manifest-path", "runtime/Cargo.toml", "--locked"],
-                ["cargo", "fetch", "--manifest-path", "fuzz/Cargo.toml", "--locked"],
-                ["cargo", "fetch", "--manifest-path", "crates/kernel/redact/fuzz/Cargo.toml",
-                 "--locked"],
+                [*prefix, "Cargo.toml", "--locked"],
+                [*prefix, "runtime/Cargo.toml", "--locked"],
+                [*prefix, "fuzz/Cargo.toml", "--locked"],
+                [*prefix, "crates/kernel/redact/fuzz/Cargo.toml", "--locked"],
             ])
             self.assertIn((["go", "mod", "download"], (state / "public-kit").resolve()), commands)
             self._assert_kd_ci_env(capture, state, project, toolchain_cargo)

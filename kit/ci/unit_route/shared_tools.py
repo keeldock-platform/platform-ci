@@ -187,8 +187,11 @@ def discover_cargo_manifests(project):
 
 def fetch_cargo_manifests(capture, project):
     for manifest in discover_cargo_manifests(project):
-        capture.run(["cargo", "fetch", "--manifest-path", manifest, "--locked"],
-                    project, timeout=600)
+        capture.run(
+            ["cargo", "fetch", "--config", "http.multiplexing=false",
+             "--config", "net.retry=5", "--manifest-path", manifest, "--locked"],
+            project, timeout=600,
+        )
 
 
 def _sync_default_cargo_cache(cargo_home, home_dir=None):
