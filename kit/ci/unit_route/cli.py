@@ -136,6 +136,18 @@ def publish(mode, expected, row, output):
         publish_receipt(output, expected, row)
 
 
+def _seal_failure(capture, state, failure):
+    if not capture.directory.exists() or (state / "upload").exists():
+        return False
+    try:
+        owner.write(capture.directory / "route-failure.json", '{"state":"failed"}')
+        owner.seal(capture, state, owner.RECIPIENT, dict(kind="unit-route-failure"))
+        return True
+    except Exception as error:
+        failure.append("seal:" + type(error).__name__)
+        return False
+
+
 def main():
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
@@ -166,17 +178,12 @@ def main():
         expected, row, completed, sealed = execute(mode, capture, state, authority, stages)
     except Exception as error:
         completed, failure = False, [type(error).__name__]
-        if capture.directory.exists() and not (state / "upload").exists():
-            try:
-                owner.write(capture.directory / "route-failure.json", '{"state":"failed"}')
-                owner.seal(capture, state, owner.RECIPIENT, dict(kind="unit-route-failure"))
-                sealed = True
-            except Exception as error:
-                sealed = False
-                failure.append("seal:" + type(error).__name__)
     finally:
         authority.clear()
         seed_secrets.clear()
+        if not sealed:
+            completed = False
+            sealed = _seal_failure(capture, state, failure)
         if not dispose(capture, state, output, sealed):
             completed = False
     if not completed or not sealed:

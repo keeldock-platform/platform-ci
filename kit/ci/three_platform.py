@@ -153,7 +153,10 @@ class Capture:
             allowed = {"PATH", "CARGO_HOME", "CARGO_NET_OFFLINE", "PLAYWRIGHT_BROWSERS_PATH",
                        "KEELDOCK_POLICY_TEST_ROOT", "ANDROID_SERIAL", "ANDROID_HOME",
                        "ANDROID_SDK_ROOT", "KD_CI_SIMULATOR_UDID",
-                       "DESIGN_CONTRACT_EVIDENCE_ROOT", "DESIGN_CONTRACT_BASE_URL_OVERRIDE"}
+                       "DESIGN_CONTRACT_EVIDENCE_ROOT", "DESIGN_CONTRACT_BASE_URL_OVERRIDE",
+                       "KD_CI_SOURCE_SHA", "KD_CI_TOOL_KIT", "KD_CI_TYPESCRIPT_COMPILER",
+                       "KD_CI_NODE", "KD_CI_CARGO", "KD_CI_AST_GREP",
+                       "KD_CI_PRIVATE_RUN_DIR", "KD_CI_GRAPH_AUDIT_REPORT"}
             assert set(self.environment) <= allowed
             assert self.environment["KEELDOCK_POLICY_TEST_ROOT"] == str(self.test_root)
             evidence = self.environment.get("DESIGN_CONTRACT_EVIDENCE_ROOT")

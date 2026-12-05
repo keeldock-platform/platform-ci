@@ -1,6 +1,7 @@
 """Connect declared execution to existing provisioning and same-job hosted fences."""
 
 from dataclasses import dataclass
+import os
 from kit.cache.seed import runtime as seed
 
 from kit.ci.machines import catalog
@@ -10,7 +11,7 @@ from kit.ci.unit_execution.portable import pinned_commands
 from kit.ci.unit_results import matrix
 from .bootstrap import ProvisionCapture, owner
 from .lifecycle import Lifecycle
-from . import browsers, mobile, ui_evidence
+from . import browsers, mobile, shared_tools, ui_evidence
 from .devices import Devices
 
 
@@ -27,6 +28,23 @@ class Context:
     prerequisites: dict
 
 
+def _prepend_path(capture, directory):
+    current = capture.environment.get("PATH", os.environ.get("PATH", ""))
+    capture.environment["PATH"] = (
+        f"{directory}{os.pathsep}{current}" if current else str(directory)
+    )
+
+
+def _attach_pack_tools(capture, project, row):
+    bin_dir = project / ".ci-tools/bin"
+    if bin_dir.is_dir() and not bin_dir.is_symlink():
+        _prepend_path(capture, bin_dir)
+    cargo_home = project / ".ci-tools/cargo-home"
+    if (row["execution"] != "shared" and "CARGO_HOME" not in capture.environment
+            and cargo_home.is_dir() and not cargo_home.is_symlink()):
+        capture.environment["CARGO_HOME"] = str(cargo_home)
+
+
 def provision(context, devices):
     capture, state, project = context.capture, context.state, context.project
     snapshot, row = context.planned[1], context.row
@@ -37,6 +55,8 @@ def provision(context, devices):
     browsers.install(capture, state, row)
     devices.prepare()
     seed.attach(capture, project, state, venue)
+    if row["execution"] == "shared":
+        shared_tools.prepare(context)
     setup = []
     for definition in snapshot["shared"].values():
         pack = definition["packs"].get(row["platform"])
@@ -45,6 +65,7 @@ def provision(context, devices):
     for argv, directory, seconds in pinned_commands(project, setup):
         with directory.pin() as cwd:
             capture.run(argv, cwd, timeout=seconds or 900)
+    _attach_pack_tools(capture, project, row)
 
 
 def run(context):

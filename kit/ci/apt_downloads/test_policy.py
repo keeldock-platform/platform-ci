@@ -35,7 +35,7 @@ class DownloadPolicyTests(unittest.TestCase):
     def test_debian_arm_and_android_libraries_share_the_same_apt_owner(self):
         from machines import provision
         directory = Path("fixture")
-        for machine in ("debian", "linux-arm", "android"):
+        for machine in ("linux", "debian", "linux-arm", "android"):
             with patch.object(provision.apt_downloads, "install") as owner:
                 provision.libraries(Mock(), directory, machine)
             owner.assert_called_once_with(ANY, directory,

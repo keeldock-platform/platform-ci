@@ -314,6 +314,17 @@ class MachineTests(unittest.TestCase):
             self.assertEqual(commands[-1], ["pkg-config", "--exists", "gtk+-3.0",
                                             "webkit2gtk-4.1", "libsoup-3.0"])
 
+    def test_linux_venue_installs_tauri_libraries_and_verifies_pkgconfig(self):
+        capture = Mock()
+        provision.libraries(capture, Path("state"), "linux")
+        commands = [call.args[0] for call in capture.run.call_args_list]
+        self.assertEqual(commands[0][6],
+                         str(provision.apt_downloads.ROOT / "apt_downloads/install.py"))
+        self.assertEqual(commands[0][8:],
+                         list(provision.linux_qualification.TAURI_APT_PACKAGES))
+        self.assertEqual(commands[-1], ["pkg-config", "--exists", "gtk+-3.0",
+                                        "webkit2gtk-4.1", "libsoup-3.0"])
+
     def test_machine_inventory_refuses_missing_duplicate_or_active_source(self):
         for machine in catalog.EXTRA:
             chosen = selection.parse(machine)

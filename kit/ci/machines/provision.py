@@ -38,7 +38,7 @@ def libraries(capture, directory, machine):
             apt_downloads.install(capture, directory, linux_qualification.TAURI_APT_PACKAGES)
         else:
             capture.run([*PRIVILEGED, *PACKAGES[machine]], directory, timeout=900)
-    elif machine in ("linux-arm", "android"):
+    elif machine in ("linux", "linux-arm", "android"):
         apt_downloads.install(capture, directory, linux_qualification.TAURI_APT_PACKAGES)
     else:
         return
