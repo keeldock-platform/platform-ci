@@ -57,9 +57,9 @@ def public_binding(expected):
 
 
 def publish(values, output):
-    if set(values) != {"shared", "execute", "manifest_sha256"}:
+    if set(values) != {"shared", "execute", "manifest_sha256", "source_sha", "base_sha"}:
         raise ValueError("unit-public-output")
     with Path(output).open("a", encoding="utf8") as target:
         for name, value in values.items():
-            target.write(name + "=" + manifest.canonical(value).decode() + "\n"
-                         if name != "manifest_sha256" else name + "=" + value + "\n")
+            text = manifest.canonical(value).decode() if name in ("shared", "execute") else value
+            target.write(name + "=" + text + "\n")

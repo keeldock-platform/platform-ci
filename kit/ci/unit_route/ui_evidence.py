@@ -1,7 +1,6 @@
 """Run D15 UI evidence owners (Playwright, R631/R632 comparator, R642 coverage) inside the route."""
 
 from contextlib import contextmanager
-import os
 from pathlib import Path
 import socket
 import subprocess
@@ -9,6 +8,7 @@ import time
 import urllib.request
 
 from kit.ci import process_ownership
+from .bootstrap import owner
 from kit.ci.unit_execution.ui_evidence import (
     UI_CHECKS,
     VISUAL_SUFFIXES,
@@ -94,8 +94,10 @@ def _loopback_server(root, env, node):
         _wait_http(url + "/", process)
         yield url
     finally:
-        process.terminate()
-        process.close()
+        try:
+            process.terminate()
+        finally:
+            process.close()
 
 
 @contextmanager
@@ -164,7 +166,7 @@ class Collector:
         staging = self._staging(slot, "comparator")
         started = time.time()
         files = []
-        env = dict(os.environ, **self.capture.environment)
+        env = dict(owner.clean_environment(), **self.capture.environment)
         try:
             with _loopback_server(root, env, self.node) as base_url:
                 updates = dict(DESIGN_CONTRACT_EVIDENCE_ROOT=str(staging))

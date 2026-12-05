@@ -17,9 +17,11 @@ const legacy = { ...source.jobs.validate };
 delete legacy.if;
 assert.deepEqual(legacy, prior.jobs.validate, 'legacy transport job changed');
 assert.ok(source.jobs.validate.if.includes('inputs.mode'));
-const decide = (condition, inputs, ref, eventName = 'workflow_dispatch', vars = {}) =>
-  Function('inputs', 'github', 'vars', 'return ' + condition.trim().slice(3, -2))(
-    inputs, { ref, event_name: eventName }, vars);
+const decide = (condition, inputs, ref, eventName = 'workflow_dispatch', vars = {}) => {
+  const proxy = new Proxy(vars, { get: (target, key) => (key in target ? target[key] : '') });
+  return Function('inputs', 'github', 'vars', 'return ' + condition.trim().slice(3, -2))(
+    inputs, { ref, event_name: eventName }, proxy);
+};
 for (const [concern, ref, mode, unit] of [
   ['core', 'refs/heads/main', 'full', true],
   ['canary', 'refs/heads/experiment/ci-unit-l9-1203', 'full', true],
@@ -57,6 +59,24 @@ assert.equal(decide(source.jobs['release-freeze'].if, releaseCandidate, 'refs/he
   'workflow_dispatch', frozen), false);
 assert.equal(decide(source.jobs.validate.if, releaseCandidate, 'refs/heads/main',
   'workflow_dispatch', frozen), true);
+for (const flag of ['1', 'TRUE', 'yes']) {
+  const envVars = { UNIT_RELEASE_FREEZE: flag, UNIT_RELEASE_SHA: 'a'.repeat(40) };
+  for (const req of [ordinary, { ...ordinary, mode: 'quick' }]) {
+    assert.equal(decide(source.jobs['release-freeze'].if, req, 'refs/heads/main',
+      'workflow_dispatch', envVars), true);
+    assert.equal(decide(source.jobs.validate.if, req, 'refs/heads/main',
+      'workflow_dispatch', envVars), false);
+    assert.equal(decide(source.jobs.preflight.if, req, 'refs/heads/main',
+      'workflow_dispatch', envVars), false);
+  }
+}
+assert.equal(source.env.SOURCE_SHA, undefined);
+assert.equal(source.env.BASE_SHA, undefined);
+assert.equal(source.jobs.plan.outputs.source_sha, '${{ steps.route.outputs.source_sha }}');
+assert.equal(source.jobs.plan.outputs.base_sha, '${{ steps.route.outputs.base_sha }}');
+const rollupStep = source.jobs.rollup.steps.find(step => step.env?.UNIT_NEEDS);
+assert.ok(rollupStep.env.SOURCE_SHA.includes('needs.plan.outputs.source_sha'));
+assert.ok(rollupStep.env.BASE_SHA.includes('needs.plan.outputs.base_sha'));
 assert.deepEqual(source.jobs.execute.needs, ['preflight', 'plan', 'shared']);
 assert.deepEqual(source.jobs.shared.needs, ['preflight', 'plan']);
 assert.equal(source.jobs.rollup.if, "${{ always() && needs.preflight.result != 'skipped' }}");

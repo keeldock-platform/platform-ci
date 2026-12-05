@@ -126,7 +126,11 @@ def dispose(capture, state, output, sealed):
 
 def publish(mode, expected, row, output):
     if mode == "plan":
-        planning.publish(dict(planning.routing(expected), manifest_sha256=expected.sha256),
+        binding = planning.public_binding(expected)
+        planning.publish(dict(planning.routing(expected),
+                              manifest_sha256=binding["manifest_sha256"],
+                              source_sha=binding["source_sha"],
+                              base_sha=binding["base_sha"]),
                          os.environ["GITHUB_OUTPUT"])
     elif mode in ("shared", "execute"):
         publish_receipt(output, expected, row)

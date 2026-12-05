@@ -36,6 +36,27 @@ class PlanningTests(unittest.TestCase):
         self.assertNotIn("sample-native", public)
         self.assertNotIn("sample-policy", public)
 
+    def test_publish_emits_public_shas_for_scheduled_rollup_and_rejects_bad_keys(self):
+        import os
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import patch
+        from kit.ci.unit_route import cli
+        expected = full.compile(snapshot(), factory.identity(), factory.classification())
+        binding = planning.public_binding(expected)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "github-output"
+            with patch.dict(os.environ, dict(GITHUB_OUTPUT=str(out))):
+                cli.publish("plan", expected, None, Path(tmp))
+            lines = dict(line.split("=", 1) for line in out.read_text().splitlines())
+            self.assertEqual(
+                set(lines), {"shared", "execute", "manifest_sha256", "source_sha", "base_sha"})
+            self.assertEqual(lines["manifest_sha256"], binding["manifest_sha256"])
+            self.assertEqual(lines["source_sha"], binding["source_sha"])
+            self.assertEqual(lines["base_sha"], binding["base_sha"])
+            with self.assertRaises(ValueError):
+                planning.publish(dict(shared={}, execute={}, manifest_sha256="x"), out)
+
 
 class FailureLineTests(unittest.TestCase):
     def test_failure_line_names_only_stage_and_exception_class(self):

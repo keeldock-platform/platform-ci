@@ -155,9 +155,17 @@ class NightlyScheduleTests(unittest.TestCase):
         self.assertEqual(len(list((ROOT / ".github/workflows").iterdir())), 25)
         for token in ("schedule:", "cron: '17 2 * * *'", "unit-core-nightly",
                       "cancel-in-progress: false", "release-freeze:", "RELEASE_FREEZE_ACTIVE",
-                      "vars.UNIT_RELEASE_FREEZE", "vars.UNIT_RELEASE_SHA",
-                      "vars.UNIT_NIGHTLY_ENABLED", "kd/core/nightly/{0}/{1}"):
+                      "(vars.UNIT_RELEASE_FREEZE != '' && vars.UNIT_RELEASE_FREEZE != 'false')",
+                      "vars.UNIT_RELEASE_SHA", "vars.UNIT_NIGHTLY_ENABLED",
+                      "kd/core/nightly/{0}/{1}",
+                      "source_sha: ${{ steps.route.outputs.source_sha }}",
+                      "base_sha: ${{ steps.route.outputs.base_sha }}",
+                      "needs.plan.outputs.source_sha", "needs.plan.outputs.base_sha"):
             self.assertIn(token, workflow)
+        self.assertNotIn("vars.UNIT_RELEASE_FREEZE == 'true'", workflow)
+        top_env = workflow.split("concurrency:", 1)[0].split("\nenv:\n", 1)[1]
+        self.assertNotIn("SOURCE_SHA:", top_env)
+        self.assertNotIn("BASE_SHA:", top_env)
 
 
 if __name__ == "__main__":

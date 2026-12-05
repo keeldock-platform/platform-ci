@@ -224,6 +224,59 @@ class UIEvidenceRouteTests(unittest.TestCase):
         self.assertTrue(declared.run(request, gate, self.runtime, reports2)["passed"])
         self.assertEqual(self.counter.read_text(), "1")
 
+    def test_real_capture_allows_comparator_env_within_test_root(self):
+        from kit.ci import three_platform
+        real_capture = three_platform.Capture(self.base / "real-capture")
+        collector = ui_evidence.Collector(real_capture, self.base, self.project,
+                                          node=sys.executable)
+        compare_tool = self.project / "tools/design-contract/compare"
+        summary, files = collector._run_comparator(
+            "s00000", self.project, "sample/tests/design-contract.json", compare_tool)
+        self.assertEqual(summary["status"], "passed")
+        self.assertTrue(any(f["path"].endswith("report.json") for f in files))
+        self.assertNotIn("DESIGN_CONTRACT_EVIDENCE_ROOT", real_capture.environment)
+        real_capture.environment["DESIGN_CONTRACT_EVIDENCE_ROOT"] = str(self.base / "outside")
+        with self.assertRaises(AssertionError):
+            real_capture.run([sys.executable, "-c", "pass"], self.project)
+
+    def test_loopback_server_uses_clean_environment_and_closes_on_terminate_error(self):
+        from unittest.mock import patch
+        app = self.project / "runtime/apps/shell-prototype-web"
+        vite = self.project / "runtime/node_modules/vite/bin/vite.js"
+        app.mkdir(parents=True)
+        vite.parent.mkdir(parents=True)
+        vite.write_text("# stub\n")
+        seen_env = {}
+        closed = []
+
+        class _Owned:
+            process = type("P", (), {"poll": staticmethod(lambda: None)})()
+
+            def terminate(self):
+                raise RuntimeError("terminate-failed")
+
+            def close(self):
+                closed.append(True)
+
+        def fake_start(argv, cwd, env, **kwargs):
+            seen_env.update(env)
+            return _Owned()
+
+        leaked = dict(GITHUB_OUTPUT="/tmp/out", GITHUB_STEP_SUMMARY="/tmp/sum",
+                      ACTIONS_RUNTIME_TOKEN="secret-tok", SOURCE_READ_01="secret-pat")
+        collector = ui_evidence.Collector(self.capture, self.base, self.project,
+                                          node=sys.executable)
+        compare_tool = self.project / "tools/design-contract/compare"
+        with (patch.dict(os.environ, leaked),
+              patch.object(ui_evidence.process_ownership, "start", side_effect=fake_start),
+              patch.object(ui_evidence, "_wait_http")):
+            with self.assertRaisesRegex(RuntimeError, "terminate-failed"):
+                collector._run_comparator(
+                    "s00000", self.project, "sample/tests/design-contract.json", compare_tool)
+        for forbidden in leaked:
+            self.assertNotIn(forbidden, seen_env)
+        self.assertEqual(closed, [True])
+
 
 if __name__ == "__main__":
     unittest.main()
