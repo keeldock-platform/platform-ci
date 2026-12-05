@@ -65,9 +65,10 @@ class Lifecycle(Session):
             owner.remove_tree(self.capture.test_root)
             self.capture.test_root.mkdir(mode=0o700)
             seed.cleanup(self.capture)
-            cargo = self.directory / "private/seed-cargo"
-            if cargo.exists():
-                owner.remove_tree(cargo)
+            for name in ("private/seed-cargo", "private/graph-audit"):
+                path = self.directory / name
+                if path.exists():
+                    owner.remove_tree(path)
 
     def seal(self, outcomes):
         request = self.work_request

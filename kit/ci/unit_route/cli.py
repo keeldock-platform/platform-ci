@@ -117,6 +117,9 @@ def dispose(capture, state, output, sealed):
             shutil.copyfile(state / "upload/diagnostics.age", output / "diagnostics.age")
         if capture.test_root.exists():
             owner.remove_tree(capture.test_root)
+        graph_audit = state / "private/graph-audit"
+        if graph_audit.exists():
+            owner.remove_tree(graph_audit)
         if sealed and capture.directory.exists():
             owner.remove_tree(capture.directory)
         return True

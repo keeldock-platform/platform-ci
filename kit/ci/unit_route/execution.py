@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import os
+from pathlib import Path
 from kit.cache.seed import runtime as seed
 
 from kit.ci.machines import catalog
@@ -28,20 +29,33 @@ class Context:
     prerequisites: dict
 
 
-def _prepend_path(capture, directory):
+def _append_path(capture, directory):
     current = capture.environment.get("PATH", os.environ.get("PATH", ""))
     capture.environment["PATH"] = (
-        f"{directory}{os.pathsep}{current}" if current else str(directory)
+        f"{current}{os.pathsep}{directory}" if current else str(directory)
     )
 
 
+def _safe_pack_dir(project, relative):
+    root = project.resolve()
+    current = project
+    for part in Path(relative).parts:
+        current = current / part
+        if current.is_symlink():
+            return None
+    if not current.is_dir() or not current.resolve().is_relative_to(root):
+        return None
+    return current
+
+
 def _attach_pack_tools(capture, project, row):
-    bin_dir = project / ".ci-tools/bin"
-    if bin_dir.is_dir() and not bin_dir.is_symlink():
-        _prepend_path(capture, bin_dir)
-    cargo_home = project / ".ci-tools/cargo-home"
-    if (row["execution"] != "shared" and "CARGO_HOME" not in capture.environment
-            and cargo_home.is_dir() and not cargo_home.is_symlink()):
+    if row["execution"] == "shared":
+        return
+    bin_dir = _safe_pack_dir(project, ".ci-tools/bin")
+    if bin_dir is not None:
+        _append_path(capture, bin_dir)
+    cargo_home = _safe_pack_dir(project, ".ci-tools/cargo-home")
+    if cargo_home is not None and "CARGO_HOME" not in capture.environment:
         capture.environment["CARGO_HOME"] = str(cargo_home)
 
 

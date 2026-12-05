@@ -161,6 +161,8 @@ class Capture:
             assert self.environment["KEELDOCK_POLICY_TEST_ROOT"] == str(self.test_root)
             evidence = self.environment.get("DESIGN_CONTRACT_EVIDENCE_ROOT")
             assert not evidence or Path(evidence).resolve().is_relative_to(self.test_root.resolve())
+            report = self.environment.get("KD_CI_GRAPH_AUDIT_REPORT")
+            assert not report or Path(report).resolve().is_relative_to(self.directory.resolve())
             assert "CARGO_NET_OFFLINE" not in self.environment or self.environment["CARGO_NET_OFFLINE"] == "true"
             owned = process_ownership.start(argv, cwd=cwd, env=dict(clean_environment(), **self.environment),
                                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

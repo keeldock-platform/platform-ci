@@ -13,7 +13,9 @@ from kit.devlane.rust_tooling import ADVISORY_REPO, TOOLS as RUST_TOOLS
 
 # Matches kit/devlane/rust_matrix_runner.py ADVISORY_DB_DIRECTORY for cargo-deny --offline.
 ADVISORY_DB_DIRECTORY = "advisory-db-3157b0e258782691"
+RUST_TOOLCHAIN = "1.99.1"
 RUST_TOOL_NAMES = ("cargo-deny", "cargo-audit", "cargo-vet")
+CARGO_MANIFESTS = ("Cargo.toml", "runtime/Cargo.toml", "fuzz/Cargo.toml")
 AST_GREP_URL = (
     "https://github.com/ast-grep/ast-grep/releases/download/0.51.3/"
     "app-x86_64-unknown-linux-gnu.zip"
@@ -128,33 +130,66 @@ def install_typescript(tools_root):
     return target.resolve()
 
 
-def prepare_advisory_db(capture, cargo_home):
-    advisory = cargo_home / "advisory-db"
-    capture.run(["git", "clone", "--quiet", "--depth=1", "--", ADVISORY_REPO, str(advisory)],
-                cargo_home, timeout=180)
-    revision = capture.run(["git", "-C", str(advisory), "rev-parse", "--verify", "HEAD"],
-                           cargo_home).decode("ascii", "strict").strip()
-    if len(revision) != 40 or any(char not in "0123456789abcdef" for char in revision):
-        raise ValueError("unit-shared-advisory-revision")
-    deny_root = cargo_home / "advisory-dbs"
-    deny_root.mkdir(mode=0o700, exist_ok=True)
-    destination = deny_root / ADVISORY_DB_DIRECTORY
-    shutil.copytree(advisory, destination, symlinks=False)
-    for root, directories, files in os.walk(destination, followlinks=False):
+def _require_no_symlinks(directory):
+    if directory.is_symlink():
+        raise ValueError("unit-shared-advisory-link")
+    for root, directories, files in os.walk(directory, followlinks=False):
         if any((Path(root) / entry).is_symlink() for entry in directories + files):
             raise ValueError("unit-shared-advisory-link")
 
 
+def prepare_advisory_db(capture, cargo_home):
+    advisory = cargo_home / "advisory-db"
+    capture.run(
+        ["git", "-c", "core.symlinks=false", "clone", "--quiet", "--depth=1",
+         "--", ADVISORY_REPO, str(advisory)],
+        cargo_home, timeout=180,
+    )
+    revision = capture.run(["git", "-C", str(advisory), "rev-parse", "--verify", "HEAD"],
+                           cargo_home).decode("ascii", "strict").strip()
+    if len(revision) != 40 or any(char not in "0123456789abcdef" for char in revision):
+        raise ValueError("unit-shared-advisory-revision")
+    _require_no_symlinks(advisory)
+    deny_root = cargo_home / "advisory-dbs"
+    deny_root.mkdir(mode=0o700, exist_ok=True)
+    destination = deny_root / ADVISORY_DB_DIRECTORY
+    shutil.copytree(advisory, destination, symlinks=True)
+    _require_no_symlinks(destination)
+
+
 def fetch_cargo_manifests(capture, project):
-    for manifest in ("Cargo.toml", "runtime/Cargo.toml"):
+    for manifest in CARGO_MANIFESTS:
         path = project / manifest
         if path.is_file() and not path.is_symlink():
             capture.run(["cargo", "fetch", "--manifest-path", manifest, "--locked"],
                         project, timeout=600)
 
 
+def _sync_default_cargo_cache(cargo_home, home_dir=None):
+    base = Path(home_dir or os.environ.get("HOME") or Path.home())
+    default_cargo = base / ".cargo"
+    if default_cargo.is_symlink():
+        raise ValueError("unit-shared-cargo-home")
+    for subdir in ("registry", "git"):
+        source = cargo_home / subdir
+        if source.is_dir() and not source.is_symlink():
+            default_cargo.mkdir(mode=0o700, parents=True, exist_ok=True)
+            shutil.copytree(source, default_cargo / subdir, symlinks=False, dirs_exist_ok=True)
+
+
 def _external_executable(name, search_path, project_root):
     found = shutil.which(name, path=search_path)
+    if not found:
+        raise ValueError("unit-shared-tool-missing")
+    resolved = Path(found).resolve()
+    if not resolved.is_file() or resolved.is_relative_to(project_root):
+        raise ValueError("unit-shared-tool-inside-source")
+    return str(resolved)
+
+
+def _toolchain_cargo(capture, state, project_root):
+    raw = capture.run(["rustup", "which", "--toolchain", RUST_TOOLCHAIN, "cargo"], state)
+    found = raw.decode("ascii", "strict").strip()
     if not found:
         raise ValueError("unit-shared-tool-missing")
     resolved = Path(found).resolve()
@@ -176,7 +211,7 @@ def prepare(context):
     project_root = project.resolve()
     base_path = capture.environment.get("PATH", os.environ.get("PATH", ""))
     node_bin = _external_executable("node", base_path, project_root)
-    cargo_bin = _external_executable("cargo", base_path, project_root)
+    cargo_bin = _toolchain_cargo(capture, state, project_root)
     tools_root = state / "public-tools"
     bin_dir = tools_root / "bin"
     bin_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -190,10 +225,12 @@ def prepare(context):
     capture.environment["CARGO_HOME"] = str(cargo_home)
     prepare_advisory_db(capture, cargo_home)
     fetch_cargo_manifests(capture, project)
+    _sync_default_cargo_cache(cargo_home)
     private_run = _private_dir(control, state / "private/graph-audit")
     kit_repo = (state / "public-kit").resolve()
     if not kit_repo.is_dir() or kit_repo.is_relative_to(project_root):
         raise ValueError("unit-shared-kit-repo")
+    capture.run(["go", "mod", "download"], kit_repo, timeout=300)
     identity = context.planned[2].data()["identity"]
     capture.environment.update(
         KD_CI_SOURCE_SHA=identity["source_sha"],
