@@ -10,7 +10,7 @@ from kit.ci.unit_execution.portable import pinned_commands
 from kit.ci.unit_results import matrix
 from .bootstrap import ProvisionCapture, owner
 from .lifecycle import Lifecycle
-from . import browsers, mobile
+from . import browsers, mobile, ui_evidence
 from .devices import Devices
 
 
@@ -69,6 +69,9 @@ def run(context):
     runtime = native.Runtime(project, command_capture, budgets, session)
     gate_type = shared.Gate if row["execution"] == "shared" else native.Gate
     gate = gate_type(identity, expected.sha256, context.prerequisites, row)
-    reports = declared.Reports(control, plan_request, snapshot, owner.production_profile)
+    collector = (ui_evidence.Collector(capture, state, project)
+                 if row["platform"] == ui_evidence.PLATFORM else None)
+    reports = declared.Reports(control, plan_request, snapshot,
+                               owner.production_profile, collector)
     result = declared.run(request, gate, runtime, reports)
     return result, session.sealed

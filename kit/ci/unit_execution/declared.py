@@ -8,6 +8,7 @@ import re
 from .native import Gate
 from .portable import Work, budget_for, entries, execute, pinned_commands
 from .shared import Gate as SharedGate
+from .ui_evidence import EvidenceInput
 
 ENTRY_FIELDS = frozenset(("ID", "Unit", "Check", "Platform", "Variant", "Shard",
                           "Commands", "Tests"))
@@ -58,6 +59,7 @@ class Reports:
     plan_request: dict
     snapshot: dict
     browser_owner: object
+    ui_evidence: object = None
 
     def junit(self, entry, window):
         result = self.control.call("reports", dict(plan=self.plan_request,
@@ -68,7 +70,7 @@ class Reports:
                 or entry["Check"] not in ("format", "lint", "types") and not result["tests"]):
             raise ValueError("unit-declared-tests")
 
-    def verifier(self, entry):
+    def verifier(self, entry, slot=""):
         units = [unit for unit in self.snapshot["catalogue"] if unit["id"] == entry["Unit"]]
         if len(units) != 1 or entry["Check"] not in units[0]["checks"]:
             raise ValueError("unit-declared-catalogue")
@@ -86,6 +88,8 @@ class Reports:
                       for raw in reports]
             if not counts or any(not sum(value.values()) for value in counts):
                 raise ValueError("unit-declared-tests")
+            if self.ui_evidence is not None:
+                self.ui_evidence(EvidenceInput(slot, entry, check, root, reports, window, counts))
         return verify
 
     def selected(self, request, runtime):
@@ -99,12 +103,12 @@ class Reports:
                 raise ValueError("unit-declared-source")
             budget = budget_for(runtime, slot, ("rust", "node", "native-app", "policy", "browser"))
             commands = pinned_commands(root, entry["Commands"])
-            work.append(Work(slot, budget, commands, self.verifier(entry)))
+            work.append(Work(slot, budget, commands, self.verifier(entry, slot)))
         return work
 
 
 def run(request, gate, runtime, reports):
-    """No runner rewrite or UI proof callback is part of this production execution route."""
+    """Run unchanged descriptor commands with canonical report and optional UI evidence owners."""
     if type(gate) not in (Gate, SharedGate) or type(reports) is not Reports:
         raise ValueError("unit-declared-owner")
     return execute(request, gate, runtime, reports.selected)
