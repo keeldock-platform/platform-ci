@@ -15,7 +15,7 @@ from kit.ci.nightly import schedule
 from kit.ci.unit_execution.context import JobFence
 from kit.ci.unit_execution.policy import Request
 from kit.ci.unit_results import manifest, matrix
-from . import bootstrap, execution, planning
+from . import bootstrap, drift, execution, planning
 from .bootstrap import owner
 from .lifecycle import Stages
 
@@ -79,6 +79,8 @@ def execute(mode, capture, state, authority, stages):
             if mode != "plan":
                 row = resolve(expected, mode)
         if mode == "plan":
+            with stages.observe("drift"):
+                drift.verify(capture, project, planned[1])
             row = planning.routing(expected)["shared"]["include"][0]["work"]
             request = Request(expected, expected.data()["identity"], expected.sha256,
                               row["slot"], row["platform"], row)
