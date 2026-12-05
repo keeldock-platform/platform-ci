@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 import check_candidate
+from diagnostics import catalog
 from public_tree import (
     BINARY_FIXTURE_FILES,
     PINNED_FILE_SHA256,
@@ -20,9 +21,8 @@ from public_tree import (
     scan_tree,
 )
 
-
 ROOT = Path(__file__).resolve().parents[2]
-PROBE_WORKFLOW = ROOT / ".github/workflows/windows-attestation-permission-probe.yml"
+PROBE_WORKFLOW = ROOT / "kit/ci/workflow_archive/probes/windows-attestation-permission-probe.yml"
 PROBE_ACTION_SHA = "1e69f48acb82d1966a394da916b4c1698aa569d6"
 PROBE_SUBJECT_SHA = "cf46dd9088c858970cef86ae444af8cf0dec8d4fdcbc36af595220011689a0c8"
 PINNED_ACTION_LOG_SOURCE_CONTRACT = {
@@ -35,7 +35,6 @@ PINNED_ACTION_LOG_SOURCE_CONTRACT = {
         "core.setFailed(err instanceof Error ? err : `${err}`)"
     ),
 }
-
 
 def _secret_job_output_flows(workflow):
     lines = workflow.splitlines()
@@ -168,7 +167,6 @@ def _secret_job_output_flows(workflow):
             violations.append(f"{job_id}:step-{step_id}")
     return violations
 
-
 class PublicTreeTests(unittest.TestCase):
     def test_parent_runner_workspace_is_not_a_valid_checkout_root(self):
         with tempfile.TemporaryDirectory(prefix="platform-workspace-root-") as temporary:
@@ -276,10 +274,11 @@ class PublicTreeTests(unittest.TestCase):
         self.assertTrue(BINARY_FIXTURE_FILES <= PLATFORM_FILES)
         self.assertTrue(BINARY_FIXTURE_FILES <= set(PINNED_FILE_SHA256))
         self.assertIn("kit/bootstrap/policy.py", result)
-        self.assertIn(".github/workflows/windows-attestation-permission-probe.yml", result)
-        self.assertIn(".github/workflows/macos-capability.yml", result)
-        self.assertIn(".github/workflows/macos-reviewed-build.yml", result)
-        self.assertIn(".github/workflows/macos-cache-proof.yml", result)
+        self.assertIn(
+            "kit/ci/workflow_archive/probes/windows-attestation-permission-probe.yml", result)
+        self.assertIn("kit/ci/workflow_archive/probes/macos-capability.yml", result)
+        self.assertIn("kit/ci/workflow_archive/probes/macos-reviewed-build.yml", result)
+        self.assertIn("kit/ci/workflow_archive/probes/macos-cache-proof.yml", result)
         self.assertIn(".github/workflows/macos-source-reader-preflight.yml", result)
         self.assertIn(".github/workflows/macos-rules-reader-preflight.yml", result)
         self.assertIn("kit/confinement/macos_boundary_guard.py", result)
@@ -320,7 +319,7 @@ class PublicTreeTests(unittest.TestCase):
             "kit/devlane/fixtures/desktop-tauri-smoke/src-tauri/tauri.conf.json",
         }
         policy_files = {
-            ".github/workflows/desktop-tauri-smoke.yml",
+            "kit/ci/workflow_archive/synthetic/desktop-tauri-smoke.yml",
             "ci/policy.json",
             "kit/bootstrap/check_candidate.py",
             "kit/bootstrap/policy.py",
@@ -341,7 +340,7 @@ class PublicTreeTests(unittest.TestCase):
                 continue
             self.assertNotIn(chr(35), (ROOT / name).read_text(encoding="utf-8"))
         for name in (
-            ".github/workflows/desktop-tauri-smoke.yml",
+            "kit/ci/workflow_archive/synthetic/desktop-tauri-smoke.yml",
             "kit/devlane/fixtures/desktop-tauri-smoke/src-tauri/Cargo.lock",
             "kit/devlane/fixtures/desktop-tauri-smoke/package-lock.json",
         ):
@@ -355,7 +354,7 @@ class PublicTreeTests(unittest.TestCase):
 
     def test_baselines_preparation_lane_is_registered_and_discovered(self):
         for name in (
-            ".github/workflows/baselines-prepare.yml",
+            "kit/ci/workflow_archive/synthetic/baselines-prepare.yml",
             "kit/baselines/baselines_prepare.py",
             "kit/baselines/test_baselines_prepare.py",
         ):
@@ -725,9 +724,9 @@ class PublicTreeTests(unittest.TestCase):
 
     def test_wave71b_ci_workflows_and_helpers_are_pinned_and_discovered(self):
         expected = (
-            ".github/workflows/ci-future-stages.yml",
-            ".github/workflows/appium-ci.yml",
-            ".github/workflows/performance-shadow.yml",
+            "kit/ci/workflow_archive/synthetic/ci-future-stages.yml",
+            "kit/ci/workflow_archive/synthetic/appium-ci.yml",
+            "kit/ci/workflow_archive/synthetic/performance-shadow.yml",
             "kit/selector/suite_selector.py",
             "kit/selector/test_suite_selector.py",
             "kit/selector/ci19_catalogue.py",
@@ -746,7 +745,8 @@ class PublicTreeTests(unittest.TestCase):
                 self.assertIn(name, PLATFORM_FILES)
                 self.assertIn(name, PINNED_FILE_SHA256)
                 self.assertIn(name, tree)
-        for name in (".github/workflows/ci-future-stages.yml", ".github/workflows/appium-ci.yml"):
+        for name in ("kit/ci/workflow_archive/synthetic/ci-future-stages.yml",
+                     "kit/ci/workflow_archive/synthetic/appium-ci.yml"):
             workflow = (ROOT / name).read_text(encoding="ascii")
             self.assertIn("--publish", workflow)
             self.assertIn("future-stage", workflow)
@@ -758,14 +758,15 @@ class PublicTreeTests(unittest.TestCase):
         self.assertNotIn('"conclusion": "neutral"', future_stage)
         self.assertNotIn('"conclusion": "success"', future_stage)
         self.assertIn("FUTURE_STAGE_JOB_EXIT_CODE = 78", future_stage)
-        for name in (".github/workflows/ci-future-stages.yml", ".github/workflows/appium-ci.yml"):
+        for name in ("kit/ci/workflow_archive/synthetic/ci-future-stages.yml",
+                     "kit/ci/workflow_archive/synthetic/appium-ci.yml"):
             workflow = (ROOT / name).read_text(encoding="ascii")
             self.assertIn('if [[ "$probe_status" -eq 0 || "$probe_status" -eq 78 ]]; then', workflow)
             self.assertIn('exit 78', workflow)
 
     def test_reviewed_native_and_source_controls_have_public_tree_hash_pins(self):
         expected = {
-            '.github/workflows/desktop-tauri-smoke.yml',
+            'kit/ci/workflow_archive/synthetic/desktop-tauri-smoke.yml',
             ('platform', 'ci/policy.json'),
             'kit/bootstrap/check_candidate.py',
             'kit/bootstrap/test_public_tree.py',
@@ -844,7 +845,7 @@ class PublicTreeTests(unittest.TestCase):
             'kit/confinement/cargo_lock_parser.py',
             'kit/confinement/test_cargo_lock_parser.py',
             'kit/bootstrap/test_public_tree.py',
-            '.github/workflows/macos-rust-toolchain-smoke.yml',
+            'kit/ci/workflow_archive/probes/macos-rust-toolchain-smoke.yml',
             'kit/confinement/macos_rust_toolchain.py',
             'kit/confinement/test_macos_rust_toolchain.py',
             'kit/confinement/macos_rules_bootstrap.py',
@@ -859,11 +860,11 @@ class PublicTreeTests(unittest.TestCase):
             'kit/confinement/test_macos_private_validation.py',
             'kit/confinement/test_macos_wave70.py',
             'ci/revoked-signer-fingerprints',
-            '.github/workflows/capsule-vectors.yml',
+            'kit/ci/workflow_archive/synthetic/capsule-vectors.yml',
             'kit/confinement/capsule_frame.cs',
             'kit/confinement/capsule_frame.ps1',
             'kit/confinement/capsule_frame_vectors.json',
-            ".github/workflows/windows-native-preflight.yml",
+            "kit/ci/workflow_archive/probes/windows-native-preflight.yml",
             "kit/confinement/windows_native_preflight.cs",
             "kit/confinement/windows_native_preflight.ps1",
             "kit/confinement/test_windows_native_preflight.py",
@@ -916,7 +917,7 @@ class PublicTreeTests(unittest.TestCase):
             "kit/confinement/test_native_loopback_profile.py",
             "kit/confinement/linux_harness.py",
             "kit/confinement/macos_deny_default.py",
-            ".github/workflows/baselines-prepare.yml",
+            "kit/ci/workflow_archive/synthetic/baselines-prepare.yml",
             "kit/baselines/baselines_prepare.py",
             "kit/baselines/test_baselines_prepare.py",
             "kit/bootstrap/policy_baselines.py",
@@ -957,9 +958,9 @@ class PublicTreeTests(unittest.TestCase):
             "kit/confinement/test_confinement_synthetic_project.py",
             "kit/confinement/confinement_public_audit.py",
             "kit/confinement/macos_public_audit.py",
-            ".github/workflows/ci-future-stages.yml",
-            ".github/workflows/appium-ci.yml",
-            ".github/workflows/performance-shadow.yml",
+            "kit/ci/workflow_archive/synthetic/ci-future-stages.yml",
+            "kit/ci/workflow_archive/synthetic/appium-ci.yml",
+            "kit/ci/workflow_archive/synthetic/performance-shadow.yml",
             "kit/selector/suite_selector.py",
             "kit/selector/test_suite_selector.py",
             "kit/selector/ci19_catalogue.py",
@@ -975,7 +976,7 @@ class PublicTreeTests(unittest.TestCase):
         expected.update({
             '.gitattributes',
             '.github/workflows/devlane-encrypted.yml',
-            '.github/workflows/devlane-synthetic.yml',
+            'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml',
             'ci/devlane-profiles.json',
             'kit/bootstrap/policy_devlane.py',
             'kit/devlane/__init__.py',
@@ -1112,7 +1113,7 @@ class PublicTreeTests(unittest.TestCase):
         })
         expected.update({'kit/devlane/macos_registry_rehearsal.py', 'kit/devlane/registry_proxy.py', 'kit/devlane/registry_rehearsal.cjs', 'kit/devlane/test_registry_proxy.py'})
         expected.add('kit/devlane/test_macos_audit_posts.py')
-        self.assertEqual(set(PINNED_FILE_SHA256), expected)
+        self.assertEqual(set(PINNED_FILE_SHA256), catalog.migrated_pins(expected))
         self.assertTrue({name for name in expected if type(name) is str}.issubset(PLATFORM_FILES))
         self.assertIn(("platform", ".github/workflows/public-policy.yml"), expected)
         with tempfile.TemporaryDirectory() as temporary:
@@ -1572,7 +1573,6 @@ class PublicTreeTests(unittest.TestCase):
                 path.write_bytes(b"x" * 262145)
             with self.assertRaisesRegex(PublicTreeError, "file-too-large"):
                 scan_tree(root, "connect")
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

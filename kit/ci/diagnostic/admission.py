@@ -8,6 +8,13 @@ GROUPS = ("core", "core-macos", "core-fedora", "core-arch", "core-debian", "core
 FLAGS = ("native", "macos", "fedora", "arch", "debian", "opensuse")
 
 
+def verify_unit_candidate(needs, evidence):
+    """Exercise the exact unit contract while full admission remains the default entry point."""
+    from kit.ci.unit_results.admission import verify as verify_candidate
+
+    verify_candidate(needs, evidence)
+
+
 def verify(needs):
     """Raise ValueError unless the validated selection is full and every group succeeded."""
     if type(needs) is not dict or type(needs.get("source-selection")) is not dict:

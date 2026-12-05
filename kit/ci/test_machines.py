@@ -22,8 +22,10 @@ class MachineTests(unittest.TestCase):
         env = {"ANDROID_HOME": "/sdk"}
         options = dict(app="fixture", machine="android", synthetic=False)
         with patch.object(mobile_driver, "environment", return_value=env), \
+                patch.object(mobile_driver, "verify_android_image") as verify, \
                 patch.object(mobile_driver, "command") as command:
             mobile_driver.main(options)
+        verify.assert_called_once_with("/sdk", mobile_driver.android_image_pin("api35"))
         commands = [call.args[0] for call in command.call_args_list]
         self.assertEqual([Path(argv[0]).name for argv in commands],
                          ["sdkmanager", "stat", "sudo", "sudo", "sudo", "sudo", "stat",
@@ -51,6 +53,7 @@ class MachineTests(unittest.TestCase):
         for synthetic in (False, True):
             with self.subTest(synthetic=synthetic), \
                     patch.object(mobile_driver, "environment", return_value=environment), \
+                    patch.object(mobile_driver, "verify_android_image"), \
                     patch.object(mobile_driver, "command") as command, \
                     patch.object(mobile_driver, "tauri") as tauri:
                 command.side_effect = failed_probe
@@ -62,6 +65,33 @@ class MachineTests(unittest.TestCase):
                                   "stat", "emulator"])
                 self.assertEqual(commands[-1], ["emulator", "-accel-check"])
                 tauri.assert_not_called()
+
+    def test_android_image_pins_require_api30_plus_google_apis_x86_64_with_arm64_translation(self):
+        pins = mobile_driver.ANDROID_IMAGE_PINS
+        self.assertIn("api35", pins)
+        for key, pin in pins.items():
+            self.assertEqual(key, "api" + pin["api"])
+            self.assertGreaterEqual(int(pin["api"]), 30)
+            self.assertEqual(pin["tag"], "google_apis")
+            self.assertEqual(pin["abi"], "x86_64")
+            self.assertIn("arm64-v8a", pin["translated_abis"])
+            self.assertEqual(
+                pin["package"], f"system-images;android-{pin['api']};google_apis;x86_64"
+            )
+            self.assertTrue(pin["revision"].isdigit())
+            self.assertEqual(len(pin["sha1"]), 40)
+
+    def test_android_provision_installs_both_x86_64_and_aarch64_rust_targets(self):
+        capture = Mock()
+        capture.run.side_effect = [b"", b"cargo 1.99.1\n", b"v24.22.1\n", b""]
+        with patch.object(provision, "libraries"), \
+                patch.object(provision.shutil, "which", return_value="/usr/bin/rustup"):
+            provision.prepare(capture, Path("state"), "android")
+        self.assertEqual(
+            capture.run.call_args_list[-1].args[0],
+            ["rustup", "target", "add", "x86_64-linux-android", "aarch64-linux-android",
+             "--toolchain", "1.99.1"],
+        )
 
     def test_failed_udev_reapply_blocks_the_emulator_probe(self):
         def denied(argv, *args, **kwargs):

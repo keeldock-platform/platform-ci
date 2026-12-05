@@ -1,5 +1,4 @@
 """Source-free tests for the shared outer deadline and reserved cleanup budget."""
-
 import ast
 import contextlib
 import io
@@ -37,6 +36,7 @@ import test_e2e
 
 
 WORKFLOW_ROOT = Path(__file__).resolve().parents[2]
+deadline_definition = public_audit.diagnostic_catalog.deadline_definition
 WORKFLOW_SCRIPT = re.compile(
     r"(?=(?:\b(?:python3?|py)\s+|\bsudo\s+-n\s+(?:--preserve-env=[A-Za-z0-9_,]+\s+)?"
     r"['\"]?\$python_bin['\"]?\s+)"
@@ -54,7 +54,7 @@ def _powershell_arguments(raw):
 def _workflow_script_invocations():
     calls = []
     for workflow_name in ("devlane-synthetic.yml", "devlane-encrypted.yml"):
-        path = WORKFLOW_ROOT / ".github/workflows" / workflow_name
+        path = deadline_definition(workflow_name)
         jobs = public_audit.parse_workflow(path)
         for job_name, job in jobs.items():
             for step in job["steps"]:
@@ -415,7 +415,10 @@ class DeadlineTests(unittest.TestCase):
                 deadline.create(path, 1, 1, 2, now=time.monotonic() - 5)
 
     def test_workflow_shares_one_deadline_across_tool_setup_e2e_and_runtime_probe(self):
-        workflow = (WORKFLOW_ROOT / ".github/workflows/devlane-synthetic.yml").read_text(encoding="utf-8")
+        workflow = ((
+            WORKFLOW_ROOT
+            / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+        )).read_text(encoding="utf-8")
         start = workflow.index("started_at = time.monotonic()")
         fetch = workflow.index('["git", "-C", workspace, "fetch"')
         create = workflow.index('"create", "--file", deadline_file')
@@ -474,7 +477,7 @@ class DeadlineTests(unittest.TestCase):
         }
         for filename, (job_name, later_step) in workflows.items():
             with self.subTest(workflow=filename):
-                jobs = public_audit.parse_workflow(WORKFLOW_ROOT / ".github/workflows" / filename)
+                jobs = public_audit.parse_workflow(deadline_definition(filename))
                 steps = jobs[job_name]["steps"]
                 names = [step["name"] for step in steps]
                 preflight_name = "Prepare hosted Linux isolation state"
@@ -524,7 +527,7 @@ class DeadlineTests(unittest.TestCase):
         for filename, (job_name, work_seconds, cleanup_seconds, job_seconds) in expectations.items():
             workflow_name, _, suffix = filename.partition(chr(35))
             with self.subTest(workflow=filename):
-                jobs = public_audit.parse_workflow(WORKFLOW_ROOT / ".github/workflows" / workflow_name)
+                jobs = public_audit.parse_workflow(deadline_definition(workflow_name))
                 job = jobs[job_name]
                 bootstrap = job["steps"][0]
                 source = "\n".join(bootstrap["run"])
@@ -589,7 +592,7 @@ class DeadlineTests(unittest.TestCase):
         }
         for (filename, job_name), expected in cases.items():
             with self.subTest(workflow=filename):
-                job = public_audit.parse_workflow(WORKFLOW_ROOT / ".github/workflows" / filename)[job_name]
+                job = public_audit.parse_workflow(deadline_definition(filename))[job_name]
                 action_caps = {step["name"]: step["timeout_minutes"]
                                for step in job["steps"] if step["uses"]}
                 self.assertEqual(action_caps, expected["actions"])

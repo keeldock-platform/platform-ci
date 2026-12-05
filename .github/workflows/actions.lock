@@ -3,15 +3,6 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
-    '.github/workflows/appium-ci.yml': []
-    '.github/workflows/attestation-probe.yml':
-        - 'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6'
-        - 'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683'
-        - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-    '.github/workflows/baselines-prepare.yml': []
-    '.github/workflows/capsule-vectors.yml':
-        - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-    '.github/workflows/ci-future-stages.yml': []
     '.github/workflows/core-build-diagnostic-return.yml':
         - 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510'
         - 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
@@ -32,16 +23,10 @@ workflows:
         - 'actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
         - 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-    '.github/workflows/desktop-tauri-smoke.yml':
-        - 'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683'
-        - 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020'
     '.github/workflows/development-feedback-smoke.yml':
         - 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
     '.github/workflows/devlane-encrypted.yml':
-        - 'actions/cache@3edfce9056124e459a23f683a21433670d47daca'
-        - 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
-    '.github/workflows/devlane-synthetic.yml':
         - 'actions/cache@3edfce9056124e459a23f683a21433670d47daca'
         - 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
     '.github/workflows/lane-h-capsule-attester.yml':
@@ -57,40 +42,47 @@ workflows:
         - 'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6'
         - 'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-    '.github/workflows/linux-confinement-diagnostic.yml': []
     '.github/workflows/linux-confinement.yml': []
     '.github/workflows/linux-source-admission.yml':
         - 'actions/cache@3edfce9056124e459a23f683a21433670d47daca'
         - 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510'
-    '.github/workflows/macos-cache-proof.yml':
-        - 'actions/cache@3edfce9056124e459a23f683a21433670d47daca'
-    '.github/workflows/macos-capability.yml': []
     '.github/workflows/macos-core-bootstrap.yml':
         - 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510'
     '.github/workflows/macos-core-contract.yml':
         - 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510'
-    '.github/workflows/macos-reviewed-build.yml': []
     '.github/workflows/macos-rules-bootstrap.yml':
         - 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510'
     '.github/workflows/macos-rules-reader-preflight.yml':
         - 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510'
-    '.github/workflows/macos-rust-toolchain-smoke.yml': []
     '.github/workflows/macos-source-reader-preflight.yml':
         - 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510'
     '.github/workflows/node-lock-smoke.yml':
         - 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
-    '.github/workflows/performance-shadow.yml': []
     '.github/workflows/pr-lint.yml': []
-    '.github/workflows/source-ci.yml': []
-    '.github/workflows/windows-attestation-permission-probe.yml':
+    '.github/workflows/source-ci.yml':
+        - actions/cache@3edfce9056124e459a23f683a21433670d47daca
+        - actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        - actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        - actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        - actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        - actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    '.github/workflows/windows-confinement-diagnostic.yml':
         - 'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6'
-    '.github/workflows/windows-confinement-diagnostic.yml': []
+        - 'actions/cache@3edfce9056124e459a23f683a21433670d47daca'
+        - 'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683'
+        - 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020'
+        - 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
+        - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
     '.github/workflows/windows-confinement.yml': []
-    '.github/workflows/windows-handoff-synthetic.yml': []
-    '.github/workflows/windows-native-preflight.yml': []
     '.github/workflows/windows-source-admission.yml':
         - 'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+    .github/workflows/core-seed-cache.yml:
+        - actions/cache@3edfce9056124e459a23f683a21433670d47daca
+        - actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        - actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        - actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        - actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
 dependencies:
     'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6':
         ref: 'v4.2.2'
@@ -132,3 +124,8 @@ dependencies:
         commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         owner_id: 44036562
         repo_id: 192625955
+    actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333:
+        ref: 'v8.0.2'
+        commit: 'sha1-9000827ccba6bdab643e8b6fd33ac0654aef8333'
+        owner_id: 44036562
+        repo_id: 192626254

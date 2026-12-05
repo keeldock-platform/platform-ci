@@ -814,7 +814,10 @@ class PostCutBaselineStagingAcceptanceTests(unittest.TestCase):
 
 class OneRunPermitAcceptanceTests(unittest.TestCase):
     def test_synthetic_permit_claim_and_restore_verify_export_linux_platform(self):
-        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/devlane-synthetic.yml").read_text(
+        workflow = ((
+            Path(__file__).resolve().parents[2]
+            / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+        )).read_text(
             encoding="utf-8"
         )
         for name in ("Claim a synthetic bundle permit", "Verify the restored permit and refuse a second claim"):

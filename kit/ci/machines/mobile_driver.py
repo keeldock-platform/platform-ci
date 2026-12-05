@@ -51,21 +51,83 @@ def android_acceleration(app, env):
     command(["emulator", "-accel-check"], app, env, timeout=60)
 
 
-def prepare_device(app, env, machine):
+ANDROID_IMAGE_PINS = json.loads(
+    Path(__file__).with_name("android-image-pins.json").read_text(encoding="utf-8")
+)
+
+
+def android_image_pin(variant):
+    """Return the pinned API 30+ x86_64 Google APIs image metadata for variant."""
+    key = "api35" if variant is None else variant
+    if type(key) is not str or key not in ANDROID_IMAGE_PINS:
+        raise ValueError("unit-device-variant")
+    return ANDROID_IMAGE_PINS[key]
+
+
+def android_api(variant):
+    """apiNN selects a pinned API 30+ system image; no variant keeps the API 35 device."""
+    return android_image_pin(variant)["api"]
+
+
+def android_required_abis(variant):
+    """Return the native x86_64 ABI plus translated ARM64 ABI required on the booted emulator."""
+    pin = android_image_pin(variant)
+    return (pin["abi"], *pin["translated_abis"])
+
+
+def verify_android_image(sdk, pin):
+    """Fail closed if sdkmanager installed an unpinned system-image revision or ABI/tag."""
+    props_path = Path(sdk).joinpath(*pin["package"].split(";")) / "source.properties"
+    if not props_path.is_file():
+        raise ValueError("unit-device-image-pin")
+    props = {}
+    for line in props_path.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, value = line.split("=", 1)
+            props[key.strip()] = value.strip()
+    expected = {
+        "Pkg.Revision": pin["revision"],
+        "AndroidVersion.ApiLevel": pin["api"],
+        "SystemImage.TagId": pin["tag"],
+        "SystemImage.Abi": pin["abi"],
+    }
+    if any(props.get(key) != value for key, value in expected.items()):
+        raise ValueError("unit-device-image-pin")
+
+
+def prepare_android(app, env, variant):
+    pin = android_image_pin(variant)
+    manager = Path(env["ANDROID_HOME"]) / "cmdline-tools/latest/bin"
+    image = pin["package"]
+    command([str(manager / "sdkmanager"), "emulator", image], app, env)
+    verify_android_image(env["ANDROID_HOME"], pin)
+    android_acceleration(app, env)
+    name = "ci" if variant is None else "ci-" + variant
+    command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", name,
+             "--package", image, "--device", "pixel_6"], app, env)
+    env["MOBILE_ANDROID_AVD"] = name
+
+
+def ios_family(variant):
+    """Map an iOS variant to its simulator family, failing closed on unknown values."""
+    if variant in (None, "phone", "iphone"):
+        return "iPhone"
+    if variant in ("tablet", "ipad"):
+        return "iPad"
+    raise ValueError("unit-device-variant")
+
+
+def prepare_device(app, env, machine, variant=None):
+    """Choose or create the machine's device; an iOS variant selects iPhone or iPad."""
     if machine == "android":
-        manager = Path(env["ANDROID_HOME"]) / "cmdline-tools/latest/bin"
-        image = "system-images;android-35;google_apis;x86_64"
-        command([str(manager / "sdkmanager"), "emulator", image], app, env)
-        android_acceleration(app, env)
-        command([str(manager / "avdmanager"), "create", "avd", "--force", "--name", "ci",
-                 "--package", image, "--device", "pixel_6"], app, env)
-        env["MOBILE_ANDROID_AVD"] = "ci"
-        return
+        return prepare_android(app, env, variant)
+    family = ios_family(variant)
     data = json.loads(command(["xcrun", "simctl", "list", "devices", "available", "-j"],
                               app, env))
     devices = [device["udid"] for key, devices in data["devices"].items()
                if "iOS" in key for device in devices
-               if device["isAvailable"] and device["state"] == "Shutdown"]
+               if device["isAvailable"] and device["state"] == "Shutdown"
+               and (variant is None or device["name"].startswith(family))]
     if devices:
         env["MOBILE_IOS_UDID"] = devices[0]
         return
@@ -74,7 +136,7 @@ def prepare_device(app, env, machine):
     runtime = next(item["identifier"] for item in runtimes["runtimes"]
                    if item["isAvailable"] and item["name"].startswith("iOS "))
     kind = next(item["identifier"] for item in types["devicetypes"]
-                if item["name"].startswith("iPhone "))
+                if item["name"].startswith(family + " "))
     env["MOBILE_IOS_UDID"] = command(
         ["xcrun", "simctl", "create", "CI", kind, runtime], app, env).decode().strip()
 

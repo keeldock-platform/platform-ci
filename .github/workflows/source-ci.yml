@@ -1,5 +1,8 @@
 name: Source CI
-run-name: kd/${{ inputs.concern }}/${{ inputs.purpose }}/${{ inputs.request_id }}/${{ inputs.request_digest }}
+run-name: >-
+  ${{ github.event_name == 'schedule' &&
+      format('kd/core/nightly/{0}/{1}', github.run_id, github.run_attempt) ||
+      format('kd/{0}/{1}/{2}/{3}', inputs.concern, inputs.purpose, inputs.request_id, inputs.request_digest) }}
 on:
   workflow_dispatch:
     inputs:
@@ -43,13 +46,51 @@ on:
         required: true
         type: string
         description: Bounded request field
+  schedule:
+    - cron: '17 2 * * *'
 permissions: {}
-cache-mode: none
+env:
+  UNIT_INPUTS: ${{ toJSON(inputs) }}
+  UNIT_CONCERN: ${{ github.event_name == 'schedule' && 'core' || inputs.concern }}
 concurrency:
-  group: kd-${{ inputs.concern }}-${{ inputs.purpose }}
-  cancel-in-progress: true
+  group: >-
+    ${{ github.event_name == 'schedule' && 'unit-core-nightly' ||
+        format('kd-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: false
 jobs:
+  release-freeze:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' &&
+          (vars.UNIT_RELEASE_FREEZE != '' && vars.UNIT_RELEASE_FREEZE != 'false') &&
+          !(github.ref == 'refs/heads/main' && inputs.purpose == 'admission' &&
+            (inputs.mode == 'candidate' ||
+             (inputs.concern == 'core' && inputs.mode == 'full' &&
+              inputs.platforms == 'all' && inputs.selector == 'all' &&
+              vars.UNIT_RELEASE_SHA != '' && inputs.source_sha == vars.UNIT_RELEASE_SHA))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Block non-release dispatch during release freeze
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "RELEASE_FREEZE_ACTIVE"
+          exit 1
+
   validate:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' &&
+          !((vars.UNIT_RELEASE_FREEZE != '' && vars.UNIT_RELEASE_FREEZE != 'false') &&
+            !(github.ref == 'refs/heads/main' && inputs.purpose == 'admission' &&
+              (inputs.mode == 'candidate' ||
+               (inputs.concern == 'core' && inputs.mode == 'full' &&
+                inputs.platforms == 'all' && inputs.selector == 'all' &&
+                vars.UNIT_RELEASE_SHA != '' && inputs.source_sha == vars.UNIT_RELEASE_SHA)))) &&
+          !(((inputs.concern == 'core' && github.ref == 'refs/heads/main') ||
+             (inputs.concern == 'canary' && github.ref ==
+              'refs/heads/experiment/ci-unit-l9-1203')) &&
+            inputs.mode == 'full' && inputs.purpose == 'admission') }}
     permissions:
       actions: read
     uses: keeldock-platform/ci-kit/.github/workflows/validate.yml@fbb9cebaa6eb0b8605fd6a08fb8b8d86d3134303
@@ -99,3 +140,420 @@ jobs:
       SOURCE_READ_30: ${{ secrets.SOURCE_READ_30 }}
       SOURCE_READ_31: ${{ secrets.SOURCE_READ_31 }}
       SOURCE_READ_32: ${{ secrets.SOURCE_READ_32 }}
+  preflight:
+    if: >-
+      ${{ (github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
+           vars.UNIT_NIGHTLY_ENABLED != 'false') ||
+          (github.event_name == 'workflow_dispatch' &&
+           !((vars.UNIT_RELEASE_FREEZE != '' && vars.UNIT_RELEASE_FREEZE != 'false') &&
+             !(github.ref == 'refs/heads/main' && inputs.purpose == 'admission' &&
+               inputs.concern == 'core' && inputs.mode == 'full' &&
+               inputs.platforms == 'all' && inputs.selector == 'all' &&
+               vars.UNIT_RELEASE_SHA != '' && inputs.source_sha == vars.UNIT_RELEASE_SHA)) &&
+           ((inputs.concern == 'core' && github.ref == 'refs/heads/main') ||
+            (inputs.concern == 'canary' && github.ref ==
+             'refs/heads/experiment/ci-unit-l9-1203')) &&
+           inputs.mode == 'full' && inputs.purpose == 'admission') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' || 'source-read-core' }}
+    steps:
+      - name: Check reviewed control before setup
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ github.event_name == 'schedule' && vars.UNIT_SOURCE_SHA || inputs.source_sha }}
+          BASE_SHA: ${{ github.event_name == 'schedule' && vars.UNIT_BASE_SHA || inputs.base_sha }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+          UNIT_NIGHTLY_ENABLED: ${{ vars.UNIT_NIGHTLY_ENABLED }}
+          UNIT_RELEASE_FREEZE: ${{ vars.UNIT_RELEASE_FREEZE }}
+          UNIT_RELEASE_SHA: ${{ vars.UNIT_RELEASE_SHA }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == keeldock-platform/platform-ci ]]
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF:$UNIT_CONCERN" in
+            workflow_dispatch:refs/heads/main:core) ;;
+            workflow_dispatch:refs/heads/experiment/ci-unit-l9-1203:canary) ;;
+            schedule:refs/heads/main:core) [[ "${UNIT_NIGHTLY_ENABLED:-true}" != false ]] ;;
+            *) exit 1 ;;
+          esac
+          [[ -n "$REVIEWED_CONTROL_SHA" && "$GITHUB_SHA" == "$REVIEWED_CONTROL_SHA" ]]
+          [[ -n "$REVIEWED_ACTOR" && "$GITHUB_ACTOR" == "$REVIEWED_ACTOR" ]]
+          [[ "$GITHUB_TRIGGERING_ACTOR" == "$REVIEWED_ACTOR" ]]
+          [[ "${RUNNER_DEBUG:-0}" != 1 ]]
+          [[ -n "$REVIEWED_SOURCE_SHA" && "$SOURCE_SHA" == "$REVIEWED_SOURCE_SHA" ]]
+          [[ -n "$REVIEWED_BASE_SHA" && "$BASE_SHA" == "$REVIEWED_BASE_SHA" ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Run trusted preflight owner
+        id: route
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ github.event_name == 'schedule' && vars.UNIT_SOURCE_SHA || inputs.source_sha }}
+          BASE_SHA: ${{ github.event_name == 'schedule' && vars.UNIT_BASE_SHA || inputs.base_sha }}
+          UNIT_NEEDS: ${{ toJSON(needs) }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+          UNIT_NIGHTLY_ENABLED: ${{ vars.UNIT_NIGHTLY_ENABLED }}
+          UNIT_RELEASE_FREEZE: ${{ vars.UNIT_RELEASE_FREEZE }}
+          UNIT_RELEASE_SHA: ${{ vars.UNIT_RELEASE_SHA }}
+        run: python -B -m kit.ci.unit_route.cli preflight
+      - name: Upload owner-encrypted result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: diagnostic-preflight-${{ github.run_attempt }}
+          path: unit-output/diagnostics.age
+          if-no-files-found: error
+          retention-days: 7
+
+  plan:
+    needs: [preflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' || 'source-read-core' }}
+    outputs:
+      shared: ${{ steps.route.outputs.shared }}
+      execute: ${{ steps.route.outputs.execute }}
+      manifest_sha256: ${{ steps.route.outputs.manifest_sha256 }}
+      source_sha: ${{ steps.route.outputs.source_sha }}
+      base_sha: ${{ steps.route.outputs.base_sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Run trusted plan owner
+        id: route
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ github.event_name == 'schedule' && vars.UNIT_SOURCE_SHA || inputs.source_sha }}
+          BASE_SHA: ${{ github.event_name == 'schedule' && vars.UNIT_BASE_SHA || inputs.base_sha }}
+          UNIT_NEEDS: ${{ toJSON(needs) }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+          UNIT_NIGHTLY_ENABLED: ${{ vars.UNIT_NIGHTLY_ENABLED }}
+          UNIT_RELEASE_FREEZE: ${{ vars.UNIT_RELEASE_FREEZE }}
+          UNIT_RELEASE_SHA: ${{ vars.UNIT_RELEASE_SHA }}
+          SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
+          SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
+        run: python -B -m kit.ci.unit_route.cli plan
+      - name: Upload owner-encrypted result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: diagnostic-plan-${{ github.run_attempt }}
+          path: unit-output/diagnostics.age
+          if-no-files-found: error
+          retention-days: 7
+
+  shared:
+    needs: [preflight, plan]
+    name: unit-${{ matrix.work.slot }}
+    strategy:
+      fail-fast: ${{ inputs.concern != 'canary' }}
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.shared) }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: ${{ matrix.timeout }}
+    env:
+      VALIDATION_MACHINE: ${{ matrix.work.venue }}
+    permissions:
+      contents: read
+    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' ||
+      (vars.CORE_SEED_ENABLED == 'true' && 'core-seed-cache-restore' || 'source-read-core') }}
+    steps:
+      - name: Prepare source-free container tools
+        if: matrix.container != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          log="$RUNNER_TEMP/unit-bootstrap.log"
+          status=0
+          {
+          case "$VALIDATION_MACHINE" in
+            fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel ;;
+            arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl ;;
+            debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config ;;
+            opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel ;;
+            *) exit 1 ;;
+          esac
+          } > "$log" 2>&1 || status=$?
+          # Package-manager output holds no source or secret; keep it as job evidence.
+          tail -n 30 "$log"
+          test "$status" -eq 0
+          # The route and seed entries run as `python`; only the Arch image provides it.
+          command -v python >/dev/null || ln -s "$(command -v python3)" /usr/local/bin/python
+          # The signature policy requires OS-installed git and ssh-keygen under /usr/bin.
+          test -x /usr/bin/git && test -x /usr/bin/ssh-keygen
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Prepare admitted opaque seed slot
+        id: seed
+        shell: bash
+        env:
+          CORE_SEED_CURRENT_POLICY: ${{ vars.CORE_SEED_CURRENT_POLICY }}
+          CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
+          CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
+          REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_RESTORE_CONTROL_SHA }}
+          REVIEWED_SEED_RUN_ID: ${{ vars.CORE_SEED_RESTORE_RUN_ID }}
+        run: python -B -m kit.cache.seed.runtime
+      - name: Restore two opaque files only
+        id: seed-cache
+        if: steps.seed.outputs.eligible == 'true'
+        uses: actions/cache/restore@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: ${{ runner.temp }}/unit-seed/opaque
+          key: ${{ steps.seed.outputs.key }}
+          enableCrossOsArchive: false
+          restore-keys: ''
+      - name: Run trusted shared owner
+        id: route
+        shell: bash
+        env:
+          CORE_SEED_AGE_IDENTITY: ${{ secrets.CORE_SEED_AGE_IDENTITY }}
+          CORE_SEED_CURRENT_POLICY: ${{ vars.CORE_SEED_CURRENT_POLICY }}
+          CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
+          CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
+          SEED_MATCHED_KEY: ${{ steps.seed-cache.outputs.cache-matched-key }}
+          SEED_CACHE_OUTCOME: ${{ steps.seed-cache.outcome }}
+          REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_RESTORE_CONTROL_SHA }}
+          REVIEWED_SEED_RUN_ID: ${{ vars.CORE_SEED_RESTORE_RUN_ID }}
+          SOURCE_SHA: ${{ github.event_name == 'schedule' && vars.UNIT_SOURCE_SHA || inputs.source_sha }}
+          BASE_SHA: ${{ github.event_name == 'schedule' && vars.UNIT_BASE_SHA || inputs.base_sha }}
+          UNIT_NEEDS: ${{ toJSON(needs) }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+          UNIT_NIGHTLY_ENABLED: ${{ vars.UNIT_NIGHTLY_ENABLED }}
+          UNIT_RELEASE_FREEZE: ${{ vars.UNIT_RELEASE_FREEZE }}
+          UNIT_RELEASE_SHA: ${{ vars.UNIT_RELEASE_SHA }}
+          SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
+          SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
+          UNIT_ROW: ${{ toJSON(matrix.work) }}
+          UNIT_MANIFEST_SHA256: ${{ needs.plan.outputs.manifest_sha256 }}
+        run: python -B -m kit.ci.unit_route.cli shared
+      - name: Upload owner-encrypted result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unit-${{ matrix.work.slot }}-${{ github.run_attempt }}
+          path: unit-output/diagnostics.age
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish successful opaque receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: receipt-${{ matrix.work.slot }}-${{ github.run_attempt }}
+          path: unit-output/receipt.json
+          if-no-files-found: error
+          retention-days: 7
+
+  execute:
+    needs: [preflight, plan, shared]
+    name: unit-${{ matrix.work.slot }}
+    strategy:
+      fail-fast: ${{ inputs.concern != 'canary' }}
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.execute) }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: ${{ matrix.timeout }}
+    env:
+      VALIDATION_MACHINE: ${{ matrix.work.venue }}
+    permissions:
+      contents: read
+    environment: ${{ inputs.concern == 'canary' && 'source-read-canary' ||
+      (vars.CORE_SEED_ENABLED == 'true' && 'core-seed-cache-restore' || 'source-read-core') }}
+    steps:
+      - name: Prepare source-free container tools
+        if: matrix.container != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          log="$RUNNER_TEMP/unit-bootstrap.log"
+          status=0
+          {
+          case "$VALIDATION_MACHINE" in
+            fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel ;;
+            arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl ;;
+            debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config ;;
+            opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel ;;
+            *) exit 1 ;;
+          esac
+          } > "$log" 2>&1 || status=$?
+          # Package-manager output holds no source or secret; keep it as job evidence.
+          tail -n 30 "$log"
+          test "$status" -eq 0
+          # The route and seed entries run as `python`; only the Arch image provides it.
+          command -v python >/dev/null || ln -s "$(command -v python3)" /usr/local/bin/python
+          # The signature policy requires OS-installed git and ssh-keygen under /usr/bin.
+          test -x /usr/bin/git && test -x /usr/bin/ssh-keygen
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - name: Prepare admitted opaque seed slot
+        id: seed
+        shell: bash
+        env:
+          CORE_SEED_CURRENT_POLICY: ${{ vars.CORE_SEED_CURRENT_POLICY }}
+          CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
+          CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
+          REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_RESTORE_CONTROL_SHA }}
+          REVIEWED_SEED_RUN_ID: ${{ vars.CORE_SEED_RESTORE_RUN_ID }}
+        run: python -B -m kit.cache.seed.runtime
+      - name: Restore two opaque files only
+        id: seed-cache
+        if: steps.seed.outputs.eligible == 'true'
+        uses: actions/cache/restore@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: ${{ runner.temp }}/unit-seed/opaque
+          key: ${{ steps.seed.outputs.key }}
+          enableCrossOsArchive: false
+          restore-keys: ''
+      - name: Run trusted execute owner
+        id: route
+        shell: bash
+        env:
+          CORE_SEED_AGE_IDENTITY: ${{ secrets.CORE_SEED_AGE_IDENTITY }}
+          CORE_SEED_CURRENT_POLICY: ${{ vars.CORE_SEED_CURRENT_POLICY }}
+          CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
+          CORE_SEED_IDENTITY: ${{ secrets.CORE_SEED_IDENTITY }}
+          SEED_MATCHED_KEY: ${{ steps.seed-cache.outputs.cache-matched-key }}
+          SEED_CACHE_OUTCOME: ${{ steps.seed-cache.outcome }}
+          REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_RESTORE_CONTROL_SHA }}
+          REVIEWED_SEED_RUN_ID: ${{ vars.CORE_SEED_RESTORE_RUN_ID }}
+          SOURCE_SHA: ${{ github.event_name == 'schedule' && vars.UNIT_SOURCE_SHA || inputs.source_sha }}
+          BASE_SHA: ${{ github.event_name == 'schedule' && vars.UNIT_BASE_SHA || inputs.base_sha }}
+          UNIT_NEEDS: ${{ toJSON(needs) }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+          UNIT_NIGHTLY_ENABLED: ${{ vars.UNIT_NIGHTLY_ENABLED }}
+          UNIT_RELEASE_FREEZE: ${{ vars.UNIT_RELEASE_FREEZE }}
+          UNIT_RELEASE_SHA: ${{ vars.UNIT_RELEASE_SHA }}
+          SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
+          SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
+          UNIT_ROW: ${{ toJSON(matrix.work) }}
+          UNIT_MANIFEST_SHA256: ${{ needs.plan.outputs.manifest_sha256 }}
+        run: python -B -m kit.ci.unit_route.cli execute
+      - name: Upload owner-encrypted result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unit-${{ matrix.work.slot }}-${{ github.run_attempt }}
+          path: unit-output/diagnostics.age
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish successful opaque receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: receipt-${{ matrix.work.slot }}-${{ github.run_attempt }}
+          path: unit-output/receipt.json
+          if-no-files-found: error
+          retention-days: 7
+
+  rollup:
+    needs: [preflight, plan, shared, execute]
+    if: ${{ always() && needs.preflight.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: receipt-*
+          path: unit-receipts
+          merge-multiple: false
+      - name: Require every current opaque slot exactly once
+        env:
+          SOURCE_SHA: ${{ github.event_name == 'schedule' && needs.plan.outputs.source_sha || inputs.source_sha }}
+          BASE_SHA: ${{ github.event_name == 'schedule' && needs.plan.outputs.base_sha || inputs.base_sha }}
+          UNIT_NEEDS: ${{ toJSON(needs) }}
+          REVIEWED_CONTROL_SHA: ${{ vars.UNIT_CONTROL_SHA }}
+          REVIEWED_SOURCE_SHA: ${{ vars.UNIT_SOURCE_SHA }}
+          REVIEWED_BASE_SHA: ${{ vars.UNIT_BASE_SHA }}
+          REVIEWED_SOURCE_MAP_SHA256: ${{ vars.UNIT_SOURCE_MAP_SHA256 }}
+          REVIEWED_WORKFLOW_ID: ${{ vars.UNIT_WORKFLOW_ID }}
+          REVIEWED_ACTOR: ${{ vars.UNIT_ACTOR }}
+        run: python -B -m kit.ci.unit_route.audit
+      - name: Dispose public receipt copies
+        if: ${{ always() }}
+        run: rm -rf -- unit-receipts
+

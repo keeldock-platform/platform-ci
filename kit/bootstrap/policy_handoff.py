@@ -22,7 +22,7 @@ WORKFLOW_SHA256 = {
 }
 CANDIDATE_WORKFLOWS = (
     (
-        ".github/workflows/windows-handoff-synthetic.yml",
+        ".github/workflows/windows-confinement-diagnostic.yml",
         "windows-handoff-synthetic",
         "handoff-workflow-too-large",
     ),

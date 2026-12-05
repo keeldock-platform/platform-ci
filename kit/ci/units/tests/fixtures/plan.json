@@ -1,0 +1,34 @@
+{
+  "Selected": [
+    {
+      "ID": "sample-unit@linux-debian",
+      "Unit": "sample",
+      "Check": "unit",
+      "Platform": "linux-debian",
+      "Variant": "",
+      "Shard": "",
+      "Commands": [{"cwd": "sample", "argv": ["node", "test.mjs"]}],
+      "Tests": []
+    }
+  ],
+  "Packs": [
+    {
+      "Platform": "linux-debian",
+      "Units": [
+        {
+          "ID": "sample-unit@linux-debian",
+          "Unit": "sample",
+          "Check": "unit",
+          "Platform": "linux-debian",
+          "Variant": "",
+          "Shard": "",
+          "Commands": [{"cwd": "sample", "argv": ["node", "test.mjs"]}],
+          "Tests": []
+        }
+      ]
+    }
+  ],
+  "Seeds": ["sample"],
+  "Reasons": ["synthetic exact-unit feedback"],
+  "FullFallback": false
+}

@@ -151,9 +151,13 @@ class Capture:
         self.records.append(record)
         with out.open("xb") as stdout, err.open("xb") as stderr:
             allowed = {"PATH", "CARGO_HOME", "CARGO_NET_OFFLINE", "PLAYWRIGHT_BROWSERS_PATH",
-                       "KEELDOCK_POLICY_TEST_ROOT"}
+                       "KEELDOCK_POLICY_TEST_ROOT", "ANDROID_SERIAL", "ANDROID_HOME",
+                       "ANDROID_SDK_ROOT", "KD_CI_SIMULATOR_UDID",
+                       "DESIGN_CONTRACT_EVIDENCE_ROOT", "DESIGN_CONTRACT_BASE_URL_OVERRIDE"}
             assert set(self.environment) <= allowed
             assert self.environment["KEELDOCK_POLICY_TEST_ROOT"] == str(self.test_root)
+            evidence = self.environment.get("DESIGN_CONTRACT_EVIDENCE_ROOT")
+            assert not evidence or Path(evidence).resolve().is_relative_to(self.test_root.resolve())
             assert "CARGO_NET_OFFLINE" not in self.environment or self.environment["CARGO_NET_OFFLINE"] == "true"
             owned = process_ownership.start(argv, cwd=cwd, env=dict(clean_environment(), **self.environment),
                                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

@@ -591,7 +591,7 @@ class BranchPromotionTests(unittest.TestCase):
         self.assertFalse(_powershell_gate_allows(restricted_shell, "refs/heads/fix/pr1-contract"))
         self.assertTrue(_powershell_gate_allows(broad_shell, "refs/pull/8/merge"))
 
-        synthetic_path = ROOT / ".github/workflows/devlane-synthetic.yml"
+        synthetic_path = ROOT / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
         synthetic_gate = _workflow_python_dispatch_expression(synthetic_path, "devlane-synthetic")
         restricted_python = _mutate_python_ref_pattern(synthetic_gate, r"refs/heads/(develop|uat|main)")
         broad_python = _mutate_python_ref_pattern(synthetic_gate, r".*")

@@ -571,7 +571,7 @@ def audit_fixture():
         "run_id": int(RUN_ID),
         "run_attempt": int(RUN_ATTEMPT),
         "head_sha": CONTROL_SHA,
-        "name": "macos-public-surface-audit",
+        "name": "macos-capability--macos-public-surface-audit",
         "status": "in_progress",
         "conclusion": "success",
         "check_run_url": other_check_url,

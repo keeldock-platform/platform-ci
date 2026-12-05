@@ -32,13 +32,14 @@ def main():
         workflow_text = workflow_payload.decode("utf-8")
         validate_workflow_text(workflow_text, pool)
         if pool == "platform":
-            macos_workflow_path = root / ".github/workflows/macos-capability.yml"
+            macos_workflow_path = root / ".github/workflows/windows-confinement-diagnostic.yml"
             with macos_workflow_path.open("rb") as source:
                 macos_payload = source.read(262145)
             if len(macos_payload) > 262144:
                 raise PolicyError("macos-workflow-too-large")
             validate_workflow_text(macos_payload.decode("utf-8"), pool, "macos-capability")
-            reviewed_macos_workflow_path = root / ".github/workflows/macos-reviewed-build.yml"
+            reviewed_macos_workflow_path = (
+                root / ".github/workflows/windows-confinement-diagnostic.yml")
             with reviewed_macos_workflow_path.open("rb") as source:
                 reviewed_macos_payload = source.read(262145)
             if len(reviewed_macos_payload) > 262144:
@@ -46,14 +47,15 @@ def main():
             validate_workflow_text(
                 reviewed_macos_payload.decode("utf-8"), pool, "macos-reviewed-build"
             )
-            macos_cache_workflow_path = root / ".github/workflows/macos-cache-proof.yml"
+            macos_cache_workflow_path = (
+                root / ".github/workflows/windows-confinement-diagnostic.yml")
             with macos_cache_workflow_path.open("rb") as source:
                 macos_cache_payload = source.read(262145)
             if len(macos_cache_payload) > 262144:
                 raise PolicyError("macos-cache-workflow-too-large")
             validate_workflow_text(macos_cache_payload.decode("utf-8"), pool, "macos-cache-proof")
             for path, workflow_kind in (
-                (".github/workflows/attestation-probe.yml", "attestation-probe"),
+                (".github/workflows/windows-confinement-diagnostic.yml", "attestation-probe"),
                 (".github/workflows/macos-source-reader-preflight.yml", "macos-source-reader"),
                 (".github/workflows/macos-rules-reader-preflight.yml", "macos-rules-source-reader"),
                 (".github/workflows/macos-rules-bootstrap.yml", "macos-rules-bootstrap"),

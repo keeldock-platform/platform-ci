@@ -55,7 +55,7 @@ REQUIRED_REPOSITORY = "keeldock-platform/platform-ci"
 REQUIRED_EVENT = "workflow_dispatch"
 REQUIRED_REF = "refs/heads/main"
 REQUIRED_RUNNER_ENVIRONMENT = "github-hosted"
-WORKFLOW_PATH = ".github/workflows/baselines-prepare.yml"
+WORKFLOW_PATH = ".github/workflows/windows-confinement-diagnostic.yml"
 WORKFLOWS_DIRECTORY = ".github/workflows"
 
 SHA1_RE = re.compile(r"[0-9a-f]{40}\Z")
@@ -518,6 +518,10 @@ def validate_job_permissions(root):
     lane_text = read_text_file(
         os.path.join(str(root), *WORKFLOW_PATH.split("/")), "workflow_unavailable"
     )
+    try:
+        lane_text = load_policy().diagnostic_catalog.recover(lane_text, "baselines-prepare")
+    except (ValueError, OSError, KeyError):
+        raise BaselinesRefusal("workflow_unavailable") from None
     return validate_lane_controls(lane_text)
 
 

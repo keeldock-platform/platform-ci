@@ -327,7 +327,7 @@ WORKFLOW_TEMPLATES = {
 WORKFLOW_SHA256 = {}
 CANDIDATE_WORKFLOWS = (
     (
-        ".github/workflows/windows-native-preflight.yml",
+        ".github/workflows/windows-confinement-diagnostic.yml",
         "windows-native-preflight",
         "windows-workflow-too-large",
     ),
@@ -342,7 +342,7 @@ CANDIDATE_WORKFLOWS = (
         "windows-confinement-diagnostic-workflow-too-large",
     ),
     (
-        ".github/workflows/capsule-vectors.yml",
+        ".github/workflows/windows-confinement-diagnostic.yml",
         "capsule-vectors",
         "capsule-vectors-workflow-too-large",
     ),

@@ -1,0 +1,81 @@
+name: Core dependency seed
+run-name: seed/${{ github.run_id }}/${{ github.run_attempt }}
+on:
+  workflow_dispatch:
+    inputs:
+      recipe_id:
+        description: Admitted opaque recipe identifier
+        type: string
+        required: true
+permissions: {}
+concurrency:
+  group: seed-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
+jobs:
+  package-seed:
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      vars.CORE_SEED_ENABLED == 'true'
+    runs-on: ${{ vars.CORE_SEED_RUNNER || 'windows-2025' }}
+    environment: core-seed-cache-produce
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.1'
+          check-latest: false
+          package-manager-cache: false
+      - name: Produce source-free authenticated seed
+        id: seed
+        shell: bash
+        env:
+          SEED_VENUE: ${{ vars.CORE_SEED_VENUE }}
+          SEED_RECIPE_ID: ${{ inputs.recipe_id }}
+          REVIEWED_SEED_RECIPE_ID: ${{ vars.CORE_SEED_RECIPE_ID }}
+          REVIEWED_SEED_CONTROL_SHA: ${{ vars.CORE_SEED_PRODUCE_CONTROL_SHA }}
+          REVIEWED_SEED_RUN_ID: ${{ vars.CORE_SEED_PRODUCE_RUN_ID }}
+          CORE_SEED_RECIPE: ${{ secrets.CORE_SEED_RECIPE }}
+          CORE_SEED_SIGNING_KEY: ${{ secrets.CORE_SEED_SIGNING_KEY }}
+          CORE_SEED_AGE_RECIPIENT: ${{ secrets.CORE_SEED_AGE_RECIPIENT }}
+          CORE_SEED_CURRENT_POLICY: ${{ vars.CORE_SEED_CURRENT_POLICY }}
+          CORE_SEED_KEY_HMAC: ${{ secrets.CORE_SEED_KEY_HMAC }}
+        run: python -B -m kit.cache.seed.producer
+      - name: Save only opaque ciphertext and signature
+        uses: actions/cache/save@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: ${{ runner.temp }}/seed-producer/opaque
+          key: ${{ steps.seed.outputs.key }}
+          enableCrossOsArchive: false
+      - name: Publish proposed pointer for owner review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: seed-pointer-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/seed-producer/pointer.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish encrypted diagnostics only
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: seed-diagnostic-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/seed-producer/upload/diagnostics.age
+          if-no-files-found: error
+          retention-days: 7
+      - name: Dispose runner copies
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          python -c 'import os,shutil; from pathlib import Path
+          p = Path(os.environ["RUNNER_TEMP"]) / "seed-producer"
+          if p.exists(): shutil.rmtree(p)'

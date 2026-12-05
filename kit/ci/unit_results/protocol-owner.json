@@ -1,0 +1,7 @@
+{
+  "repository": "keeldock-platform/ci-kit",
+  "kit_sha": "6970cf7bb1f06770ea610da4b192318038b43c88",
+  "base_sha": "7c1b0351ca49e6ec7a371ba65b75095edcfb5f72",
+  "result_protocol": "internal/protocol/result.go",
+  "result_schema": "schemas/result-v1.json"
+}

@@ -39,6 +39,21 @@ def tool_paths(state):
             "node": tools / "node", "browsers": tools / ("playwright-" + PLAYWRIGHT)}
 
 
+def install_browsers(capture, state, control_root, paths):
+    """Locked Playwright CLI and its three browsers, installed before any source exists."""
+    before = dict(capture.environment)
+    (paths["node"] / "package.json").write_text(json.dumps(node_package()), encoding="utf-8")
+    shutil.copyfile(control_root / "ci/three-platform-node-lock.json", paths["node"] / "package-lock.json")
+    capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], paths["node"], timeout=300)
+    try:
+        capture.environment.update(PLAYWRIGHT_BROWSERS_PATH=str(paths["browsers"]))
+        apt_downloads.browsers(capture, state,
+                              paths["node"] / "node_modules/@playwright/test/cli.js",
+                              paths["browsers"])
+    finally:
+        capture.environment = dict(before)
+
+
 def provision(capture, state, control_root, environment):
     assert environment.get("RUNNER_OS") == "Linux"
     assert not any(environment.get(key) for key in ("SOURCE_READ_01", "SOURCE_MAP", "SOURCE_READER_TOKEN"))
@@ -60,16 +75,7 @@ def provision(capture, state, control_root, environment):
     finally:
         capture.environment = dict(before)
     assert capture.run([str(paths["bindgen"] / "bin/wasm-bindgen"), "--version"], state).strip() == ("wasm-bindgen " + BINDGEN).encode()
-    (paths["node"] / "package.json").write_text(json.dumps(node_package()), encoding="utf-8")
-    shutil.copyfile(control_root / "ci/three-platform-node-lock.json", paths["node"] / "package-lock.json")
-    capture.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], paths["node"], timeout=300)
-    try:
-        capture.environment.update(PLAYWRIGHT_BROWSERS_PATH=str(paths["browsers"]))
-        apt_downloads.browsers(capture, state,
-                              paths["node"] / "node_modules/@playwright/test/cli.js",
-                              paths["browsers"])
-    finally:
-        capture.environment = dict(before)
+    install_browsers(capture, state, control_root, paths)
     with (state / "linux-provision.receipt").open("xb") as output:
         output.write(expected)
 

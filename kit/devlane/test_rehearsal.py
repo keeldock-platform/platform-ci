@@ -690,7 +690,10 @@ class ProcedureDocumentTests(unittest.TestCase):
 
     def test_the_synthetic_workflow_names_match_the_coordinator_environment(self):
         encrypted = (self.root / ".github/workflows/devlane-encrypted.yml").read_text(encoding="utf-8")
-        synthetic = (self.root / ".github/workflows/devlane-synthetic.yml").read_text(encoding="utf-8")
+        synthetic = ((
+            self.root
+            / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+        )).read_text(encoding="utf-8")
         self.assertIn("environment: " + coordinator.DECRYPT_ENVIRONMENT, encrypted)
         self.assertIn(coordinator.SECRET_NAME, encrypted)
         self.assertIn(coordinator.DECRYPT_STEP, encrypted)
@@ -702,7 +705,7 @@ class ProcedureDocumentTests(unittest.TestCase):
             self.root / ".github/workflows/devlane-encrypted.yml",
         )[coordinator.RUN_JOB_NAME]["steps"]
         synthetic_steps = coordinator.public_audit.parse_workflow(
-            self.root / ".github/workflows/devlane-synthetic.yml",
+            self.root / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml',
         )["devlane-synthetic"]["steps"]
         encrypted_names = [step["name"] for step in encrypted_steps]
         synthetic_names = [step["name"] for step in synthetic_steps]
@@ -1125,7 +1128,10 @@ class ProductionFailureDiagnosticsTests(unittest.TestCase):
                 encoding="ascii",
             )
 
-            workflow = (test_e2e.ROOT / ".github/workflows/devlane-synthetic.yml").read_text(encoding="utf-8")
+            workflow = ((
+                test_e2e.ROOT
+                / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+            )).read_text(encoding="utf-8")
             workflow_lines = workflow.splitlines()
             start = next(index for index, line in enumerate(workflow_lines) if line.strip() == "quiet() {")
             end = next(index for index in range(start + 1, len(workflow_lines))
@@ -1396,7 +1402,10 @@ class ProductionFailureDiagnosticsTests(unittest.TestCase):
                 "sys.argv[1], completed.stdout, 'core-rust'))\n",
                 encoding="ascii",
             )
-            workflow = (test_e2e.ROOT / ".github/workflows/devlane-synthetic.yml").read_text(encoding="utf-8")
+            workflow = ((
+                test_e2e.ROOT
+                / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+            )).read_text(encoding="utf-8")
             workflow_lines = workflow.splitlines()
             start = next(index for index, line in enumerate(workflow_lines) if line.strip() == "quiet() {")
             end = next(index for index in range(start + 1, len(workflow_lines))
@@ -1586,7 +1595,10 @@ class ProductionFailureDiagnosticsTests(unittest.TestCase):
                 "raise SystemExit(0)\n",
                 encoding="ascii",
             )
-            workflow = (test_e2e.ROOT / ".github/workflows/devlane-synthetic.yml").read_text(encoding="utf-8")
+            workflow = ((
+                test_e2e.ROOT
+                / 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'
+            )).read_text(encoding="utf-8")
             workflow_lines = workflow.splitlines()
             start = next(index for index, line in enumerate(workflow_lines) if line.strip() == "quiet() {")
             end = next(index for index in range(start + 1, len(workflow_lines))

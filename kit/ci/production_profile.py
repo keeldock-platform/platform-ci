@@ -13,10 +13,30 @@ MAX_BROWSER_RESULT_BYTES = 8 * 1024 * 1024
 REQUIRED_BROWSER_PROJECTS = frozenset(("chromium", "firefox", "webkit"))
 
 
-def browser_results(output, started, ended):
+def _browser_projects(projects, selected):
+    assert type(projects) is list and (1 if selected else 3) <= len(projects) <= 64
+    identities, names, passed = {}, set(), {}
+    for project in projects:
+        assert type(project) is dict
+        identity, name = project["id"], project["name"]
+        assert type(identity) is str and identity and identity not in identities
+        assert type(name) is str and name and name not in names
+        identities[identity], passed[identity] = name, 0
+        names.add(name)
+    if selected is None:
+        assert REQUIRED_BROWSER_PROJECTS <= names
+    else:
+        assert names == {selected}
+    return identities, passed
+
+
+def browser_results(output, started, ended, selected_project=None):
     """Validate current JSON-reporter results, not a console summary or old file."""
     assert type(output) is bytes and 0 < len(output) <= MAX_BROWSER_RESULT_BYTES
     assert math.isfinite(started) and math.isfinite(ended) and ended >= started
+    if selected_project is not None:
+        assert (type(selected_project) is str and 0 < len(selected_project) <= 128
+                and all(ord(char) >= 32 for char in selected_project))
 
     def unique(pairs):
         result = {}
@@ -46,17 +66,7 @@ def browser_results(output, started, ended):
         for key in ("expected", "skipped", "unexpected", "flaky"):
             assert type(stats[key]) is int and stats[key] >= 0
         assert stats["unexpected"] == stats["flaky"] == 0
-        projects = config["projects"]
-        assert type(projects) is list and 3 <= len(projects) <= 64
-        identities, names, passed = {}, set(), {}
-        for project in projects:
-            assert type(project) is dict
-            identity, name = project["id"], project["name"]
-            assert type(identity) is str and identity and identity not in identities
-            assert type(name) is str and name and name not in names
-            identities[identity], passed[identity] = name, 0
-            names.add(name)
-        assert REQUIRED_BROWSER_PROJECTS <= names
+        identities, passed = _browser_projects(config["projects"], selected_project)
         assert type(report["suites"]) is list
         pending = [(suite, 0) for suite in report["suites"]]
         suite_count = test_count = skipped = 0
@@ -78,10 +88,15 @@ def browser_results(output, started, ended):
                     assert test["status"] in ("expected", "skipped")
                     results = test["results"]
                     assert type(results) is list and len(results) <= 100
+                    if selected_project is not None:
+                        assert len(results) == 1
                     executed = False
                     for result in results:
                         assert type(result) is dict and result["status"] in ("passed", "skipped")
                         assert result["errors"] == [] and result.get("error") is None
+                        if selected_project is not None:
+                            assert type(result.get("retry", 0)) is int
+                            assert result.get("retry", 0) == 0
                         timestamp(result["startTime"])
                         executed |= result["status"] == "passed"
                     if executed:

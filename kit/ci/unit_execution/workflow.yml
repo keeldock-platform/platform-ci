@@ -1,0 +1,240 @@
+name: unit-execution-fixtures
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: unit-execution-fixtures-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+          CONTROL_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          [[ "$CONTROL_REPOSITORY" == 'keeldock-platform/platform-ci' ]] || exit 1
+          git init -q .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${CONTROL_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]] || exit 1
+      - name: Check source-free contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s kit/ci/units/tests -p 'test_*.py'
+          python3 -B -m unittest discover -s kit/ci/callers/tests -p 'test_*.py'
+  plan:
+    needs: preflight
+    if: ${{ needs.preflight.result == 'success' }}
+    outputs:
+      has_native: ${{ steps.rows.outputs.has_native }}
+      has_portable: ${{ steps.rows.outputs.has_portable }}
+      has_browser: ${{ steps.rows.outputs.has_browser }}
+      native_matrix: ${{ steps.rows.outputs.native_matrix }}
+      portable_matrix: ${{ steps.rows.outputs.portable_matrix }}
+      browser_matrix: ${{ steps.rows.outputs.browser_matrix }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+          CONTROL_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          [[ "$CONTROL_REPOSITORY" == 'keeldock-platform/platform-ci' ]] || exit 1
+          git init -q .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${CONTROL_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]] || exit 1
+      - name: Check immutable manifests and synthetic partition
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s kit/ci/unit_results/tests -p 'test_*.py'
+          python3 -B -m unittest kit.ci.unit_execution.tests.test_composition
+      - name: Emit opaque fixture rows
+        id: rows
+        shell: bash
+        run: python3 -B -m kit.ci.unit_execution.tests.composition "$GITHUB_OUTPUT"
+  shared:
+    needs: [preflight, plan]
+    if: ${{ needs.preflight.result == 'success' && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+          CONTROL_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          [[ "$CONTROL_REPOSITORY" == 'keeldock-platform/platform-ci' ]] || exit 1
+          git init -q .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${CONTROL_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]] || exit 1
+      - name: Check once-only shared policy and lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest kit.ci.unit_execution.tests.test_shared
+          python3 -B -m unittest kit.ci.unit_execution.tests.test_session
+          python3 -B -m unittest discover -s kit/ci/nightly/tests -p 'test_*.py'
+  portable:
+    needs: [preflight, plan, shared]
+    if: ${{ needs.preflight.result == 'success' && needs.plan.result == 'success' &&
+      needs.shared.result == 'success' && needs.plan.outputs.has_portable == 'true' }}
+    strategy:
+      fail-fast: true
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.plan.outputs.portable_matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+          CONTROL_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          [[ "$CONTROL_REPOSITORY" == 'keeldock-platform/platform-ci' ]] || exit 1
+          git init -q .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${CONTROL_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]] || exit 1
+      - name: Check selected portable adapter fixtures
+        shell: bash
+        run: python3 -B -m unittest kit.ci.unit_execution.tests.test_portable
+      - name: Check portable boundary refusals
+        shell: bash
+        run: python3 -B -m unittest kit.ci.unit_execution.tests.test_portable_boundary
+  browser:
+    needs: [preflight, plan, shared]
+    if: ${{ needs.preflight.result == 'success' && needs.plan.result == 'success' &&
+      needs.shared.result == 'success' && needs.plan.outputs.has_browser == 'true' }}
+    strategy:
+      fail-fast: true
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.plan.outputs.browser_matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+          CONTROL_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          [[ "$CONTROL_REPOSITORY" == 'keeldock-platform/platform-ci' ]] || exit 1
+          git init -q .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${CONTROL_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]] || exit 1
+      - name: Check selected browser adapter fixtures
+        shell: bash
+        run: python3 -B -m unittest kit.ci.unit_execution.tests.test_browser
+  native:
+    needs: [preflight, plan, shared]
+    if: ${{ needs.preflight.result == 'success' && needs.plan.result == 'success' &&
+      needs.shared.result == 'success' && needs.plan.outputs.has_native == 'true' }}
+    strategy:
+      fail-fast: true
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.plan.outputs.native_matrix) }}
+    runs-on: ${{ matrix.platform == 'windows-x64' && 'windows-2025' ||
+      matrix.platform == 'macos-arm64' && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch exact public control
+        shell: bash
+        env:
+          CONTROL_SHA: ${{ github.sha }}
+          CONTROL_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$CONTROL_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          [[ "$CONTROL_REPOSITORY" == 'keeldock-platform/platform-ci' ]] || exit 1
+          git init -q .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${CONTROL_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$CONTROL_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$CONTROL_SHA" ]] || exit 1
+      - name: Check selected native adapter fixtures
+        shell: bash
+        run: python3 -B -m unittest kit.ci.unit_execution.tests.test_native
+      - name: Probe real native capture with synthetic commands
+        shell: bash
+        env:
+          FIXTURE_DIRECTORY: ${{ runner.temp }}
+        run: python3 -B -m kit.ci.unit_execution.probe "$FIXTURE_DIRECTORY"
+  final:
+    name: unit-execution-fixture-result
+    needs: [preflight, plan, shared, portable, browser, native]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Require explicit selected jobs and absent-work branches
+        shell: bash
+        env:
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          SHARED_RESULT: ${{ needs.shared.result }}
+          NATIVE_RESULT: ${{ needs.native.result }}
+          PORTABLE_RESULT: ${{ needs.portable.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          HAS_NATIVE: ${{ needs.plan.outputs.has_native }}
+          HAS_PORTABLE: ${{ needs.plan.outputs.has_portable }}
+          HAS_BROWSER: ${{ needs.plan.outputs.has_browser }}
+        run: |
+          set -euo pipefail
+          [[ "$PREFLIGHT_RESULT" == success && "$PLAN_RESULT" == success ]] || exit 1
+          [[ "$SHARED_RESULT" == success ]] || exit 1
+          for kind in NATIVE PORTABLE BROWSER; do
+            flag="HAS_${kind}"
+            result="${kind}_RESULT"
+            if [[ "${!flag}" == true ]]; then
+              [[ "${!result}" == success ]] || exit 1
+            else
+              [[ "${!flag}" == false && "${!result}" == skipped ]] || exit 1
+            fi
+          done

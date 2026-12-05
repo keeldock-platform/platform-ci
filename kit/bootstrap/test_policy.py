@@ -1,3 +1,4 @@
+"""Exact archived enforcer tests; production composition is covered in diagnostics/."""
 import ast
 import hashlib
 import json
@@ -31,7 +32,7 @@ from policy import (
     validate_control_sha,
     validate_policy_document,
     validate_public_result,
-    validate_workflow_text,
+    validate_original_workflow_text as validate_workflow_text,
     verify_git_head,
 )
 import policy
@@ -48,11 +49,26 @@ from test_policy_windows import *
 
 GOOD_SHA = "a" * 40
 PLATFORM_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/public-policy.yml"
-DESKTOP_TAURI_SMOKE_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/desktop-tauri-smoke.yml"
-MACOS_CAPABILITY_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/macos-capability.yml"
-MACOS_REVIEWED_BUILD_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/macos-reviewed-build.yml"
-MACOS_RUST_TOOLCHAIN_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/macos-rust-toolchain-smoke.yml"
-MACOS_CACHE_PROOF_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/macos-cache-proof.yml"
+DESKTOP_TAURI_SMOKE_WORKFLOW = (
+    Path(__file__).resolve().parents[2]
+    / 'kit/ci/workflow_archive/synthetic/desktop-tauri-smoke.yml'
+)
+MACOS_CAPABILITY_WORKFLOW = (
+    Path(__file__).resolve().parents[2]
+    / 'kit/ci/workflow_archive/probes/macos-capability.yml'
+)
+MACOS_REVIEWED_BUILD_WORKFLOW = (
+    Path(__file__).resolve().parents[2]
+    / 'kit/ci/workflow_archive/probes/macos-reviewed-build.yml'
+)
+MACOS_RUST_TOOLCHAIN_WORKFLOW = (
+    Path(__file__).resolve().parents[2]
+    / 'kit/ci/workflow_archive/probes/macos-rust-toolchain-smoke.yml'
+)
+MACOS_CACHE_PROOF_WORKFLOW = (
+    Path(__file__).resolve().parents[2]
+    / 'kit/ci/workflow_archive/probes/macos-cache-proof.yml'
+)
 MACOS_SOURCE_READER_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/macos-source-reader-preflight.yml"
 MACOS_RULES_SOURCE_READER_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/macos-rules-reader-preflight.yml"
 MACOS_RULES_BOOTSTRAP_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/macos-rules-bootstrap.yml"
@@ -137,10 +153,11 @@ class PolicyDocumentTests(unittest.TestCase):
         platform = validate_policy_document({
             "pool": "platform",
             "schema_version": 2,
-            "workflow_allowlist": [".github/workflows/desktop-tauri-smoke.yml"],
+            "workflow_allowlist": ['.github/workflows/windows-confinement-diagnostic.yml'],
         })
         self.assertEqual(platform["pool"], "platform")
-        self.assertEqual(platform["workflow_allowlist"], (".github/workflows/desktop-tauri-smoke.yml",))
+        self.assertEqual(platform["workflow_allowlist"],
+                         ('.github/workflows/windows-confinement-diagnostic.yml',))
         self.assertEqual(
             validate_policy_document({"pool": "connect", "schema_version": 1})["pool"],
             "connect",
@@ -158,7 +175,7 @@ class PolicyDocumentTests(unittest.TestCase):
             {
                 "pool": "platform",
                 "schema_version": 2,
-                "workflow_allowlist": [".github/workflows/desktop-tauri-smoke.yml"] * 2,
+                "workflow_allowlist": ['.github/workflows/windows-confinement-diagnostic.yml'] * 2,
             },
             {"pool": "connect", "schema_version": 1, "workflow_allowlist": []},
         ):
@@ -321,7 +338,10 @@ class WorkflowPolicyTests(unittest.TestCase):
                 self.assertIn(expected, result.stdout + result.stderr)
 
     def test_attestation_probe_requires_exact_reviewed_workflow(self):
-        path = Path(__file__).resolve().parents[2] / ".github/workflows/attestation-probe.yml"
+        path = (
+            Path(__file__).resolve().parents[2]
+            / 'kit/ci/workflow_archive/probes/attestation-probe.yml'
+        )
         workflow = path.read_text(encoding="utf-8")
         self.assertTrue(validate_workflow_text(workflow, "platform", "attestation-probe"))
         self.assertIn("minimal_permissions[windows-2025]=$windowsPermissions", workflow)
@@ -364,7 +384,10 @@ class WorkflowPolicyTests(unittest.TestCase):
                     validate_workflow_text(changed, "platform", "attestation-probe")
 
     def test_existing_attestation_permission_probe_reports_observations_only(self):
-        path = Path(__file__).resolve().parents[2] / ".github/workflows/windows-attestation-permission-probe.yml"
+        path = (
+            Path(__file__).resolve().parents[2]
+            / 'kit/ci/workflow_archive/probes/windows-attestation-permission-probe.yml'
+        )
         workflow = path.read_text(encoding="utf-8")
         self.assertNotIn("probe=profile-selection", workflow)
         for profile in ("common-intersection", "github-guide", "actions-readme"):
@@ -1729,7 +1752,7 @@ class LaneRegistryTests(unittest.TestCase):
             (
                 (".github/workflows/linux-confinement.yml", "linux-confinement", "linux-workflow-too-large"),
                 (
-                    ".github/workflows/linux-confinement-diagnostic.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "linux-confinement-diagnostic",
                     "linux-confinement-diagnostic-workflow-too-large",
                 ),
@@ -1744,7 +1767,7 @@ class LaneRegistryTests(unittest.TestCase):
                     "core-linux-quick-return-workflow-too-large",
                 ),
                 (
-                    ".github/workflows/windows-native-preflight.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "windows-native-preflight",
                     "windows-workflow-too-large",
                 ),
@@ -1754,22 +1777,22 @@ class LaneRegistryTests(unittest.TestCase):
                     "windows-confinement-workflow-too-large",
                 ),
                 (
-                    ".github/workflows/windows-confinement-diagnostic.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "windows-confinement-diagnostic",
                     "windows-confinement-diagnostic-workflow-too-large",
                 ),
                 (
-                    ".github/workflows/capsule-vectors.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "capsule-vectors",
                     "capsule-vectors-workflow-too-large",
                 ),
                 (
-                    ".github/workflows/windows-handoff-synthetic.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "windows-handoff-synthetic",
                     "handoff-workflow-too-large",
                 ),
                 (
-                    ".github/workflows/baselines-prepare.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "baselines-prepare",
                     "baselines-workflow-too-large",
                 ),
@@ -1779,7 +1802,7 @@ class LaneRegistryTests(unittest.TestCase):
                     "devlane-encrypted-workflow-too-large",
                 ),
                 (
-                    ".github/workflows/devlane-synthetic.yml",
+                    '.github/workflows/windows-confinement-diagnostic.yml',
                     "devlane-synthetic",
                     "devlane-synthetic-workflow-too-large",
                 ),
@@ -1803,7 +1826,7 @@ class LaneRegistryTests(unittest.TestCase):
         )
         self.assertIn(
             (
-                ".github/workflows/windows-native-preflight.yml",
+                '.github/workflows/windows-confinement-diagnostic.yml',
                 "windows-native-preflight",
                 "windows-workflow-too-large",
             ),
@@ -1819,7 +1842,7 @@ class LaneRegistryTests(unittest.TestCase):
         )
         self.assertIn(
             (
-                ".github/workflows/capsule-vectors.yml",
+                '.github/workflows/windows-confinement-diagnostic.yml',
                 "capsule-vectors",
                 "capsule-vectors-workflow-too-large",
             ),
@@ -1827,7 +1850,7 @@ class LaneRegistryTests(unittest.TestCase):
         )
         self.assertIn(
             (
-                ".github/workflows/windows-handoff-synthetic.yml",
+                '.github/workflows/windows-confinement-diagnostic.yml',
                 "windows-handoff-synthetic",
                 "handoff-workflow-too-large",
             ),
@@ -1912,7 +1935,7 @@ class LaneRegistryTests(unittest.TestCase):
         self.assertEqual(policy_devlane.WORKFLOW_TEMPLATES, {})
         for kind, relative in (
             ("devlane-encrypted", ".github/workflows/devlane-encrypted.yml"),
-            ("devlane-synthetic", ".github/workflows/devlane-synthetic.yml"),
+            ("devlane-synthetic", 'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml'),
         ):
             with self.subTest(kind=kind):
                 text = (root / relative).read_text(encoding="utf-8")
@@ -1940,12 +1963,13 @@ class LaneRegistryTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         shared_files = {
             "public-policy": ".github/workflows/public-policy.yml",
-            "attestation-probe": ".github/workflows/attestation-probe.yml",
+            "attestation-probe": 'kit/ci/workflow_archive/probes/attestation-probe.yml',
             "node-lock-smoke": ".github/workflows/node-lock-smoke.yml",
-            "macos-capability": ".github/workflows/macos-capability.yml",
-            "macos-reviewed-build": ".github/workflows/macos-reviewed-build.yml",
-            "macos-rust-toolchain-smoke": ".github/workflows/macos-rust-toolchain-smoke.yml",
-            "macos-cache-proof": ".github/workflows/macos-cache-proof.yml",
+            "macos-capability": 'kit/ci/workflow_archive/probes/macos-capability.yml',
+            "macos-reviewed-build": 'kit/ci/workflow_archive/probes/macos-reviewed-build.yml',
+            "macos-rust-toolchain-smoke": (
+                'kit/ci/workflow_archive/probes/macos-rust-toolchain-smoke.yml'),
+            "macos-cache-proof": 'kit/ci/workflow_archive/probes/macos-cache-proof.yml',
             "macos-source-reader": ".github/workflows/macos-source-reader-preflight.yml",
             "macos-rules-source-reader": ".github/workflows/macos-rules-reader-preflight.yml",
             "macos-rules-bootstrap": ".github/workflows/macos-rules-bootstrap.yml",

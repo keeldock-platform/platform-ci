@@ -32,7 +32,7 @@ from baselines_prepare import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = ROOT / ".github/workflows/baselines-prepare.yml"
+WORKFLOW = ROOT / 'kit/ci/workflow_archive/synthetic/baselines-prepare.yml'
 CONTROL_SHA = "a" * 40
 RUN_ID = 123456789
 RUN_ATTEMPT = 2

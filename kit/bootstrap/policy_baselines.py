@@ -102,7 +102,7 @@ WORKFLOW_TEMPLATES = {
 WORKFLOW_SHA256 = {}
 CANDIDATE_WORKFLOWS = (
     (
-        ".github/workflows/baselines-prepare.yml",
+        ".github/workflows/windows-confinement-diagnostic.yml",
         "baselines-prepare",
         "baselines-workflow-too-large",
     ),

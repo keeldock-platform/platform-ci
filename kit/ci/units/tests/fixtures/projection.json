@@ -1,0 +1,17 @@
+{
+  "features": [
+    {
+      "name": "sample",
+      "root": "sample",
+      "inputs": ["sample/**"],
+      "checks": ["unit"]
+    },
+    {
+      "name": "consumer",
+      "root": "consumer",
+      "inputs": ["consumer/**"],
+      "checks": ["unit"]
+    }
+  ],
+  "edges": [["consumer", "sample"]]
+}

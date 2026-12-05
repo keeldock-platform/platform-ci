@@ -1,0 +1,530 @@
+[
+  {
+    "mode": "appium-ci",
+    "old": ".github/workflows/appium-ci.yml",
+    "archive": "kit/ci/workflow_archive/synthetic/appium-ci.yml",
+    "sha256": "961eaa4fc03e0fe687fa437673116e68479af9437dcb69173444ec57098db2d3",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "appium-matrix",
+        "name": "appium-matrix",
+        "needs": [],
+        "matrix": null
+      },
+      {
+        "id": "appium-runner-probe",
+        "name": "appium-runner-probe",
+        "needs": "appium-matrix",
+        "matrix": "${{ fromJSON(needs.appium-matrix.outputs.jobs) }}"
+      }
+    ]
+  },
+  {
+    "mode": "baselines-prepare",
+    "old": ".github/workflows/baselines-prepare.yml",
+    "archive": "kit/ci/workflow_archive/synthetic/baselines-prepare.yml",
+    "sha256": "2df5141dca9ad0e5067c0bfa258f0feca5ebf46c451a5e7ec34562159683aa0f",
+    "env": {
+      "KD_CACHE_POLICY_MODE": "none"
+    },
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "baselines-prepare",
+        "name": "baselines-prepare-${{ matrix.platform }}",
+        "needs": [],
+        "matrix": {
+          "include": [
+            {
+              "platform": "linux",
+              "runner": "ubuntu-24.04"
+            },
+            {
+              "platform": "windows",
+              "runner": "windows-2025"
+            },
+            {
+              "platform": "macos",
+              "runner": "macos-15"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "mode": "capsule-vectors",
+    "old": ".github/workflows/capsule-vectors.yml",
+    "archive": "kit/ci/workflow_archive/synthetic/capsule-vectors.yml",
+    "sha256": "7366acdb58988c5675e86268abe268e71f71bc16681ab560ba8e33f37fc9f9f7",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "windows-generate",
+        "name": "windows-generate",
+        "needs": [],
+        "matrix": null
+      },
+      {
+        "id": "ubuntu-compare",
+        "name": "ubuntu-compare",
+        "needs": "windows-generate",
+        "matrix": null
+      },
+      {
+        "id": "verdict",
+        "name": "verdict",
+        "needs": [
+          "windows-generate",
+          "ubuntu-compare"
+        ],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "ci-future-stages",
+    "old": ".github/workflows/ci-future-stages.yml",
+    "archive": "kit/ci/workflow_archive/synthetic/ci-future-stages.yml",
+    "sha256": "16f7140d456f057a4681f871d9eb90e185133cb738c6aaf974cd07f633396815",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "future-stage-matrix",
+        "name": "future-stage-matrix",
+        "needs": [],
+        "matrix": null
+      },
+      {
+        "id": "future-stage",
+        "name": "future-stage",
+        "needs": "future-stage-matrix",
+        "matrix": "${{ fromJSON(needs.future-stage-matrix.outputs.jobs) }}"
+      }
+    ]
+  },
+  {
+    "mode": "desktop-tauri-smoke",
+    "old": ".github/workflows/desktop-tauri-smoke.yml",
+    "archive": "kit/ci/workflow_archive/synthetic/desktop-tauri-smoke.yml",
+    "sha256": "6aac90c90bd7d1684c6b8492c36b35493cc705e2ba303bd88fd435f143c3d4a3",
+    "env": {},
+    "concurrency": {
+      "group": "desktop-tauri-smoke-${{ github.ref }}",
+      "cancel-in-progress": false
+    },
+    "jobs": [
+      {
+        "id": "desktop-smoke",
+        "name": "desktop-smoke-${{ matrix.runner }}",
+        "needs": [],
+        "matrix": {
+          "runner": [
+            "ubuntu-24.04",
+            "macos-15",
+            "windows-2025"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "mode": "devlane-synthetic",
+    "old": ".github/workflows/devlane-synthetic.yml",
+    "archive": "kit/ci/workflow_archive/synthetic/devlane-synthetic.yml",
+    "sha256": "eba36edd34d8e4209c032216f015e28c5f67aa560af2fce26ede6b4ba0ceb9ac",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "devlane-synthetic",
+        "name": "devlane-synthetic",
+        "needs": [],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "performance-shadow",
+    "old": ".github/workflows/performance-shadow.yml",
+    "archive": "kit/ci/workflow_archive/synthetic/performance-shadow.yml",
+    "sha256": "9a64b2eb8240c1806e669de1e7a1fa42a3631d9988a205482872d3af68cc9d46",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "performance-shadow",
+        "name": "performance-shadow",
+        "needs": [],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "windows-handoff-synthetic",
+    "old": ".github/workflows/windows-handoff-synthetic.yml",
+    "archive": "kit/ci/workflow_archive/synthetic/windows-handoff-synthetic.yml",
+    "sha256": "dba4913a52cc179d6017731ee5d458c3fe79df5aac056d77ca5e708c547bb543",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "handoff-unit",
+        "name": "handoff-unit-${{ matrix.runner }}",
+        "needs": [],
+        "matrix": {
+          "runner": [
+            "ubuntu-24.04",
+            "windows-2025"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "mode": "attestation-probe",
+    "old": ".github/workflows/attestation-probe.yml",
+    "archive": "kit/ci/workflow_archive/probes/attestation-probe.yml",
+    "sha256": "804d5bf224067808374c42886e615723ab1b1d77716463a3990391c812976e3e",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "require-main",
+        "name": "require-main",
+        "needs": [],
+        "matrix": null
+      },
+      {
+        "id": "attest-proposed",
+        "name": "attest-proposed-${{ matrix.runner }}",
+        "needs": "require-main",
+        "matrix": {
+          "runner": [
+            "ubuntu-24.04",
+            "windows-2025"
+          ]
+        }
+      },
+      {
+        "id": "attest-minimal",
+        "name": "attest-minimal-${{ matrix.runner }}",
+        "needs": "require-main",
+        "matrix": {
+          "runner": [
+            "ubuntu-24.04",
+            "windows-2025"
+          ]
+        }
+      },
+      {
+        "id": "without-id-token",
+        "name": "without-id-token-${{ matrix.runner }}",
+        "needs": "require-main",
+        "matrix": {
+          "runner": [
+            "ubuntu-24.04",
+            "windows-2025"
+          ]
+        }
+      },
+      {
+        "id": "without-attestations",
+        "name": "without-attestations-${{ matrix.runner }}",
+        "needs": "require-main",
+        "matrix": {
+          "runner": [
+            "ubuntu-24.04",
+            "windows-2025"
+          ]
+        }
+      },
+      {
+        "id": "verify",
+        "name": "verify-statements",
+        "needs": [
+          "require-main",
+          "attest-proposed",
+          "attest-minimal",
+          "without-id-token",
+          "without-attestations"
+        ],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "linux-confinement-diagnostic",
+    "old": ".github/workflows/linux-confinement-diagnostic.yml",
+    "archive": "kit/ci/workflow_archive/probes/linux-confinement-diagnostic.yml",
+    "sha256": "8c039f55c4d6b8751005b9798e6553bf4f465d492ecd2d0eeac072772ac2e380",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "linux-confinement",
+        "name": "linux-confinement",
+        "needs": [],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "macos-cache-proof",
+    "old": ".github/workflows/macos-cache-proof.yml",
+    "archive": "kit/ci/workflow_archive/probes/macos-cache-proof.yml",
+    "sha256": "bb640840f4ebfa64d7d0dede879c2090c115b4031158724528426e0b958ba9a4",
+    "env": {
+      "KD_CACHE_POLICY_MODE": "none"
+    },
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "macos-cache-public-snapshot",
+        "name": "macos-cache-public-snapshot",
+        "needs": [],
+        "matrix": null
+      },
+      {
+        "id": "macos-cache-seed",
+        "name": "macos-cache-seed",
+        "needs": "macos-cache-public-snapshot",
+        "matrix": null
+      },
+      {
+        "id": "macos-cache-positive",
+        "name": "macos-cache-positive",
+        "needs": "macos-cache-seed",
+        "matrix": null
+      },
+      {
+        "id": "macos-cache-none-probe",
+        "name": "macos-cache-none-probe",
+        "needs": "macos-cache-positive",
+        "matrix": null
+      },
+      {
+        "id": "macos-cache-public-audit",
+        "name": "macos-cache-public-audit",
+        "needs": [
+          "macos-cache-public-snapshot",
+          "macos-cache-seed",
+          "macos-cache-positive",
+          "macos-cache-none-probe"
+        ],
+        "matrix": null
+      },
+      {
+        "id": "macos-cache-cleanup",
+        "name": "macos-cache-cleanup",
+        "needs": [
+          "macos-cache-public-snapshot",
+          "macos-cache-seed",
+          "macos-cache-positive",
+          "macos-cache-none-probe",
+          "macos-cache-public-audit"
+        ],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "macos-capability",
+    "old": ".github/workflows/macos-capability.yml",
+    "archive": "kit/ci/workflow_archive/probes/macos-capability.yml",
+    "sha256": "4ecca1129d6b2751059ee625361cc74ccd5d658247d8b9cbb40b03aee6e25231",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "macos-public-snapshot",
+        "name": "macos-public-snapshot",
+        "needs": [],
+        "matrix": null
+      },
+      {
+        "id": "macos-capability",
+        "name": "macos-capability",
+        "needs": "macos-public-snapshot",
+        "matrix": null
+      },
+      {
+        "id": "macos-public-surface-audit",
+        "name": "macos-public-surface-audit",
+        "needs": [
+          "macos-public-snapshot",
+          "macos-capability"
+        ],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "macos-reviewed-build",
+    "old": ".github/workflows/macos-reviewed-build.yml",
+    "archive": "kit/ci/workflow_archive/probes/macos-reviewed-build.yml",
+    "sha256": "9a6e167e2459ff12d77d752237f1f2cf9ff06ebc7dd88ff658d4dee77bfeace6",
+    "env": {
+      "KD_CACHE_POLICY_MODE": "none"
+    },
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "macos-public-snapshot",
+        "name": "macos-public-snapshot",
+        "needs": [],
+        "matrix": null
+      },
+      {
+        "id": "macos-reviewed-smoke",
+        "name": "macos-reviewed-smoke",
+        "needs": "macos-public-snapshot",
+        "matrix": null
+      },
+      {
+        "id": "macos-public-surface-audit",
+        "name": "macos-public-surface-audit",
+        "needs": [
+          "macos-public-snapshot",
+          "macos-reviewed-smoke"
+        ],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "macos-rust-toolchain-smoke",
+    "old": ".github/workflows/macos-rust-toolchain-smoke.yml",
+    "archive": "kit/ci/workflow_archive/probes/macos-rust-toolchain-smoke.yml",
+    "sha256": "b41a5230822d1c300f7e94f2232b96d7b8d8b5b19a35a56a4656b1465715dded",
+    "env": {
+      "KD_CACHE_POLICY_MODE": "none"
+    },
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "macos-rust-toolchain-snapshot",
+        "name": "macos-rust-toolchain-snapshot",
+        "needs": [],
+        "matrix": null
+      },
+      {
+        "id": "macos-rust-toolchain-smoke",
+        "name": "macos-rust-toolchain-smoke",
+        "needs": "macos-rust-toolchain-snapshot",
+        "matrix": null
+      },
+      {
+        "id": "macos-rust-toolchain-audit",
+        "name": "macos-rust-toolchain-audit",
+        "needs": [
+          "macos-rust-toolchain-snapshot",
+          "macos-rust-toolchain-smoke"
+        ],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "windows-attestation-permission-probe",
+    "old": ".github/workflows/windows-attestation-permission-probe.yml",
+    "archive": "kit/ci/workflow_archive/probes/windows-attestation-permission-probe.yml",
+    "sha256": "94465abf69b6794fdfd063b7fa81e087dba3f68368d681a61da6b0ec8a81cced",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "require-reviewed-main",
+        "name": "require-reviewed-main",
+        "needs": [],
+        "matrix": null
+      },
+      {
+        "id": "common-intersection-ubuntu",
+        "name": "common-intersection-ubuntu-24.04",
+        "needs": "require-reviewed-main",
+        "matrix": null
+      },
+      {
+        "id": "common-intersection-windows",
+        "name": "common-intersection-windows-2025",
+        "needs": "require-reviewed-main",
+        "matrix": null
+      },
+      {
+        "id": "github-guide-ubuntu",
+        "name": "github-guide-ubuntu-24.04",
+        "needs": "require-reviewed-main",
+        "matrix": null
+      },
+      {
+        "id": "github-guide-windows",
+        "name": "github-guide-windows-2025",
+        "needs": "require-reviewed-main",
+        "matrix": null
+      },
+      {
+        "id": "actions-readme-ubuntu",
+        "name": "actions-readme-ubuntu-24.04",
+        "needs": "require-reviewed-main",
+        "matrix": null
+      },
+      {
+        "id": "actions-readme-windows",
+        "name": "actions-readme-windows-2025",
+        "needs": "require-reviewed-main",
+        "matrix": null
+      },
+      {
+        "id": "compare-probe-results",
+        "name": "compare-profile-results",
+        "needs": [
+          "require-reviewed-main",
+          "common-intersection-ubuntu",
+          "common-intersection-windows",
+          "github-guide-ubuntu",
+          "github-guide-windows",
+          "actions-readme-ubuntu",
+          "actions-readme-windows"
+        ],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "windows-native-preflight",
+    "old": ".github/workflows/windows-native-preflight.yml",
+    "archive": "kit/ci/workflow_archive/probes/windows-native-preflight.yml",
+    "sha256": "da294aadfc0e99cbe109aba90f9fb86df65867cd32d3325d26a9e9a5b035e5bb",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "windows-native-preflight",
+        "name": "windows-native-preflight",
+        "needs": [],
+        "matrix": null
+      }
+    ]
+  },
+  {
+    "mode": "windows-confinement-diagnostic",
+    "old": ".github/workflows/windows-confinement-diagnostic.yml",
+    "archive": "kit/ci/workflow_archive/probes/windows-confinement-diagnostic.yml",
+    "sha256": "2eccddf21d7e1c2e368429bf80f3e48216da2ae46b1a2e48b5616d1124703436",
+    "env": {},
+    "concurrency": null,
+    "jobs": [
+      {
+        "id": "windows-confinement-spike",
+        "name": "windows-confinement-spike",
+        "needs": [],
+        "matrix": null
+      }
+    ]
+  }
+]

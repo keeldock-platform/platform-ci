@@ -12,7 +12,7 @@ CANDIDATE_WORKFLOWS = (
         "devlane-encrypted-workflow-too-large",
     ),
     (
-        ".github/workflows/devlane-synthetic.yml",
+        ".github/workflows/windows-confinement-diagnostic.yml",
         "devlane-synthetic",
         "devlane-synthetic-workflow-too-large",
     ),

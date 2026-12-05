@@ -1,0 +1,16 @@
+{
+  "concern": "sample",
+  "source_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "control_sha": "cccccccccccccccccccccccccccccccccccccccc",
+  "kit_sha": "6970cf7bb1f06770ea610da4b192318038b43c88",
+  "composition_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "selector_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "request_id": "11111111-1111-4111-8111-111111111111",
+  "ci_repo": "sample-org/sample-ci",
+  "workflow_id": "123",
+  "run_id": "456",
+  "attempt": 1,
+  "url": "https://github.com/sample-org/sample-ci/actions/runs/456",
+  "purpose": "admission"
+}

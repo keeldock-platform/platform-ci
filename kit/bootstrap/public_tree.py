@@ -10,7 +10,7 @@ PLATFORM_FILES = frozenset(
         ".gitattributes",
         ".github/workflows/public-policy.yml",
         ".github/workflows/devlane-encrypted.yml",
-        ".github/workflows/devlane-synthetic.yml",
+        "kit/ci/workflow_archive/synthetic/devlane-synthetic.yml",
         ".github/workflows/core-dependency-checks.yml",
         "docs/branch-promotion.md",
         '.github/workflows/core-rust-format-return.yml',
@@ -185,25 +185,25 @@ PLATFORM_FILES = frozenset(
         'kit/bootstrap/policy_npm.py',
         'kit/bootstrap/test_policy_npm.py',
         ".github/workflows/linux-confinement.yml",
-        ".github/workflows/linux-confinement-diagnostic.yml",
+        "kit/ci/workflow_archive/probes/linux-confinement-diagnostic.yml",
         ".github/workflows/linux-source-admission.yml",
-        ".github/workflows/windows-attestation-permission-probe.yml",
-        ".github/workflows/attestation-probe.yml",
+        "kit/ci/workflow_archive/probes/windows-attestation-permission-probe.yml",
+        "kit/ci/workflow_archive/probes/attestation-probe.yml",
         ".github/workflows/windows-source-admission.yml",
         ".github/workflows/lane-h-windows-receiver.yml",
         ".github/workflows/lane-h-linux-fetch-encrypt.yml",
         ".github/workflows/lane-h-capsule-attester.yml",
-        ".github/workflows/macos-capability.yml",
-        ".github/workflows/macos-reviewed-build.yml",
-        ".github/workflows/macos-rust-toolchain-smoke.yml",
-        ".github/workflows/macos-cache-proof.yml",
+        "kit/ci/workflow_archive/probes/macos-capability.yml",
+        "kit/ci/workflow_archive/probes/macos-reviewed-build.yml",
+        "kit/ci/workflow_archive/probes/macos-rust-toolchain-smoke.yml",
+        "kit/ci/workflow_archive/probes/macos-cache-proof.yml",
         ".github/workflows/macos-source-reader-preflight.yml",
         ".github/workflows/macos-rules-reader-preflight.yml",
         ".github/workflows/macos-rules-bootstrap.yml",
         ".github/workflows/macos-core-bootstrap.yml",
         ".github/workflows/macos-core-contract.yml",
-        ".github/workflows/windows-native-preflight.yml",
-        ".github/workflows/windows-confinement-diagnostic.yml",
+        "kit/ci/workflow_archive/probes/windows-native-preflight.yml",
+        "kit/ci/workflow_archive/probes/windows-confinement-diagnostic.yml",
         "ci/policy.json",
         "ci/api-budgets.json",
         "ci/revoked-signer-fingerprints",
@@ -221,7 +221,7 @@ PLATFORM_FILES = frozenset(
         "kit/bootstrap/test_policy_linux.py",
         "kit/bootstrap/test_policy_windows.py",
         "kit/bootstrap/test_public_tree.py",
-        ".github/workflows/windows-handoff-synthetic.yml",
+        "kit/ci/workflow_archive/synthetic/windows-handoff-synthetic.yml",
         "kit/handoff/source_free.py",
         "kit/handoff/test_source_free.py",
         "kit/selector/suite_selector.py",
@@ -329,7 +329,7 @@ PLATFORM_FILES = frozenset(
         "kit/confinement/capsule_frame_vectors.json",
         "kit/confinement/capsule_frame_crosscheck.md",
         "kit/confinement/capsule_frame_vector_gate.py",
-        ".github/workflows/capsule-vectors.yml",
+        "kit/ci/workflow_archive/synthetic/capsule-vectors.yml",
         "kit/confinement/release_build_verify.py",
         "kit/confinement/test_release_build_verify.py",
         "kit/confinement/release_evidence.py",
@@ -337,7 +337,7 @@ PLATFORM_FILES = frozenset(
         "kit/confinement/release_tool_ledger.py",
         "kit/confinement/release_tool_ledger.json",
         "kit/confinement/test_release_tool_ledger.py",
-        ".github/workflows/baselines-prepare.yml",
+        "kit/ci/workflow_archive/synthetic/baselines-prepare.yml",
         "kit/baselines/baselines_prepare.py",
         "kit/baselines/test_baselines_prepare.py",
         "kit/bootstrap/policy_baselines.py",
@@ -376,9 +376,9 @@ PLATFORM_FILES = frozenset(
         "kit/confinement/synthetic_project/runtime/src/lib.rs",
         "kit/confinement/synthetic_project/runtime/tests/runtime.rs",
         "kit/confinement/test_confinement_synthetic_project.py",
-        '.github/workflows/ci-future-stages.yml',
-        '.github/workflows/appium-ci.yml',
-        '.github/workflows/performance-shadow.yml',
+        'kit/ci/workflow_archive/synthetic/ci-future-stages.yml',
+        'kit/ci/workflow_archive/synthetic/appium-ci.yml',
+        'kit/ci/workflow_archive/synthetic/performance-shadow.yml',
         'kit/selector/ci19_catalogue.py',
         'kit/selector/fixtures/ci19_mcp_feature_owners.json',
         'kit/ci/feature_states.py',
@@ -397,7 +397,7 @@ PLATFORM_FILES = frozenset(
         'kit/devlane/test_network_probe.py',
         'kit/devlane/test_rust_matrix_runner.py',
         'kit/devlane/test_rust_public_audit.py',
-        '.github/workflows/desktop-tauri-smoke.yml',
+        'kit/ci/workflow_archive/synthetic/desktop-tauri-smoke.yml',
         'kit/devlane/fixtures/desktop-tauri-smoke/package-lock.json',
         'kit/devlane/fixtures/desktop-tauri-smoke/package.json',
         'kit/devlane/fixtures/desktop-tauri-smoke/build.mjs',
@@ -411,6 +411,15 @@ PLATFORM_FILES = frozenset(
         'kit/devlane/fixtures/desktop-tauri-smoke/src-tauri/tauri.conf.json',
     )
 )
+PLATFORM_FILES = PLATFORM_FILES | frozenset((
+    '.github/workflows/windows-confinement-diagnostic.yml',
+    'kit/bootstrap/diagnostics/catalog.py',
+    'kit/bootstrap/diagnostics/inventory.json',
+    'kit/bootstrap/diagnostics/test_catalog.py',
+    'kit/bootstrap/diagnostics/test_provider.py',
+    'kit/bootstrap/diagnostics/legacy.json',
+    'kit/bootstrap/diagnostics/semantics.cjs',
+))
 CONSUMER_FILES = frozenset((".github/workflows/public-policy.yml", "ci/policy.json"))
 ALLOWED_FILES = {
     "platform": PLATFORM_FILES,
@@ -430,6 +439,50 @@ SELF_PIN_LINE_PATTERN = re.compile(
     rb"(?m)^    'kit/bootstrap/public_tree\.py': '[0-9a-f]{64}',$"
 )
 PINNED_FILE_SHA256 = {
+    'kit/bootstrap/diagnostics/legacy.json': (
+        'fbc41454578bb624085c90e1562f0ea82f4a2f21262caa443882086a3267f708'
+    ),
+    'kit/bootstrap/diagnostics/semantics.cjs': (
+        '42c4dff410c31f0139a26670d76f5393f8dc967ca278a1bbca873c1ccb92a528'
+    ),
+    'kit/bootstrap/diagnostics/test_provider.py': (
+        'b2e17d40e59505621b35d2c9d3050d5afb9775976881709d7ddeada1aeba1352'
+    ),
+    'kit/ci/workflow_archive/probes/attestation-probe.yml': (
+        '804d5bf224067808374c42886e615723ab1b1d77716463a3990391c812976e3e'
+    ),
+    'kit/ci/workflow_archive/probes/linux-confinement-diagnostic.yml': (
+        '8c039f55c4d6b8751005b9798e6553bf4f465d492ecd2d0eeac072772ac2e380'
+    ),
+    'kit/ci/workflow_archive/probes/macos-cache-proof.yml': (
+        'bb640840f4ebfa64d7d0dede879c2090c115b4031158724528426e0b958ba9a4'
+    ),
+    'kit/ci/workflow_archive/probes/macos-capability.yml': (
+        '4ecca1129d6b2751059ee625361cc74ccd5d658247d8b9cbb40b03aee6e25231'
+    ),
+    'kit/ci/workflow_archive/probes/macos-reviewed-build.yml': (
+        '9a6e167e2459ff12d77d752237f1f2cf9ff06ebc7dd88ff658d4dee77bfeace6'
+    ),
+    'kit/ci/workflow_archive/probes/windows-attestation-permission-probe.yml': (
+        '94465abf69b6794fdfd063b7fa81e087dba3f68368d681a61da6b0ec8a81cced'
+    ),
+    'kit/ci/workflow_archive/probes/windows-confinement-diagnostic.yml': (
+        '2eccddf21d7e1c2e368429bf80f3e48216da2ae46b1a2e48b5616d1124703436'
+    ),
+    'kit/ci/workflow_archive/synthetic/windows-handoff-synthetic.yml': (
+        'dba4913a52cc179d6017731ee5d458c3fe79df5aac056d77ca5e708c547bb543'
+    ),
+    '.github/workflows/windows-confinement-diagnostic.yml': (
+        'bdcde4eb8edaef209dbb8c38eaf03adcc6785c53cbf5f0424fbd7e760bfc2867'
+    ),
+    'kit/bootstrap/diagnostics/catalog.py': '0b38b07cfc823b32fb65136b22077f06ed417809bb27ff09d0c10bec01905ebf',
+    'kit/bootstrap/diagnostics/inventory.json': (
+        'deb615f8df617530502b29c432a9dd375534263b14297b23b3ba7c2f7d02b888'
+    ),
+    'kit/bootstrap/diagnostics/test_catalog.py': (
+        '711bcd3fc39d5044790f28ae1c7ea61820203dd48fb4d66f29b4b92479d720ee'
+    ),
+
     'kit/devlane/test_macos_audit_posts.py': '75f2c6179409ad8901099727bc899c0bde6c23224a0097ee54bcacee6f63766c',
     'kit/devlane/registry_proxy.py': 'cf72636adf165c7a4566fe455f09f3a5a90a0add1d5d7312ef79c509761a67dc',
     'kit/devlane/test_registry_proxy.py': '0fd9f4f26a4944194f39562fa050a714fe2552bdaf590a5dbd5bbf44463ab19e',
@@ -437,20 +490,30 @@ PINNED_FILE_SHA256 = {
     'kit/devlane/registry_rehearsal.cjs': 'b3f1d09054ea9b72d689a2ecab683e726346e5a42ff0cb4418a82112049bab0a',
 
     '.gitattributes': '0f2d6e841d5533b577f130d4865e5e6b68f24f3a2325c4bfa2ece6b943b4edbc',
-    'kit/devlane/test_rehearsal.py': 'a2b4326daca943ab2ff32f4a0c0d4f5a09bb09e4f2061fabcfbd413333a7a3fb',
+    'kit/devlane/test_rehearsal.py': '59267eff47d7387866206dd3e0f7dfd5e9dc40a91652be422330b9374dcf3229',
     'kit/devlane/rehearsal.py': 'df2a2c5be0e93496b27cafbba8a56e01176332fb7b84b9e3f0dba40ad3ece4d4',
     'docs/devlane-procedure.md': '719e63e7eba8d0010e8d4f9fdfa3c7c5b9706af61aa7232a94de2a9dcec1e84a',
-    '.github/workflows/appium-ci.yml': '961eaa4fc03e0fe687fa437673116e68479af9437dcb69173444ec57098db2d3',
-    '.github/workflows/baselines-prepare.yml': '2df5141dca9ad0e5067c0bfa258f0feca5ebf46c451a5e7ec34562159683aa0f',
-    '.github/workflows/capsule-vectors.yml': '7366acdb58988c5675e86268abe268e71f71bc16681ab560ba8e33f37fc9f9f7',
-    '.github/workflows/ci-future-stages.yml': '16f7140d456f057a4681f871d9eb90e185133cb738c6aaf974cd07f633396815',
+    'kit/ci/workflow_archive/synthetic/appium-ci.yml': (
+        '961eaa4fc03e0fe687fa437673116e68479af9437dcb69173444ec57098db2d3'
+    ),
+    'kit/ci/workflow_archive/synthetic/baselines-prepare.yml': (
+        '2df5141dca9ad0e5067c0bfa258f0feca5ebf46c451a5e7ec34562159683aa0f'
+    ),
+    'kit/ci/workflow_archive/synthetic/capsule-vectors.yml': (
+        '7366acdb58988c5675e86268abe268e71f71bc16681ab560ba8e33f37fc9f9f7'
+    ),
+    'kit/ci/workflow_archive/synthetic/ci-future-stages.yml': (
+        '16f7140d456f057a4681f871d9eb90e185133cb738c6aaf974cd07f633396815'
+    ),
     '.github/workflows/core-build-diagnostic-return.yml': 'd75840b7a8b8541a1f1a083a35c5b54255d3ce8e5242c6e7e8bd1eb06bbd13ad',
     '.github/workflows/core-dependency-checks.yml': '2a0db4d6a1d1a6803fe01a938898a75d61ea3bfdbe9d713fa39030320d14fdff',
     '.github/workflows/core-linux-quick-return.yml': 'ecfcff18ffbb03fbbe058132590a675ddd2407b92ae2be1a2d4bfeeb95674298',
     '.github/workflows/core-rust-format-return.yml': 'c56fc9e8199681d2dab689f7f09a9fbb57825549c0f6132c27a7016ce72c79ab',
     '.github/workflows/development-feedback-smoke.yml': '380f71c2f95239492dea787383eadc648077d75ce676d9640186ff3b88dc65a9',
     '.github/workflows/devlane-encrypted.yml': 'f8d9b9fd98e81e8660ff83b9a47768205606cd47ac82e8fda39dd4748ed20540',
-    '.github/workflows/devlane-synthetic.yml': 'eba36edd34d8e4209c032216f015e28c5f67aa560af2fce26ede6b4ba0ceb9ac',
+    'kit/ci/workflow_archive/synthetic/devlane-synthetic.yml': (
+        'eba36edd34d8e4209c032216f015e28c5f67aa560af2fce26ede6b4ba0ceb9ac'
+    ),
     '.github/workflows/lane-h-capsule-attester.yml': '192d78328f8bf093a68bef0f1dd323a88772e2929d79c92b24a8864d17c1b48c',
     '.github/workflows/lane-h-linux-fetch-encrypt.yml': 'c173b2298dca7757b37a67669ad6ae4abf6eaf32cf1dea94b8b0a17a1c50d423',
     '.github/workflows/lane-h-windows-receiver.yml': 'a6033b3c5dd1748bd4e55fa0dc4da82e40cd3ccfeee6b0fcc3ba3f88e165bde3',
@@ -458,10 +521,16 @@ PINNED_FILE_SHA256 = {
     '.github/workflows/macos-core-bootstrap.yml': 'b140312f22310633089594255fb17d25aeece02869355e608408098c4e91a4eb',
     '.github/workflows/macos-core-contract.yml': '1bc6cff651d67edfc3a083b10663655bbaa4ad64bc50a4b8baa470e35b8a42c5',
     '.github/workflows/macos-rules-bootstrap.yml': 'f56e0c0eb86493c320a72048201d4bfae6bedbec46ee85a8b027674d5cd62d3a',
-    '.github/workflows/macos-rust-toolchain-smoke.yml': 'b41a5230822d1c300f7e94f2232b96d7b8d8b5b19a35a56a4656b1465715dded',
+    'kit/ci/workflow_archive/probes/macos-rust-toolchain-smoke.yml': (
+        'b41a5230822d1c300f7e94f2232b96d7b8d8b5b19a35a56a4656b1465715dded'
+    ),
     '.github/workflows/node-lock-smoke.yml': 'b8b772c843ba46cf816024e8ded8056381582d1c3041f3accaa78574f710830e',
-    '.github/workflows/performance-shadow.yml': '9a64b2eb8240c1806e669de1e7a1fa42a3631d9988a205482872d3af68cc9d46',
-    '.github/workflows/windows-native-preflight.yml': 'da294aadfc0e99cbe109aba90f9fb86df65867cd32d3325d26a9e9a5b035e5bb',
+    'kit/ci/workflow_archive/synthetic/performance-shadow.yml': (
+        '9a64b2eb8240c1806e669de1e7a1fa42a3631d9988a205482872d3af68cc9d46'
+    ),
+    'kit/ci/workflow_archive/probes/windows-native-preflight.yml': (
+        'da294aadfc0e99cbe109aba90f9fb86df65867cd32d3325d26a9e9a5b035e5bb'
+    ),
     '.github/workflows/windows-source-admission.yml': 'ef10b21b69f841f6c2b69bc22497400e89e959fdfd6e24740a24e4b00139b5a8',
     'ci/devlane-profiles.json': 'b0993c7f2183830fc09d200c0463eb1d8134fd0868d78697f91d00e65eadb45a',
     'ci/revoked-signer-fingerprints': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
@@ -470,24 +539,24 @@ PINNED_FILE_SHA256 = {
     'core-ci/test_separation.py': 'da46b8bad44cd603a2153031cd9ea801a3e0729151d36a640f6675d7b5a1e38c',
     'docs/branch-promotion.md': '1a1ab7145e8851de28ca79e0ade137c2c67680f48c41e868ad63baf1757f1c7b',
     ('platform', '.github/workflows/public-policy.yml'): '75a640532ab2c36b819583dade17e6af65bc6fe16e30d2f263f928767ca1154e',
-    'kit/bootstrap/policy.py': 'fade934482ff1c000fbb08a197b9bd387532f1986a46322efc1caba2c9651352',
-    'kit/bootstrap/test_policy.py': 'd2ccbb5f6bc4eb221d7a47edef441471f33d02f22a9f3eb622a59d1112fa204a',
-    'kit/baselines/baselines_prepare.py': '2bd39ebcaccf6e0522d6b3081fa91a898037a9c771730e3f1c00b881ee7f77ee',
-    'kit/baselines/test_baselines_prepare.py': '76dda4abf5b311b4cfac3eeced6a28dcad12e6870a36861d31d333b51c0910ab',
+    'kit/bootstrap/policy.py': '5994c761b92b5f046ba43f75d3918bad313cb973b3402cd28fbfaebb65868cf2',
+    'kit/bootstrap/test_policy.py': '10cadc298cebf4596e276883506c18cded5a23ad164be2067d087d8f0d1fedbc',
+    'kit/baselines/baselines_prepare.py': '8254f5f36050af31e3fd4ae3f1268c550e2e4b00f1e9370a11c47946ea69d220',
+    'kit/baselines/test_baselines_prepare.py': '9a9d2605e55eae56214ab3bf17f68f695207fe6e75d373d1c923fe4c1e2c2a07',
     'kit/bootstrap/action.yml': 'f4cdc92174efecb25ea31724addb43db0ae264c636f1f55a201275c7c54fed50',
-    'kit/bootstrap/policy_baselines.py': 'f221172213f5610b4c4e25c499b6066f0559b7d598255161853de38aaf7f2a1a',
-    'kit/bootstrap/policy_devlane.py': 'cd4fc15f4915637b0c302c6126ad45514d24a5d6f4b378c82a060090736fe114',
-    'kit/bootstrap/policy_handoff.py': '743e8c4431b80c260b0fdfabc1e08bccc67b3cce59a2b311e18cd36eeb065c60',
-    'kit/bootstrap/policy_linux.py': '0b314a645e43f2aaec58ca23150386b5865e8a27c3101459d00d42370e7d5a5f',
+    'kit/bootstrap/policy_baselines.py': '0d00bec970d389fa90f758e8562a07b68313b3cf4bf1bbdfbf4b66903e5d56d1',
+    'kit/bootstrap/policy_devlane.py': '26e3ccfd66b80318d916866e7b47b5616c5577665591f195202200c195ba361e',
+    'kit/bootstrap/policy_handoff.py': '445672d1cd13c65305deeeedd99b52fb48d887a74908cd2e647d17453bcfc389',
+    'kit/bootstrap/policy_linux.py': '815128d9a0bf69ec1d676c234108fd0278ffbd9e07edc4153d2b691fff6f6a2b',
     'kit/bootstrap/policy_npm.py': 'b110b4573b2919003792e05bdcec60a0108f9e2ea1ebc1ce820ff77216271794',
     'kit/bootstrap/policy_rust.py': '4306a55701a5a04c884b2b21091a6d06307134e3570f0d5d65cb103ff84023ec',
-    'kit/bootstrap/public_tree.py': '9c31aff8e43ec5248c33a792a6f72e013f19332d1ab788f0e63fbf78f1434649',
-    'kit/bootstrap/test_policy_baselines.py': '690980cc3a140970d2b813d854823e3e9f32d8b09db9e25c0ca143140c3af627',
-    'kit/bootstrap/test_policy_handoff.py': '3cf707fec6cc1a62e49a948b496fe00765a04ec171fd4cdc57b07d214d3100a2',
-    'kit/bootstrap/test_policy_linux.py': 'f1c62480d608d680e73cdbf0ca8b7c83552919bd5de4caa095d5e04e8c3e5f8c',
-    'kit/bootstrap/test_policy_npm.py': '8893c4a89ab447a8813806afd2b35bbedbc78d530f1c5a1c8bdf67fc55865eed',
-    'kit/bootstrap/test_policy_rust.py': '2465451eb33dec7787807d27ae9ef574b7447a52953c2c3f1951003243b6294a',
-    'kit/bootstrap/test_public_tree.py': 'b95a21d68a1635d2d21d0c5da357e6bb3e78b32cc7e73596c85779fc6aaa9bce',
+    'kit/bootstrap/public_tree.py': '93d6ce26e27fb507374ede899641f31a4ab15e0daad402669951b84de4a6988d',
+    'kit/bootstrap/test_policy_baselines.py': '56ab7f96010d4b9c576c488bdb59687bf1af871560f4ce60b77ab06a9fc916a7',
+    'kit/bootstrap/test_policy_handoff.py': '0c2732cf7efad4a625b85808bf67514e2a15a2c86c3b895836649f72d1e3aaaf',
+    'kit/bootstrap/test_policy_linux.py': '29df040c67e84a7577b238767cdc32f11270ad204e6fb9c30121d6d7f1741f0c',
+    'kit/bootstrap/test_policy_npm.py': '19cffcd511fff66822640e95fc6effad73cbf0b2b4df313ad3a8e521fd7d949d',
+    'kit/bootstrap/test_policy_rust.py': '0a67a42f6b629749a2243f25521e94c150323b1af2d399af007c26bee2c4024a',
+    'kit/bootstrap/test_public_tree.py': 'aeb3a9020a47c5ded4611ef1f801a55066dfd7a003ae48b795895ea521f6912f',
     'kit/ci/feature_states.py': 'e058de49cf9e96b61e8037ee533a095082f3210429586d4183d6c44c4f57d479',
     'kit/ci/future-stage-inventory.json': '185663fbc7c94b010dc4c74f7e6867898b5186a0d88acb95e61414f15cb695aa',
     'kit/ci/future_stage.py': '11023901b556599b0f5f747b84ed540c45eae5a2d2ad65ea3a1ba95f81775d41',
@@ -538,12 +607,12 @@ PINNED_FILE_SHA256 = {
     'kit/confinement/macos_feedback_producer.py': '957573a464bcaa8229d02833102f4ddbceae51e70c8b7e514ca21f3afeaaf361',
     'kit/confinement/macos_network_observer.py': 'a7cf6cb16e68f00513e9f8ee08d52511619b18bb8edd37205faf907dcf0a98d9',
     'kit/confinement/macos_private_validation.py': 'c8ae1c308ba25ac18fe8f7d01793013300575d6feadb04516ae4f58ac67a3c5d',
-    'kit/confinement/macos_public_audit.py': '544abf3943ad69a9f10ac942d808ae3356c6798648c12a05e8ed21f9ab15b03c',
+    'kit/confinement/macos_public_audit.py': 'e7fc6bfdea1b173dcb82c1958cf9e2d3a375c2fc9d01c42f770ab1e833f6fe76',
     'kit/confinement/macos_boundary_guard.py': '7763080baedfd0fbd241ec6747f75520c4909b6894221f6ba1650ccaa2850b0d',
     'kit/confinement/test_macos_boundary_guard.py': 'b60dbb331ac37b91dd3a229f74b23ae9b074c4dce34bdf4410aee663c54c6912',
     'kit/confinement/test_macos_context_load.py': '864b3fdda5517d29131d9a4965844bbeb4e938ae1e53a4331ed9f33879e03202',
     'kit/confinement/test_macos_deny_default.py': '839c1def9ff0296dba22eaf683eca0208ff5cc9e14779f340a2e2f7969585891',
-    'kit/confinement/test_macos_public_audit.py': 'c02c0c6370cd8254efe509a22d9e32515985554d531e1373068c01e62d8a70f8',
+    'kit/confinement/test_macos_public_audit.py': 'fa6806c458935789c27c36b316ca89429841e00311741e5ee4230c2d882455ac',
     'kit/devlane/sandbox_macos.py': 'cd1d53eba62f2a12c569b2484e64fa2bc12bd56106a7b3af6d8617ef6a3bb12a',
     'kit/devlane/control-crypto-requirements.txt': '3d1b66ef228e4034282166fa8c333b1b41836aaaf0f803bc3ef655f594a6c25b',
     'kit/devlane/control_python.py': '14ffa43d5e341ad4b4094a3a3697d7fc133ea38c2e8873785db14f3f48db3774',
@@ -636,7 +705,7 @@ PINNED_FILE_SHA256 = {
     'kit/confinement/test_release_tool_ledger.py': '20ef9cfb0f4a64c73e34443c3d726be599c34ac6145df875d1abe8a427de8a4e',
     'kit/confinement/test_role_signer.py': '31cd7cc4189aeba885da2870c04292423cd72032746d6351ef6ef480f182cc6e',
     'kit/confinement/test_sbom_normalizer.py': '2d6e4026d3f317be2036d6e015f4b41fbdec855ac930f4b812f1097dd03451d6',
-    'kit/confinement/test_windows_confinement.py': '893d6d7371530764df22baefc9b6b79f82381d8240389d4d005c8b7685d8106a',
+    'kit/confinement/test_windows_confinement.py': 'a48326dd07831e27a02b41309352bdf52a043b1ce143e728c60fdfaf9bca7abb',
     'kit/confinement/test_windows_native_preflight.py': '07defbc65611505f9107e5cb9186f4e15bbb9616797ff07032b3f314480eea7d',
     'kit/confinement/test_windows_source_run.py': '4bdae301112ed6cbcd8d18f3b7d7faa808582cbc387fd9bc14003ba71eb128a9',
     'kit/confinement/windows_confinement.cs': 'd35721f5fcf4733e066fe481a2d692814e1cc5cf072c4daff5f64c40d3753cbe',
@@ -678,15 +747,15 @@ PINNED_FILE_SHA256 = {
     'kit/devlane/permit.py': 'd82256237f812343a74eadb1802f41c725fffbe5237d6a563b46a2efdc2b0817',
     'kit/devlane/prepare.py': 'f44b732fd4e0906442959fecbcd990c37ba08ed80c93c6f97dc02d44cd6eb830',
     'kit/devlane/project.py': '3c86f89e65676646d2b02eca0993b3745f9d7c2fc567d421c5728cb6951e5727',
-    'kit/devlane/public_audit.py': '79a70e69e538d422fca62d72a3fd5c661fa3a53e98cafd3d6dbbfd5ce82d8ab1',
+    'kit/devlane/public_audit.py': '98e390ce389a76c9a783ee8ee5c0208f56307f6846669dd4a7d5e006c142a83d',
     'kit/devlane/macos_denial_paths.py': '2bb2684ca53cc99e262146786c65f8b47eef66d018ae0b0e99752f1dcd591099',
     'kit/devlane/rust_test_runner.py': '1b0b655d8f89eba1a251b25c93c3df48e9376b5694e1cc19a6b0c4f1b7667a68',
     'kit/devlane/safe_json.mjs': '17d44acd9970efeea8b9b2c80d746efc940460008287f75e7dc2a749239ee169',
     'kit/devlane/supervisor.py': '13723880e8e067f6e04700a4a8df795f952749e25bd9a201b04614a66a6827b6',
-    'kit/devlane/test_acceptance.py': '09d3c5b5afbb048eea6437ed100f947e1293cdbbcb278f2dfeaf7923d8b0086d',
+    'kit/devlane/test_acceptance.py': '23b324e8cb4c0a7887945071021882ce30bb714967a1ceadb24f2d52470361cd',
     'kit/devlane/test_worker_control_imports.py': '127c3580c30e24744e9ef7a24f338a5a96765a14073252f0c746507c8a38923f',
     'kit/devlane/test_adapters.mjs': '8347496bbad7dba397ff583359dc205a7035c19b9b5ece4641bcba625ff2486a',
-    'kit/devlane/test_audit_contracts.py': 'd7ef91706dd7cc6dafb6c34676dfd84a85e470a8cd633b470478d0d3a2bb1ed4',
+    'kit/devlane/test_audit_contracts.py': '88028d415db0fdc06ec93992ec9b3b53aeed0d156458687979229830797e2fb5',
     'kit/devlane/test_control_python.py': '040d7f94c584de2d6de13b26a4506f1085d118b9bf2e223aa1211be628b59e18',
     'kit/devlane/fixtures/encrypted-audit-43284558151.log.hex': '6c795bf0e798e9fd07eeac786aedcf082af192a8749d56b4afbdab03ede3d3f8',
     'kit/devlane/fixtures/encrypted-run-43284558151-identity.json': 'd2d6fcc8e3f22bb177af015828940abeed97590e6ae8b3c2b764222d53024f9a',
@@ -710,7 +779,7 @@ PINNED_FILE_SHA256 = {
     'kit/devlane/deadline.py': '516753a2259bbc7e1089bf544ec792f37b782c61ff2c5edc3c019cb3dce5d64c',
     'kit/devlane/rust_matrix_runner.py': '99b0600acb1d0166f583bfce1b98a5e7bc77ea29889cd859b4126844de536307',
     'kit/devlane/rust_tooling.py': '1efd8bc87a217ccc5d9df4bb7b206a742458cc9dc9c3c4855c852d001e1bdabb',
-    'kit/devlane/test_deadline.py': '50f155c2f94ad6ffca26dc41ebab63892f5707bc1b1400f6841a1a691e56c3d6',
+    'kit/devlane/test_deadline.py': '68bae2b1106f0d4064c0d9a3c901b7859bce6f49aab2f128e578b86fba5a414b',
     'kit/devlane/test_powershell_static.py': 'a7708e1f4e07fde536b5f0b94c3806cea49021b96e8ab325f814c9ea8f2f3a8e',
     'kit/devlane/test_powershell_live.py': '883286725271f8ade1c154b440bb81a1656e87926751daf8070222f99db61487',
     'kit/devlane/test_network_probe.py': 'cfb2ae49d17cfb55dff4847965116e2caa4ce2def3c978b48c5d2f5faa767b18',
@@ -720,7 +789,7 @@ PINNED_FILE_SHA256 = {
     'kit/handoff/source_capsule.py': 'a1369abb354f0723bd3cfc3209aa15c4769bfb113b2fe6369023c7f95e4546ac',
     'kit/handoff/test_source_capsule.py': '6ea11945a8e08040b78faa4d4861abdd600901ed048abe22a2edfc3b97bfcd57',
     'kit/promotion/branch_promotion.py': '26386626323326183cc381ccbf84d29e856a3bce8ba963d7fc66c1fbd9bee3f2',
-    'kit/promotion/test_branch_promotion.py': '99ca63d8e84f8a36c578220382d20bea7933c3dabe1a8d46301d32eb9cac787a',
+    'kit/promotion/test_branch_promotion.py': 'c229f69dc3b0161bf3b751310480249b4441e711564fb43162b7dab1aa7515a4',
     'kit/selector/ci19_catalogue.py': '7fe71cbf6307035d9351ab417951baeb12b39eb860a121077f55a1a70002df71',
     'kit/selector/fixtures/ci19_mcp_feature_owners.json': '69124b6f86729cac26478957d5430346dad9fedf4f98c8cb677536d66f5bf306',
     'kit/selector/suite_selector.py': '6c9a497566179ae7169717d2d58b6ae9239ed6ff4573de493b8cad55cab8a4fa',
@@ -758,9 +827,11 @@ PINNED_FILE_SHA256 = {
     'kit/devlane/fixtures/core-rust-rehearsal/supply-chain/config.toml': '6511f4606f1ce0496bb2d7196bcf47bde1dc79d9271048eb8510818fbd77efbd',
     'kit/devlane/fixtures/core-rust-rehearsal/supply-chain/imports.lock': 'ff01c4f0f1a725196404edd25fbab0b4ad073de1264fa124b92e2344ec39eb7a',
     'kit/devlane/fixtures/core-rust-rehearsal/runtime/supply-chain/imports.lock': 'ff01c4f0f1a725196404edd25fbab0b4ad073de1264fa124b92e2344ec39eb7a',
-    '.github/workflows/desktop-tauri-smoke.yml': '66657210c34c3d6ca76b7f224fc9e82b06e68fcea92c21934895e638d7ac70af',
+    'kit/ci/workflow_archive/synthetic/desktop-tauri-smoke.yml': (
+        '6aac90c90bd7d1684c6b8492c36b35493cc705e2ba303bd88fd435f143c3d4a3'
+    ),
     ('platform', 'ci/policy.json'): 'e28afbcceece16eb7590ba1e7910e13e4f07bfb1455e1ea68bfb5de31d4435b7',
-    'kit/bootstrap/check_candidate.py': '3155dc7990286f3dbfac345475e7258c4d9837d574dcbc3b9f9a9591a23f2e71',
+    'kit/bootstrap/check_candidate.py': '8353b1035226aa6dd74f4604c0aa793087193f84209e6b23d1c5e6d3f1d2c2ef',
     'kit/devlane/fixtures/desktop-tauri-smoke/package-lock.json': 'ac46fa7a64e3d42eae4c876ea4eb9e812f98ddb24ae471036cf9f4299e8a623a',
     'kit/devlane/fixtures/desktop-tauri-smoke/package.json': 'd903118c9fcb7eb14264bc3e15c28c59022f91ef4f87f7b239d76a88b9f79837',
     'kit/devlane/fixtures/desktop-tauri-smoke/build.mjs': 'd1234349731053a1c6e777113f4b32eddb1eb949e3093d1da75d2579f724c9a3',
