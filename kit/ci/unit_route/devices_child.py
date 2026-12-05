@@ -29,6 +29,8 @@ def ios_boot(cwd, env, variant):
     udid = env["MOBILE_IOS_UDID"]
     devices.command(["xcrun", "simctl", "boot", udid], cwd, env)
     devices.command(["xcrun", "simctl", "bootstatus", udid, "-b"], cwd, env)
+    devices.command(["xcrun", "simctl", "getenv", udid, "SIMULATOR_MODEL_IDENTIFIER"],
+                    cwd, env, timeout=120)
     sys.stdout.write("\n" + udid + "\n")
     sys.stdout.flush()
 

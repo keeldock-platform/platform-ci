@@ -373,6 +373,28 @@ class ChildAndDriverTests(unittest.TestCase):
                     mobile_driver.prepare_device(Path("."), {}, "ios", bad)
                 command.assert_not_called()
 
+    def test_ios_boot_waits_for_simctl_getenv_before_printing_udid(self):
+        calls = []
+
+        def fake_prepare(cwd, env, machine, variant):
+            env["MOBILE_IOS_UDID"] = UDID
+
+        def fake_command(argv, cwd, env, timeout=None):
+            calls.append((argv, timeout))
+            return b"iPhone16,1\n"
+
+        with patch.object(devices_child.devices, "prepare_device", side_effect=fake_prepare), \
+                patch.object(devices_child.devices, "command", side_effect=fake_command), \
+                patch.object(devices_child.sys, "stdout", Mock()) as stdout:
+            devices_child.ios_boot(Path("/state"), {}, "phone")
+        self.assertEqual([argv for argv, _ in calls], [
+            ["xcrun", "simctl", "boot", UDID],
+            ["xcrun", "simctl", "bootstatus", UDID, "-b"],
+            ["xcrun", "simctl", "getenv", UDID, "SIMULATOR_MODEL_IDENTIFIER"],
+        ])
+        self.assertEqual(calls[2][1], 120)
+        stdout.write.assert_called_once_with("\n" + UDID + "\n")
+
 
 class LifecycleTests(unittest.TestCase):
     def lifecycle(self, device):
