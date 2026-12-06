@@ -40,15 +40,17 @@ _DINGHY_SENTINEL = re.compile(rb"^FORWARD_RESULT_TO_DINGHY_BECAUSE_ADB_DOES_NOT=
 def run_locked(lock_path, argv):
     if len(argv) < 2 or argv[:2] != ["cargo", "dinghy"]:
         raise ValueError("unit-mobile-runner")
+    listing = "--list" in argv
     import fcntl
     with open(lock_path, "a+", encoding="utf-8") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE)
         assert proc.stdout is not None
         for line in proc.stdout:
-            if not _DINGHY_SENTINEL.fullmatch(line):
-                sys.stdout.buffer.write(line)
-                sys.stdout.buffer.flush()
+            if _DINGHY_SENTINEL.fullmatch(line) or (listing and not line.strip()):
+                continue
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
         return proc.wait()
 
 

@@ -158,6 +158,20 @@ class MobileTests(unittest.TestCase):
             self.assertEqual(popen.call_args.args[0], ["cargo", "dinghy", "-d", "dev", "runner"])
             self.assertEqual(captured.getvalue(), b"tests::ok: test\n")
 
+            list_out = io.BytesIO(b"\ntests::a: test\r\n\r\n")
+            list_proc = Mock(stdout=list_out)
+            list_proc.wait.return_value = 0
+            list_captured = io.BytesIO()
+            with patch.object(mobile_child.subprocess, "Popen", return_value=list_proc), \
+                    patch.object(mobile_child.sys, "stdout", SimpleNamespace(buffer=list_captured)):
+                code = mobile_child.run_locked(
+                    str(lock),
+                    ["cargo", "dinghy", "-d", "udid", "runner", "--", "/bin/t", "--list",
+                     "--format", "terse"],
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(list_captured.getvalue(), b"tests::a: test\r\n")
+
     def test_ios_environment_sets_http1_and_disables_git_maintenance(self):
         env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "1"}
         mobile_child.ios_environment(env)
