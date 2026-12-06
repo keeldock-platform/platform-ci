@@ -133,18 +133,23 @@ def _extract_corpus(archive, cache_root, corpus_dir):
     cache_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     resolved_root = cache_root.resolve()
     with tarfile.open(archive, "r:gz") as bundle:
-        members = bundle.getmembers()
-        for member in members:
+        selected = []
+        for member in bundle.getmembers():
             parts = PurePosixPath(member.name).parts
-            if (not parts or parts[0] != corpus_dir
-                    or any(part in ("", ".", "..") or part.startswith("/") for part in parts)):
+            if not parts or any(part in ("", ".", "..") or part.startswith("/") for part in parts):
                 raise ValueError("unit-design-corpus")
-            if not (member.isfile() or member.isdir()):
+            if member.isfile() and parts[-1].startswith("._"):
+                if len(parts) == 1 and parts[0] == f"._{corpus_dir}":
+                    continue
+                if parts[0] == corpus_dir:
+                    continue
+            if parts[0] != corpus_dir or not (member.isfile() or member.isdir()):
                 raise ValueError("unit-design-corpus")
             dest = (cache_root / Path(*parts)).resolve()
             if not dest.is_relative_to(resolved_root):
                 raise ValueError("unit-design-corpus")
-        bundle.extractall(cache_root, members=members, filter="data")
+            selected.append(member)
+        bundle.extractall(cache_root, members=selected, filter="data")
     if not (cache_root / corpus_dir).is_dir():
         raise ValueError("unit-design-corpus")
 

@@ -152,6 +152,21 @@ class DesignCorpusTests(unittest.TestCase):
                         design_corpus.CONFIG_KEY: trav_cfg,
                     })
 
+    def test_extract_corpus_skips_appledouble_metadata_and_keeps_corpus_clean(self):
+        archive_bytes = _tar_gz_bytes([
+            ("._v59-ok", b"appledouble"),
+            ("v59-ok/._frame.png", b"appledouble"),
+            ("v59-ok/frame.png", b"\x89PNG\r\n\x1a\n"),
+        ])
+        with tempfile.TemporaryDirectory() as td:
+            archive = Path(td) / "corpus.tar.gz"
+            archive.write_bytes(archive_bytes)
+            cache = Path(td) / "cache"
+            design_corpus._extract_corpus(archive, cache, "v59-ok")
+            self.assertTrue((cache / "v59-ok/frame.png").is_file())
+            self.assertFalse((cache / "._v59-ok").exists())
+            self.assertFalse((cache / "v59-ok/._frame.png").exists())
+
     def test_coverage_argv_uses_plugin_system_subdir_when_present(self):
         with tempfile.TemporaryDirectory() as td:
             plans = Path(td)
