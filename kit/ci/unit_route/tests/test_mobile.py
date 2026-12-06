@@ -172,6 +172,26 @@ class MobileTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(list_captured.getvalue(), b"tests::a: test\r\n")
 
+    def test_ios_sim_runner_uses_simctl_spawn_with_absolute_binary(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            binary = Path(temporary) / "test-bin"
+            binary.touch()
+            runner = mobile_child.dinghy_runner(Path(temporary) / "cargo-dinghy",
+                                                "aarch64-apple-ios-sim", "test-udid")
+            self.assertIn("--ios-sim test-udid --", runner)
+            with self.assertRaisesRegex(ValueError, "runner"):
+                mobile_child.run_ios_sim("", [str(binary)])
+            with self.assertRaisesRegex(ValueError, "runner"):
+                mobile_child.run_ios_sim("test-udid", [])
+            with patch.object(mobile_child.subprocess, "run",
+                              return_value=SimpleNamespace(returncode=101)) as run:
+                code = mobile_child.run_ios_sim("test-udid", [str(binary), "--list"])
+            self.assertEqual(code, 101)
+            self.assertEqual(
+                run.call_args.args[0],
+                ["xcrun", "simctl", "spawn", "test-udid", str(binary.resolve()), "--list"],
+            )
+
     def test_ios_environment_sets_http1_and_disables_git_maintenance(self):
         env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "1"}
         mobile_child.ios_environment(env)

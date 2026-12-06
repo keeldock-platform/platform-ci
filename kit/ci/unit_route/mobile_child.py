@@ -22,19 +22,30 @@ DINGHY_PLATFORMS = {
 
 
 def dinghy_runner(tool, target, device):
-    """Serialize cargo-dinghy invocations and bind the exact Android ABI platform."""
-    lock_path = Path(tool).parent / "dinghy-runner.lock"
-    parts = [sys.executable, str(Path(__file__).resolve()), "--runner", str(lock_path), "--",
-             "cargo", "dinghy"]
-    if target in DINGHY_PLATFORMS:
-        parts.extend(["--platform", DINGHY_PLATFORMS[target]])
-    parts.extend(["-d", device, "runner", "--"])
+    """Run iOS simulator binaries directly via simctl spawn; serialize Android Dinghy runs."""
+    if target in TARGETS["ios"]:
+        parts = [sys.executable, str(Path(__file__).resolve()), "--ios-sim", device, "--"]
+    else:
+        lock_path = Path(tool).parent / "dinghy-runner.lock"
+        parts = [sys.executable, str(Path(__file__).resolve()), "--runner", str(lock_path), "--",
+                 "cargo", "dinghy"]
+        if target in DINGHY_PLATFORMS:
+            parts.extend(["--platform", DINGHY_PLATFORMS[target]])
+        parts.extend(["-d", device, "runner", "--"])
     if any(any(ch.isspace() for ch in part) for part in parts):
         raise ValueError("unit-mobile-runner")
     return " ".join(parts)
 
 
 _DINGHY_SENTINEL = re.compile(rb"^FORWARD_RESULT_TO_DINGHY_BECAUSE_ADB_DOES_NOT=[0-9]+\r?\n?$")
+
+
+def run_ios_sim(device, argv):
+    if not device or not argv:
+        raise ValueError("unit-mobile-runner")
+    exe = str(Path(argv[0]).resolve())
+    return subprocess.run(["xcrun", "simctl", "spawn", device, exe, *argv[1:]],
+                          check=False).returncode
 
 
 def run_locked(lock_path, argv):
@@ -167,6 +178,8 @@ def run(options):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 5 and sys.argv[1] == "--ios-sim" and sys.argv[3] == "--":
+        raise SystemExit(run_ios_sim(sys.argv[2], sys.argv[4:]))
     if len(sys.argv) >= 5 and sys.argv[1] == "--runner" and sys.argv[3] == "--":
         raise SystemExit(run_locked(sys.argv[2], sys.argv[4:]))
     raise SystemExit(run(json.loads(Path(sys.argv[1]).read_bytes())))
