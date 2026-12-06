@@ -66,8 +66,11 @@ def prepare(capture, directory, machine):
         assert info["formulae"][0]["versions"]["stable"] == "2.49.0"
         capture.run(["brew", "install", "xcodegen"], directory, timeout=600)
         assert capture.run(["xcodegen", "--version"], directory).strip() == b"Version: 2.49.0"
-    if machine in ("ios", "android"):
-        targets = (("aarch64-apple-ios-sim",) if machine == "ios"
-                   else ("x86_64-linux-android", "aarch64-linux-android"))
+    targets = {
+        "ios": ("aarch64-apple-ios-sim",),
+        "android": ("x86_64-linux-android", "aarch64-linux-android"),
+        "debian": ("wasm32-unknown-unknown",),
+    }.get(machine, ())
+    if targets:
         capture.run(["rustup", "target", "add", *targets, "--toolchain", "1.99.1"], directory,
                     timeout=600)
