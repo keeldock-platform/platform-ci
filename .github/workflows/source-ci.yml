@@ -312,10 +312,10 @@ jobs:
           status=0
           {
           case "$VALIDATION_MACHINE" in
-            fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel ;;
-            arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl ;;
-            debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config ;;
-            opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel ;;
+            fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel sudo shadow-utils ;;
+            arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl sudo shadow ;;
+            debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config sudo passwd ;;
+            opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel sudo shadow ;;
             *) exit 1 ;;
           esac
           } > "$log" 2>&1 || status=$?
@@ -326,6 +326,14 @@ jobs:
           command -v python >/dev/null || ln -s "$(command -v python3)" /usr/local/bin/python
           # The signature policy requires OS-installed git and ssh-keygen under /usr/bin.
           test -x /usr/bin/git && test -x /usr/bin/ssh-keygen
+          umask 022
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          # Run execute checks as unprivileged uid 1001 so Linux file permission tests match hosted runners.
+          id -u ci >/dev/null 2>&1 || useradd --create-home --uid 1001 --shell /bin/bash ci
+          install -d -m 0755 /etc/sudoers.d
+          grep -Eq '^[#@]includedir /etc/sudoers.d' /etc/sudoers || echo '@includedir /etc/sudoers.d' >> /etc/sudoers
+          printf 'root ALL=(ALL:ALL) NOPASSWD:SETENV: ALL\nci ALL=(ALL:ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/ci
+          chmod 0440 /etc/sudoers.d/ci
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
@@ -431,10 +439,10 @@ jobs:
           status=0
           {
           case "$VALIDATION_MACHINE" in
-            fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel ;;
-            arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl ;;
-            debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config ;;
-            opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel ;;
+            fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel sudo shadow-utils ;;
+            arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl sudo shadow ;;
+            debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config sudo passwd ;;
+            opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel sudo shadow ;;
             *) exit 1 ;;
           esac
           } > "$log" 2>&1 || status=$?
@@ -445,6 +453,14 @@ jobs:
           command -v python >/dev/null || ln -s "$(command -v python3)" /usr/local/bin/python
           # The signature policy requires OS-installed git and ssh-keygen under /usr/bin.
           test -x /usr/bin/git && test -x /usr/bin/ssh-keygen
+          umask 022
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          # Run execute checks as unprivileged uid 1001 so Linux file permission tests match hosted runners.
+          id -u ci >/dev/null 2>&1 || useradd --create-home --uid 1001 --shell /bin/bash ci
+          install -d -m 0755 /etc/sudoers.d
+          grep -Eq '^[#@]includedir /etc/sudoers.d' /etc/sudoers || echo '@includedir /etc/sudoers.d' >> /etc/sudoers
+          printf 'root ALL=(ALL:ALL) NOPASSWD:SETENV: ALL\nci ALL=(ALL:ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/ci
+          chmod 0440 /etc/sudoers.d/ci
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}

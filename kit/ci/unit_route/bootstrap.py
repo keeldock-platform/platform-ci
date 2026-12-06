@@ -95,7 +95,7 @@ def authority(environment):
 
 
 class ProvisionCapture:
-    """Reuse library provisioning under the container's existing root; no sudo setup."""
+    """Reuse library provisioning; strip sudo only when already running as uid 0."""
 
     def __init__(self, capture, container):
         self.capture, self.container = capture, container
@@ -104,6 +104,7 @@ class ProvisionCapture:
         return getattr(self.capture, name)
 
     def run(self, argv, cwd, **options):
-        if self.container and argv[:2] == ["sudo", "-n"]:
+        if (self.container and argv[:2] == ["sudo", "-n"]
+                and getattr(os, "geteuid", lambda: 1)() == 0):
             argv = argv[2:]
         return self.capture.run(argv, cwd, **options)

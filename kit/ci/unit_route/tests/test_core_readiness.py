@@ -355,6 +355,36 @@ class PackToolsAndCleanupTests(unittest.TestCase):
                 self.assertTrue(cli.dispose(capture, state, output, sealed=True))
             self.assertFalse(graph_audit.exists())
 
+    def test_drop_container_root_and_provision_capture_sudo(self):
+        inner = Mock()
+        proxy = cli.bootstrap.ProvisionCapture(inner, True)
+        with patch.object(cli.bootstrap.os, "geteuid", return_value=1001, create=True):
+            proxy.run(["sudo", "-n", "pacman", "-S"], Path("."))
+        self.assertEqual(inner.run.call_args.args[0], ["sudo", "-n", "pacman", "-S"])
+        with patch.object(cli.bootstrap.os, "geteuid", return_value=0, create=True):
+            proxy.run(["sudo", "-n", "pacman", "-S"], Path("."))
+        self.assertEqual(inner.run.call_args.args[0], ["pacman", "-S"])
+
+        with tempfile.TemporaryDirectory() as temporary:
+            temp, ws = Path(temporary) / "t", Path(temporary) / "w"
+            temp.mkdir()
+            ws.mkdir()
+            fake_pwd = Mock()
+            fake_pwd.getpwnam.return_value = Mock(pw_uid=1001, pw_gid=1001)
+            with patch.object(cli.sys, "platform", "linux"), \
+                    patch.object(cli.os, "geteuid", return_value=0, create=True), \
+                    patch.dict(os.environ, {"VALIDATION_MACHINE": "arch",
+                                            "RUNNER_TEMP": str(temp),
+                                            "GITHUB_WORKSPACE": str(ws),
+                                            "PATH": "/usr/bin"}), \
+                    patch.dict(sys.modules, {"pwd": fake_pwd}), \
+                    patch.object(cli.os, "execvp") as execvp:
+                cli._drop_container_root("execute")
+            execvp.assert_called_once()
+            self.assertEqual(execvp.call_args.args[0], "sudo")
+            self.assertEqual(execvp.call_args.args[1][:7],
+                             ["sudo", "-n", "-E", "-H", "-u", "ci", "--"])
+
 
 if __name__ == "__main__":
     unittest.main()

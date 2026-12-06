@@ -10,7 +10,7 @@ import tempfile
 import time
 from kit.cache.seed import runtime as seed
 
-from kit.ci.machines.catalog import TIMEOUTS
+from kit.ci.machines.catalog import CONTAINERS, TIMEOUTS
 from kit.ci.nightly import schedule
 from kit.ci.unit_execution.context import JobFence
 from kit.ci.unit_execution.policy import Request
@@ -151,6 +151,26 @@ def _seal_failure(capture, state, failure):
         return False
 
 
+def _drop_container_root(mode):
+    """Re-exec container execute jobs as unprivileged uid 1001 so Linux DAC checks hold."""
+    if (mode != "execute" or sys.platform != "linux"
+            or not hasattr(os, "geteuid") or os.geteuid() != 0
+            or os.environ.get("VALIDATION_MACHINE", "") not in CONTAINERS):
+        return
+    import pwd
+    entry = pwd.getpwnam("ci")
+    if entry.pw_uid != 1001:
+        raise ValueError("unit-container-uid")
+    for directory in (Path(os.environ["RUNNER_TEMP"]), Path(os.environ["GITHUB_WORKSPACE"])):
+        if directory.exists() and directory.stat().st_uid == 0:
+            os.chown(directory, entry.pw_uid, entry.pw_gid)
+    os.execvp("sudo", [
+        "sudo", "-n", "-E", "-H", "-u", "ci", "--",
+        "env", f"PATH={os.environ.get('PATH', '')}",
+        sys.executable, "-B", "-m", "kit.ci.unit_route.cli", mode,
+    ])
+
+
 def main():
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
@@ -160,6 +180,7 @@ def main():
     if len(sys.argv) != 2 or sys.argv[1] not in ("preflight", "plan", "shared", "execute"):
         return 2
     mode = sys.argv[1]
+    _drop_container_root(mode)
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     state = Path(tempfile.mkdtemp(prefix="unit-route-", dir=os.environ["RUNNER_TEMP"])).resolve()
