@@ -25,6 +25,7 @@ UI_CHECKS = frozenset(("e2e", "visual"))
 ALLOWED_SUFFIXES = frozenset((".png", ".webp", ".json", ".md", ".html"))
 VISUAL_SUFFIXES = frozenset((".png", ".webp"))
 MAX_FILE_BYTES = 8 * 1024 * 1024
+MAX_COVERAGE_BYTES = 32 * 1024 * 1024
 MAX_SLOT_BYTES = 32 * 1024 * 1024
 MAX_SLOT_FILES = 256
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
@@ -69,7 +70,7 @@ def _no_symlinks(root, target):
             raise ValueError("unit-ui-path")
 
 
-def safe_file(root, candidate, window=None):
+def safe_file(root, candidate, window=None, max_bytes=MAX_FILE_BYTES):
     """Verify candidate is a regular, non-symlink file inside root within size/time bounds."""
     root = Path(root).resolve()
     path = Path(candidate)
@@ -85,7 +86,7 @@ def safe_file(root, candidate, window=None):
     if resolved.is_symlink() or not resolved.is_file():
         raise ValueError("unit-ui-path")
     info = resolved.stat()
-    if info.st_size <= 0 or info.st_size > MAX_FILE_BYTES:
+    if info.st_size <= 0 or info.st_size > max_bytes:
         raise ValueError("unit-ui-size")
     if window is not None and info.st_mtime < window[0] - 1:
         raise ValueError("unit-ui-stale")
@@ -196,7 +197,7 @@ def summarize_comparator_diagnostic(report_path, root, window):
 
 def validate_coverage(report_path, root, window):
     """Validate tools/design-contract/coverage coverage.json; fail closed on unmapped/errors."""
-    resolved = safe_file(root, report_path, window)
+    resolved = safe_file(root, report_path, window, max_bytes=MAX_COVERAGE_BYTES)
     data = _strict_json(resolved.read_bytes())
     rows, errors = data.get("rows"), data.get("errors")
     if (data.get("schemaVersion") != 1 or type(errors) is not list or len(errors) != 0

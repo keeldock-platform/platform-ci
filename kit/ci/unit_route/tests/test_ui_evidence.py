@@ -291,6 +291,33 @@ class UIEvidenceRouteTests(unittest.TestCase):
             self.assertNotIn(forbidden, seen_env)
         self.assertEqual(closed, [True])
 
+    def test_large_coverage_report_validates_and_seals_compact_summary(self):
+        from unittest.mock import patch
+        collector = ui_evidence.Collector(self.capture, self.base, self.project,
+                                          node=sys.executable)
+        staging = collector._staging("s00000", "coverage")
+        payload = json.dumps({"schemaVersion": 1, "errors": [], "rows": [
+            {"key": "a", "inScope": True, "status": "MAPPED"},
+        ], "pad": "x" * 2048})
+        (staging / "coverage.json").write_text(payload)
+        (staging / "summary.md").write_text("# coverage\n")
+        with (patch.object(ui_evidence, "MAX_FILE_BYTES", 512),
+              patch("kit.ci.unit_execution.ui_evidence.MAX_FILE_BYTES", 512)):
+            summary = ui_evidence.validate_coverage(
+                staging / "coverage.json", staging, (0, 10**12))
+            self.assertEqual(summary, dict(status="passed", mapped=1, waived=0,
+                                           unmapped=0, out_of_scope=0))
+            files = collector._collect_coverage_dir("s00000", staging, summary)
+        paths = [record["path"] for record in files]
+        self.assertIn("ui-evidence/s00000/coverage/summary.md", paths)
+        self.assertIn("ui-evidence/s00000/coverage/coverage-summary.json", paths)
+        self.assertNotIn("ui-evidence/s00000/coverage/coverage.json", paths)
+        sealed = json.loads(
+            (self.capture.directory / "ui-evidence/s00000/coverage/coverage-summary.json")
+            .read_text())
+        self.assertEqual(sealed["mapped"], 1)
+        self.assertEqual(sealed["report_bytes"], len(payload))
+
 
 if __name__ == "__main__":
     unittest.main()

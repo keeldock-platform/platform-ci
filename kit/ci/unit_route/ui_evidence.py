@@ -1,6 +1,7 @@
 """Run D15 UI evidence owners (Playwright, R631/R632 comparator, R642 coverage) inside the route."""
 
 from contextlib import contextmanager
+import hashlib
 from pathlib import Path
 import socket
 import subprocess
@@ -8,8 +9,11 @@ import time
 import urllib.request
 
 from kit.ci import process_ownership
+from kit.ci.unit_results.manifest import canonical
 from .bootstrap import owner
 from kit.ci.unit_execution.ui_evidence import (
+    MAX_COVERAGE_BYTES,
+    MAX_FILE_BYTES,
     UI_CHECKS,
     VISUAL_SUFFIXES,
     Archive,
@@ -257,20 +261,46 @@ class Collector:
         self.comparator_cache[mapping] = (summary, staging)
         return summary, files
 
+    def _collect_coverage_dir(self, slot, staging, summary=None):
+        root = Path(staging).resolve()
+        if not root.is_dir() or root.is_symlink():
+            return []
+        files = []
+        for path in sorted(root.rglob("*")):
+            if path.is_symlink():
+                raise ValueError("unit-ui-path")
+            if not path.is_file() or path.suffix.lower() not in (".json", ".md", ".html"):
+                continue
+            if path.stat().st_size <= MAX_FILE_BYTES:
+                resolved = safe_file(root, path)
+                rel = resolved.relative_to(root).as_posix()
+                files.append(self.archive.store_bytes(
+                    slot, f"coverage/{rel}", resolved.read_bytes()))
+            elif path.name == "coverage.json":
+                resolved = safe_file(root, path, max_bytes=MAX_COVERAGE_BYTES)
+                raw = resolved.read_bytes()
+                digest = hashlib.sha256(raw).hexdigest()
+                payload = dict(summary or dict(status="failed"),
+                               report_sha256=digest, report_bytes=len(raw))
+                files.append(self.archive.store_bytes(
+                    slot, "coverage/coverage-summary.json", canonical(payload)))
+        return files
+
     def _run_coverage(self, slot, root, tool):
         if self.coverage_cache is not None:
             summary, cached_dir = self.coverage_cache
-            files = self.archive.collect_dir(slot, "coverage", cached_dir)
+            files = self._collect_coverage_dir(slot, cached_dir, summary)
             return summary, files
         staging = self._staging(slot, "coverage")
         started = time.time()
+        summary = None
         files = []
         try:
             argv = _coverage_argv(self.node, tool, staging, self.capture.environment)
             self.capture.run(argv, root, timeout=300)
             summary = validate_coverage(staging / "coverage.json", staging, (started, time.time()))
         finally:
-            files.extend(self.archive.collect_dir(slot, "coverage", staging))
+            files.extend(self._collect_coverage_dir(slot, staging, summary))
         self.coverage_cache = (summary, staging)
         return summary, files
 
