@@ -115,7 +115,7 @@ for (const name of ['preflight', 'plan', 'shared', 'execute']) {
 for (const name of ['shared', 'execute']) {
   const job = source.jobs[name];
   assert.ok(job.strategy.matrix.includes('fromJSON(needs.plan.outputs.'));
-  assert.equal(job.strategy['max-parallel'], 4);
+  assert.equal(job.strategy['max-parallel'], 20);
   assert.equal(job.container, '${{ matrix.container }}');
   assert.equal(job.name, 'unit-${{ matrix.work.slot }}');
 }

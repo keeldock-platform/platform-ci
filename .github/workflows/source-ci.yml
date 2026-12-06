@@ -289,8 +289,8 @@ jobs:
     needs: [preflight, plan]
     name: unit-${{ matrix.work.slot }}
     strategy:
-      fail-fast: ${{ inputs.concern != 'canary' }}
-      max-parallel: 4
+      fail-fast: false
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.plan.outputs.shared) }}
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
@@ -416,8 +416,8 @@ jobs:
     needs: [preflight, plan, shared]
     name: unit-${{ matrix.work.slot }}
     strategy:
-      fail-fast: ${{ inputs.concern != 'canary' }}
-      max-parallel: 4
+      fail-fast: false
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.plan.outputs.execute) }}
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
