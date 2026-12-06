@@ -4,7 +4,7 @@ import re
 
 CONFIG = ('Acquire::Retries "5";\nAcquire::http::Timeout "20";\n'
           'Acquire::https::Timeout "20";\nAPT::Update::Error-Mode "any";\n')
-ARCHIVES = ("https://archive.ubuntu.com/ubuntu", "https://us.archive.ubuntu.com/ubuntu")
+ARCHIVES = ("https://azure.archive.ubuntu.com/ubuntu", "https://archive.ubuntu.com/ubuntu")
 UBUNTU_MIRROR_LIST = r"(?<!\S)mirror\+file:(?:/|///)etc/apt/apt-mirrors\.txt(?=\s|$)"
 UBUNTU_ARCHIVE = r"https?://(?:[a-z0-9-]+\.)*archive\.ubuntu\.com/ubuntu"
 

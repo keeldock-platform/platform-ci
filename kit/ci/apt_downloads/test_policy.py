@@ -143,8 +143,8 @@ class DownloadPolicyTests(unittest.TestCase):
             self.assertNotIn("apt-get", text)
 
     def test_official_archives_only_and_preserve_signed_pockets(self):
-        self.assertEqual(policy.ARCHIVES, ("https://archive.ubuntu.com/ubuntu",
-                                          "https://us.archive.ubuntu.com/ubuntu"))
+        self.assertEqual(policy.ARCHIVES, ("https://azure.archive.ubuntu.com/ubuntu",
+                                          "https://archive.ubuntu.com/ubuntu"))
         value = ("URIs: http://us-west-2.ec2.archive.ubuntu.com/ubuntu\n"
                  "Suites: noble noble-updates\nSigned-By: /keys/ubuntu.gpg\n")
         for fallback, expected in enumerate(policy.ARCHIVES):
