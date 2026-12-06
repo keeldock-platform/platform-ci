@@ -22,7 +22,7 @@ FULL = tuple(DEFAULTS | EXTRA)
 # far below GitHub's six-hour hosted limit. macOS jobs queue; timeouts never count queue time.
 TIMEOUTS = {
     "linux": (90, 45), "windows": (120, 30), "macos": (90, 30),
-    "windows-arm": (120, 30), "linux-arm": (60, 30), "macos-intel": (90, 30),
+    "windows-arm": (120, 30), "linux-arm": (60, 30), "macos-intel": (120, 30),
     "fedora": (75, 30), "arch": (75, 30), "debian": (75, 30), "opensuse": (75, 30),
     "ios": (90, 45), "android": (90, 45),
 }
