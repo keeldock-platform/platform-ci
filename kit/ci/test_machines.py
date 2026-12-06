@@ -93,16 +93,19 @@ class MachineTests(unittest.TestCase):
              "--toolchain", "1.99.1"],
         )
 
-    def test_debian_provision_installs_wasm32_unknown_unknown_rust_target(self):
-        capture = Mock()
-        capture.run.side_effect = [b"", b"cargo 1.99.1\n", b"v24.22.1\n", b""]
-        with patch.object(provision, "libraries"), \
-                patch.object(provision.shutil, "which", return_value="/usr/bin/rustup"):
-            provision.prepare(capture, Path("state"), "debian")
-        self.assertEqual(
-            capture.run.call_args_list[-1].args[0],
-            ["rustup", "target", "add", "wasm32-unknown-unknown", "--toolchain", "1.99.1"],
-        )
+    def test_linux_venues_provision_install_wasm32_and_perl_for_vendored_openssl(self):
+        self.assertIn("perl-core", provision.PACKAGES["fedora"])
+        self.assertIn("perl", provision.PACKAGES["opensuse"])
+        for machine in ("linux", "linux-arm", "debian", "fedora", "opensuse", "arch"):
+            capture = Mock()
+            capture.run.side_effect = [b"", b"cargo 1.99.1\n", b"v24.22.1\n", b""]
+            with patch.object(provision, "libraries"), \
+                    patch.object(provision.shutil, "which", return_value="/usr/bin/rustup"):
+                provision.prepare(capture, Path("state"), machine)
+            self.assertEqual(
+                capture.run.call_args_list[-1].args[0],
+                ["rustup", "target", "add", "wasm32-unknown-unknown", "--toolchain", "1.99.1"],
+            )
 
     def test_failed_udev_reapply_blocks_the_emulator_probe(self):
         def denied(argv, *args, **kwargs):

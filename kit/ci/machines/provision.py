@@ -13,7 +13,7 @@ from machines.catalog import CONTAINERS
 # Container jobs run unprivileged (like hosted runners); only provisioning uses sudo.
 PRIVILEGED = ['sudo', '-n']
 PACKAGES = {
-    "fedora": ["dnf", "install", "-y", "gcc", "gcc-c++", "make", "pkgconf-pkg-config",
+    "fedora": ["dnf", "install", "-y", "gcc", "gcc-c++", "make", "perl-core", "pkgconf-pkg-config",
                "openssl-devel", "gtk3-devel", "webkit2gtk4.1-devel", "libsoup3-devel",
                "libappindicator-gtk3-devel", "librsvg2-devel", "libxdo-devel", "file"],
     "arch": ["pacman", "-Syu", "--noconfirm", "--needed", "base-devel", "openssl",
@@ -22,7 +22,7 @@ PACKAGES = {
     "debian": ["apt-get", "install", "-y", "--no-install-recommends",
                *linux_qualification.TAURI_APT_PACKAGES],
     "opensuse": ["zypper", "--non-interactive", "install", "--no-recommends",
-                 "gcc", "gcc-c++", "make", "pkgconf-pkg-config", "pkgconfig(webkit2gtk-4.1)", "pkgconfig(libsoup-3.0)",
+                 "gcc", "gcc-c++", "make", "perl", "pkgconf-pkg-config", "pkgconfig(webkit2gtk-4.1)", "pkgconfig(libsoup-3.0)",
                  "pkgconfig(gtk+-3.0)", "pkgconfig(openssl)",
                  "pkgconfig(ayatana-appindicator3-0.1)", "pkgconfig(librsvg-2.0)",
                  "xdotool", "file"],
@@ -69,7 +69,12 @@ def prepare(capture, directory, machine):
     targets = {
         "ios": ("aarch64-apple-ios-sim",),
         "android": ("x86_64-linux-android", "aarch64-linux-android"),
+        "linux": ("wasm32-unknown-unknown",),
+        "linux-arm": ("wasm32-unknown-unknown",),
         "debian": ("wasm32-unknown-unknown",),
+        "fedora": ("wasm32-unknown-unknown",),
+        "opensuse": ("wasm32-unknown-unknown",),
+        "arch": ("wasm32-unknown-unknown",),
     }.get(machine, ())
     if targets:
         capture.run(["rustup", "target", "add", *targets, "--toolchain", "1.99.1"], directory,
