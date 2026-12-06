@@ -118,10 +118,9 @@ class MachineTests(unittest.TestCase):
                     patch.object(provision.shutil, "which", return_value="rustup"):
                 provision.prepare(capture, Path("state"), machine)
             self.assertTrue(capture.environment["PATH"].startswith(r"C:\Strawberry\perl\bin"))
-            self.assertEqual(
-                capture.run.call_args_list[0].args[0],
-                ["perl", "-MLocale::Maketext::Simple", "-e", "1"],
-            )
+            perl_argv = capture.run.call_args_list[0].args[0]
+            self.assertTrue(perl_argv[0].endswith("perl.exe"))
+            self.assertEqual(perl_argv[1:], ["-MLocale::Maketext::Simple", "-e", "1"])
 
     def test_failed_udev_reapply_blocks_the_emulator_probe(self):
         def denied(argv, *args, **kwargs):

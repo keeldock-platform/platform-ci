@@ -154,6 +154,8 @@ class Capture:
                        "KEELDOCK_POLICY_TEST_ROOT", "ANDROID_SERIAL", "ANDROID_HOME",
                        "ANDROID_SDK_ROOT", "KD_CI_SIMULATOR_UDID",
                        "DESIGN_CONTRACT_EVIDENCE_ROOT", "DESIGN_CONTRACT_BASE_URL_OVERRIDE",
+                       "DESIGN_CONTRACT_PLANS_REPOSITORY", "DESIGN_CONTRACT_CACHE_ROOT",
+                       "DESIGN_CONTRACT_CORPUS",
                        "KD_CI_SOURCE_SHA", "KD_CI_TOOL_KIT", "KD_CI_TYPESCRIPT_COMPILER",
                        "KD_CI_NODE", "KD_CI_CARGO", "KD_CI_AST_GREP",
                        "KD_CI_PRIVATE_RUN_DIR", "KD_CI_GRAPH_AUDIT_REPORT"}
@@ -161,6 +163,11 @@ class Capture:
             assert self.environment["KEELDOCK_POLICY_TEST_ROOT"] == str(self.test_root)
             evidence = self.environment.get("DESIGN_CONTRACT_EVIDENCE_ROOT")
             assert not evidence or Path(evidence).resolve().is_relative_to(self.test_root.resolve())
+            state_root = self.directory.parent.resolve()
+            for key in ("DESIGN_CONTRACT_PLANS_REPOSITORY", "DESIGN_CONTRACT_CACHE_ROOT",
+                        "DESIGN_CONTRACT_CORPUS"):
+                value = self.environment.get(key)
+                assert not value or Path(value).resolve().is_relative_to(state_root)
             report = self.environment.get("KD_CI_GRAPH_AUDIT_REPORT")
             assert not report or Path(report).resolve().is_relative_to(self.directory.resolve())
             assert "CARGO_NET_OFFLINE" not in self.environment or self.environment["CARGO_NET_OFFLINE"] == "true"

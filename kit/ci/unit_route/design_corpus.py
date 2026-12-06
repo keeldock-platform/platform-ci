@@ -1,32 +1,14 @@
 """Provision pinned private design-contract plans and corpus into owner-private storage."""
 
-from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import ssl
 import tarfile
 import urllib.request
-
-
-@contextmanager
-def _temp_env(environment, updates):
-    saved = {key: environment.get(key) for key in updates}
-    for key, value in updates.items():
-        if value is None:
-            environment.pop(key, None)
-        else:
-            environment[key] = value
-    try:
-        yield
-    finally:
-        for key, value in saved.items():
-            if value is None:
-                environment.pop(key, None)
-            else:
-                environment[key] = value
 
 REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -87,25 +69,25 @@ def _fetch_plans(capture, design_root, repo, commit, token):
     try:
         token_file.write_text(token, encoding="utf-8")
         token_file.chmod(0o600)
+        quoted_token = shlex.quote(str(token_file))
         askpass.write_text(
             "#!/bin/sh\n"
             "case \"$1\" in\n"
             "  *Username*|*username*) printf '%s\\n' x-access-token ;;\n"
-            "  *) cat \"$KD_PLANS_TOKEN_FILE\" ;;\n"
+            f"  *) cat {quoted_token} ;;\n"
             "esac\n",
             encoding="utf-8",
         )
         askpass.chmod(0o700)
-        updates = dict(GIT_ASKPASS=str(askpass), GIT_TERMINAL_PROMPT="0",
-                       KD_PLANS_TOKEN_FILE=str(token_file))
         url = f"https://github.com/{repo}.git"
-        with _temp_env(capture.environment, updates):
-            for argv in (["git", "init", "--quiet"],
-                         ["git", "remote", "add", "origin", url],
-                         ["git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin", commit],
-                         ["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"],
-                         ["git", "remote", "remove", "origin"]):
-                capture.run(argv, plans_dir, timeout=300)
+        askpass_cfg = f"core.askPass={askpass}"
+        for argv in (["git", "init", "--quiet"],
+                     ["git", "remote", "add", "origin", url],
+                     ["git", "-c", "credential.helper=", "-c", askpass_cfg, "fetch",
+                      "--quiet", "--no-tags", "--depth=1", "origin", commit],
+                     ["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"],
+                     ["git", "remote", "remove", "origin"]):
+            capture.run(argv, plans_dir, timeout=300)
         head = capture.run(["git", "rev-parse", "HEAD"], plans_dir, timeout=60).strip().decode()
         if head != commit:
             raise ValueError("unit-design-corpus")

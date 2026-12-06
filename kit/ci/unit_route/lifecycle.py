@@ -65,7 +65,7 @@ class Lifecycle(Session):
             owner.remove_tree(self.capture.test_root)
             self.capture.test_root.mkdir(mode=0o700)
             seed.cleanup(self.capture)
-            for name in ("private/seed-cargo", "private/graph-audit"):
+            for name in ("private/seed-cargo", "private/graph-audit", "private/design-contract"):
                 path = self.directory / name
                 if path.exists():
                     owner.remove_tree(path)

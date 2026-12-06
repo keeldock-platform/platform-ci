@@ -162,6 +162,25 @@ class DesignCorpusTests(unittest.TestCase):
             )
             self.assertEqual(argv[-2:], ["--plans", str(plans / "PluginSystem")])
 
+    def test_real_capture_allows_design_contract_vars_only_inside_state(self):
+        import sys
+        from kit.ci import three_platform
+        with tempfile.TemporaryDirectory() as td:
+            state = Path(td).resolve()
+            cap = three_platform.Capture(state / "capture")
+            dc = state / "private/design-contract"
+            for sub in ("plans", "cache", "cache/v59"):
+                (dc / sub).mkdir(parents=True, exist_ok=True)
+            cap.environment.update(
+                DESIGN_CONTRACT_PLANS_REPOSITORY=str(dc / "plans"),
+                DESIGN_CONTRACT_CACHE_ROOT=str(dc / "cache"),
+                DESIGN_CONTRACT_CORPUS=str(dc / "cache/v59"),
+            )
+            cap.run([sys.executable, "-c", "pass"], state)
+            cap.environment["DESIGN_CONTRACT_CORPUS"] = str(state.parent)
+            with self.assertRaises(AssertionError):
+                cap.run([sys.executable, "-c", "pass"], state)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -92,8 +92,7 @@ def execute(mode, capture, state, authority, stages):
                        dict(identity=expected.data()["identity"], manifest_sha256=expected.sha256))
             return expected, None, True, True
         if mode == "execute" and row["platform"] == ui_evidence.PLATFORM and design_secrets:
-            with stages.observe("acquire"):
-                design_corpus.provision(capture, state, design_secrets)
+            design_corpus.provision(capture, state, design_secrets)
         design_secrets.clear()
         context = execution.Context(capture, state, project, lease, control, planned,
                                     row, stages, prerequisites(mode))

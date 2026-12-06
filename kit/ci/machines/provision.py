@@ -58,7 +58,8 @@ def _windows_perl(capture, directory, machine):
         current = capture.environment.get("PATH", os.environ.get("PATH", ""))
         joined = os.pathsep.join(extra)
         capture.environment["PATH"] = f"{joined}{os.pathsep}{current}" if current else joined
-    capture.run(["perl", "-MLocale::Maketext::Simple", "-e", "1"], directory, timeout=60)
+    capture.run([str(strawberry / "perl.exe"), "-MLocale::Maketext::Simple", "-e", "1"],
+                directory, timeout=60)
 
 
 def prepare(capture, directory, machine):
