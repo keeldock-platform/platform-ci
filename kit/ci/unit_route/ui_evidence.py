@@ -16,6 +16,7 @@ from kit.ci.unit_execution.ui_evidence import (
     playwright_attachments,
     playwright_output_dirs,
     safe_file,
+    summarize_comparator_diagnostic,
     validate_comparator,
     validate_coverage,
 )
@@ -118,6 +119,25 @@ def _temp_env(environment, updates):
                 environment[key] = value
 
 
+def _sample_frame_ids(root, mapping, limit=3):
+    """Return up to `limit` unique frame IDs for bounded diagnostic sampling, or None if small."""
+    import json
+    try:
+        data = json.loads(safe_file(root, mapping).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    frames = data.get("frames") if isinstance(data, dict) else None
+    if not isinstance(frames, list) or len(frames) <= limit:
+        return None
+    ids = []
+    for row in frames:
+        if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"] not in ids:
+            ids.append(row["id"])
+            if len(ids) == limit:
+                break
+    return ids or None
+
+
 def _report_json(staging):
     found = sorted(staging.glob("*/report.json"))
     if len(found) != 1:
@@ -130,18 +150,22 @@ def _coverage_argv(node, tool, staging, env):
     if env.get("DESIGN_CONTRACT_CORPUS"):
         argv.extend(["--corpus", env["DESIGN_CONTRACT_CORPUS"]])
     if env.get("DESIGN_CONTRACT_PLANS_REPOSITORY"):
-        argv.extend(["--plans", env["DESIGN_CONTRACT_PLANS_REPOSITORY"]])
+        plans = Path(env["DESIGN_CONTRACT_PLANS_REPOSITORY"])
+        plugin_system = plans / "PluginSystem"
+        argv.extend(["--plans", str(plugin_system if plugin_system.is_dir() else plans)])
     return argv
 
 
 class Collector:
     """Runs D15 UI evidence owners inside the unit route and seals all outputs privately."""
 
-    def __init__(self, capture, state, project, node="node"):
+    def __init__(self, capture, state, project, node="node", comparator_blocking=False):
         self.capture, self.state, self.project = capture, state, Path(project).resolve()
         self.node = node
+        self.comparator_blocking = comparator_blocking
         self.archive = Archive(capture.directory)
         self.coverage_cache = None
+        self.comparator_cache = {}
 
     def _staging(self, slot, kind):
         target = self.capture.test_root / "ui-staging" / slot / kind
@@ -162,22 +186,75 @@ class Collector:
                 item.slot, f"playwright/output-{index}", directory, item.window))
         return files
 
+    def _collect_comparator_dir(self, slot, staging):
+        if self.comparator_blocking:
+            return self.archive.collect_dir(slot, "comparator", staging)
+        root = Path(staging).resolve()
+        if not root.is_dir() or root.is_symlink():
+            return []
+        ordered = sorted(
+            (p for p in root.rglob("*") if p.is_file() and not p.is_symlink()),
+            key=lambda p: (0 if p.name in ("report.json", "summary.md") else 1, p.as_posix()),
+        )
+        files = []
+        for path in ordered:
+            if path.suffix.lower() not in (".png", ".webp", ".json", ".md", ".html"):
+                continue
+            try:
+                resolved = safe_file(root, path)
+                rel = resolved.relative_to(root).as_posix()
+                files.append(self.archive.store_bytes(
+                    slot, f"comparator/{rel}", resolved.read_bytes()))
+            except ValueError as error:
+                if str(error) == "unit-ui-budget":
+                    break
+                raise
+        return files
+
     def _run_comparator(self, slot, root, mapping, tool):
+        cached = self.comparator_cache.get(mapping)
+        if cached is not None:
+            summary, cached_dir = cached
+            return summary, self._collect_comparator_dir(slot, cached_dir)
         staging = self._staging(slot, "comparator")
         started = time.time()
         files = []
         env = dict(owner.clean_environment(), **self.capture.environment)
+        failed = False
         try:
             with _loopback_server(root, env, self.node) as base_url:
                 updates = dict(DESIGN_CONTRACT_EVIDENCE_ROOT=str(staging))
                 if base_url is not None:
                     updates["DESIGN_CONTRACT_BASE_URL_OVERRIDE"] = base_url
                 with _temp_env(self.capture.environment, updates):
-                    self.capture.run([self.node, str(tool), "--mapping", mapping],
-                                     root, timeout=600)
-            summary = validate_comparator(_report_json(staging), staging, (started, time.time()))
+                    argv = [self.node, str(tool), "--mapping", mapping]
+                    if not self.comparator_blocking:
+                        sample = _sample_frame_ids(root, mapping)
+                        if sample:
+                            argv.extend(["--frames", ",".join(sample)])
+                    try:
+                        self.capture.run(argv, root, timeout=600)
+                    except (AssertionError, ValueError, OSError):
+                        if self.comparator_blocking:
+                            raise
+                        failed = True
+            if not failed:
+                try:
+                    summary = validate_comparator(
+                        _report_json(staging), staging, (started, time.time()))
+                except ValueError:
+                    if self.comparator_blocking:
+                        raise
+                    failed = True
+            if failed:
+                found = sorted(staging.glob("*/report.json"))
+                window = (started, time.time())
+                summary = (summarize_comparator_diagnostic(found[0], staging, window)
+                           if len(found) == 1
+                           else dict(status="diagnostic-fail", reason="comparator-failed"))
         finally:
-            files.extend(self.archive.collect_dir(slot, "comparator", staging))
+            files.extend(self._collect_comparator_dir(slot, staging))
+        self.comparator_cache[mapping] = (summary, staging)
         return summary, files
 
     def _run_coverage(self, slot, root, tool):

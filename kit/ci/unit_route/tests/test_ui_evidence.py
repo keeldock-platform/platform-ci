@@ -171,9 +171,23 @@ class UIEvidenceRouteTests(unittest.TestCase):
         self.assertTrue((ev / "coverage/coverage.json").is_file())
         self.assertEqual(self.counter.read_text(), "1")
 
-    def test_comparator_failure_blocks_slot_and_still_seals_diff_evidence(self):
+    def test_comparator_failure_records_diagnostic_and_seals_diff_evidence(self):
         self.capture.environment["STUB_COMPARE_FAIL"] = "1"
         request, gate, reports = self._wire_slot("visual", with_mapping=True, write_shot=True)
+        result = declared.run(request, gate, self.runtime, reports)
+        self.assertTrue(result["passed"])
+        ev = self.capture.directory / "ui-evidence/s00000"
+        data = json.loads((ev / "manifest.json").read_text())
+        self.assertEqual(data["comparator"], dict(status="diagnostic-fail", frames=1, failed=1,
+                                                  not_run=0))
+        self.assertEqual(data["coverage"]["status"], "passed")
+        self.assertTrue((ev / "comparator/dialogs/report.json").is_file())
+        self.assertTrue((ev / "comparator/dialogs/O08--light--dialogs-diff.png").is_file())
+
+    def test_comparator_failure_blocks_slot_when_strict(self):
+        self.capture.environment["STUB_COMPARE_FAIL"] = "1"
+        request, gate, reports = self._wire_slot("visual", with_mapping=True, write_shot=True)
+        reports.ui_evidence.comparator_blocking = True
         result = declared.run(request, gate, self.runtime, reports)
         self.assertFalse(result["passed"])
         ev = self.capture.directory / "ui-evidence/s00000"

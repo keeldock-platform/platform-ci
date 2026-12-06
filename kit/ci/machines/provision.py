@@ -46,8 +46,24 @@ def libraries(capture, directory, machine):
                 directory)
 
 
+def _windows_perl(capture, directory, machine):
+    if machine not in ("windows", "windows-arm"):
+        return
+    strawberry = Path(r"C:\Strawberry\perl\bin")
+    if not (strawberry / "perl.exe").is_file():
+        capture.run(["choco", "install", "-y", "--no-progress", "strawberryperl"],
+                    directory, timeout=900)
+    extra = [str(p) for p in (strawberry, Path(r"C:\Program Files\NASM")) if p.is_dir()]
+    if extra:
+        current = capture.environment.get("PATH", os.environ.get("PATH", ""))
+        joined = os.pathsep.join(extra)
+        capture.environment["PATH"] = f"{joined}{os.pathsep}{current}" if current else joined
+    capture.run(["perl", "-MLocale::Maketext::Simple", "-e", "1"], directory, timeout=60)
+
+
 def prepare(capture, directory, machine):
     libraries(capture, directory, machine)
+    _windows_perl(capture, directory, machine)
     if not shutil.which("rustup"):
         installer = directory / "rustup-init.sh"
         with urllib.request.urlopen("https://sh.rustup.rs", timeout=60) as response:

@@ -443,6 +443,28 @@ class BrowserTests(unittest.TestCase):
                              str(state / "public-tools/playwright-1.65.1"))
             self.assertEqual(install.call_args.args[2], browsers.ROOT)
 
+    def test_only_web_linux_installs_verified_wasm_bindgen_and_prepends_path(self):
+        import io, tarfile
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            info = tarfile.TarInfo("wasm-bindgen-0.2.130/wasm-bindgen")
+            payload = b"#!/bin/sh\necho wasm-bindgen 0.2.130\n"
+            info.size = len(payload)
+            tf.addfile(info, io.BytesIO(payload))
+        archive = buf.getvalue()
+        capture = Mock(environment={"PATH": "/usr/bin"})
+        capture.run.return_value = b"wasm-bindgen 0.2.130\n"
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(browsers.shared_tools, "download", return_value=archive) as dl:
+            state = Path(temporary)
+            browsers.install_wasm_bindgen(capture, state, dict(platform="android-emulator"))
+            dl.assert_not_called()
+            browsers.install_wasm_bindgen(capture, state, dict(platform="web-linux"))
+            dl.assert_called_once_with(browsers.WASM_BINDGEN_URL, browsers.WASM_BINDGEN_SHA256)
+            bin_dir = state / "public-tools/wasm-bindgen-0.2.130/bin"
+            self.assertTrue((bin_dir / "wasm-bindgen").is_file())
+            self.assertTrue(capture.environment["PATH"].startswith(str(bin_dir) + os.pathsep))
+
 
 def java():
     return os.environ.get("JAVA_HOME_17_X64", os.environ.get("JAVA_HOME", ""))

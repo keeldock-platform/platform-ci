@@ -520,6 +520,8 @@ jobs:
           UNIT_RELEASE_SHA: ${{ vars.UNIT_RELEASE_SHA }}
           SOURCE_MAP: ${{ secrets.SOURCE_MAP }}
           SOURCE_READ_01: ${{ secrets.SOURCE_READ_01 }}
+          DESIGN_PLANS_READ_TOKEN: ${{ secrets.DESIGN_PLANS_READ_TOKEN }}
+          DESIGN_PLANS_CONFIG: ${{ secrets.DESIGN_PLANS_CONFIG }}
           UNIT_ROW: ${{ toJSON(matrix.work) }}
           UNIT_MANIFEST_SHA256: ${{ needs.plan.outputs.manifest_sha256 }}
         run: python -B -m kit.ci.unit_route.cli execute

@@ -107,6 +107,22 @@ class MachineTests(unittest.TestCase):
                 ["rustup", "target", "add", "wasm32-unknown-unknown", "--toolchain", "1.99.1"],
             )
 
+    def test_windows_venues_prefer_strawberry_perl_for_vendored_openssl(self):
+        for machine in ("windows", "windows-arm"):
+            capture = Mock()
+            capture.environment = {"PATH": r"C:\Program Files\Git\usr\bin"}
+            capture.run.side_effect = [b"", b"", b"cargo 1.99.1\n", b"v24.22.1\n"]
+            with patch.object(provision, "libraries"), \
+                    patch.object(provision.Path, "is_file", return_value=True), \
+                    patch.object(provision.Path, "is_dir", return_value=True), \
+                    patch.object(provision.shutil, "which", return_value="rustup"):
+                provision.prepare(capture, Path("state"), machine)
+            self.assertTrue(capture.environment["PATH"].startswith(r"C:\Strawberry\perl\bin"))
+            self.assertEqual(
+                capture.run.call_args_list[0].args[0],
+                ["perl", "-MLocale::Maketext::Simple", "-e", "1"],
+            )
+
     def test_failed_udev_reapply_blocks_the_emulator_probe(self):
         def denied(argv, *args, **kwargs):
             if "trigger" in argv:

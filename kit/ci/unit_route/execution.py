@@ -67,6 +67,7 @@ def provision(context, devices):
     owner.machine_provision.prepare(proxy, state, venue)
     mobile.install(capture, state, venue)
     browsers.install(capture, state, row)
+    browsers.install_wasm_bindgen(capture, state, row)
     devices.prepare()
     seed.attach(capture, project, state, venue)
     if row["execution"] == "shared":
@@ -80,8 +81,18 @@ def provision(context, devices):
         with directory.pin() as cwd:
             capture.run(argv, cwd, timeout=seconds or 900)
     _attach_pack_tools(capture, project, row)
-    if row["execution"] != "shared" and row["platform"] != "web-linux":
-        shared_tools.fetch_cargo_manifests(capture, project)
+    if row["execution"] != "shared":
+        if row["platform"] == "web-linux":
+            runtime_cargo = project / "runtime/Cargo.toml"
+            if runtime_cargo.is_file() and not runtime_cargo.is_symlink():
+                capture.run(
+                    ["cargo", "+1.99.1", "fetch", "--config", "http.multiplexing=false",
+                     "--config", "net.retry=5", "--manifest-path", "runtime/Cargo.toml",
+                     "--locked", "--target", "wasm32-unknown-unknown"],
+                    project, timeout=600,
+                )
+        else:
+            shared_tools.fetch_cargo_manifests(capture, project)
 
 
 def run(context):

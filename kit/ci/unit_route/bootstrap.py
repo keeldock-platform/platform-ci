@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "kit/ci"))
 from kit.ci import three_platform as owner
 from kit.ci.unit_execution.canonical import Control
+from . import design_corpus
 
 KIT_SHA = "6970cf7bb1f06770ea610da4b192318038b43c88"
 
@@ -91,6 +92,7 @@ def authority(environment):
             or environment["REVIEWED_ACTOR"] != current["GITHUB_ACTOR"]
             or environment["REVIEWED_ACTOR"] != current["GITHUB_TRIGGERING_ACTOR"]):
         raise ValueError("unit-actor")
+    current["design_contract"] = design_corpus.take(environment)
     return current
 
 

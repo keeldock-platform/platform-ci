@@ -177,6 +177,23 @@ def validate_comparator(report_path, root, window):
     return dict(status="passed", frames=len(frames), failed=0, not_run=0)
 
 
+def summarize_comparator_diagnostic(report_path, root, window):
+    """Best-effort diagnostic summary for a non-blocking comparator failure."""
+    try:
+        resolved = safe_file(root, report_path, window)
+        data = _strict_json(resolved.read_bytes())
+        frames = data.get("frames")
+        not_run = data.get("notRun")
+        failed = data.get("failedFrames")
+        if (data.get("schemaVersion") == 1 and type(frames) is list
+                and type(not_run) is list and type(failed) is int and failed >= 0):
+            return dict(status="diagnostic-fail", frames=len(frames),
+                        failed=failed, not_run=len(not_run))
+    except (ValueError, OSError):
+        pass
+    return dict(status="diagnostic-fail", reason="comparator-failed")
+
+
 def validate_coverage(report_path, root, window):
     """Validate tools/design-contract/coverage coverage.json; fail closed on unmapped/errors."""
     resolved = safe_file(root, report_path, window)

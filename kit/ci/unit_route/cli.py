@@ -15,7 +15,7 @@ from kit.ci.nightly import schedule
 from kit.ci.unit_execution.context import JobFence
 from kit.ci.unit_execution.policy import Request
 from kit.ci.unit_results import manifest, matrix
-from . import bootstrap, drift, execution, planning
+from . import bootstrap, design_corpus, drift, execution, planning, ui_evidence
 from .bootstrap import owner
 from .lifecycle import Stages
 
@@ -57,8 +57,10 @@ def resolve(expected, mode):
 def execute(mode, capture, state, authority, stages):
     lease, sealed = None, False
     expected, row, completed = None, None, False
+    design_secrets = {}
     try:
         seed_secrets = authority.pop("seed", {})
+        design_secrets = authority.pop("design_contract", {})
         with stages.observe("preflight"):
             control = bootstrap.prepare(capture, state)
             request = inputs(control)
@@ -89,11 +91,16 @@ def execute(mode, capture, state, authority, stages):
             owner.seal(capture, state, owner.RECIPIENT,
                        dict(identity=expected.data()["identity"], manifest_sha256=expected.sha256))
             return expected, None, True, True
+        if mode == "execute" and row["platform"] == ui_evidence.PLATFORM and design_secrets:
+            with stages.observe("acquire"):
+                design_corpus.provision(capture, state, design_secrets)
+        design_secrets.clear()
         context = execution.Context(capture, state, project, lease, control, planned,
                                     row, stages, prerequisites(mode))
         result, sealed = execution.run(context)
         completed = result["passed"]
     finally:
+        design_secrets.clear()
         authority.clear()
         if lease is not None and not (lease.record or {}).get("lease_reaped"):
             lease.close()
@@ -117,9 +124,10 @@ def dispose(capture, state, output, sealed):
             shutil.copyfile(state / "upload/diagnostics.age", output / "diagnostics.age")
         if capture.test_root.exists():
             owner.remove_tree(capture.test_root)
-        graph_audit = state / "private/graph-audit"
-        if graph_audit.exists():
-            owner.remove_tree(graph_audit)
+        for private_dir in ("private/graph-audit", "private/design-contract"):
+            target = state / private_dir
+            if target.exists():
+                owner.remove_tree(target)
         if sealed and capture.directory.exists():
             owner.remove_tree(capture.directory)
         return True
