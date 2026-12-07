@@ -310,15 +310,20 @@ jobs:
           umask 077
           log="$RUNNER_TEMP/unit-bootstrap.log"
           status=0
-          {
-          case "$VALIDATION_MACHINE" in
-            fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel sudo shadow-utils ;;
-            arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl sudo shadow ;;
-            debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config sudo passwd ;;
-            opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel sudo shadow ;;
-            *) exit 1 ;;
-          esac
-          } > "$log" 2>&1 || status=$?
+          for attempt in 1 2 3; do
+            status=0
+            {
+            case "$VALIDATION_MACHINE" in
+              fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel sudo shadow-utils ;;
+              arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl sudo shadow ;;
+              debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config sudo passwd ;;
+              opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel sudo shadow ;;
+              *) exit 1 ;;
+            esac
+            } > "$log" 2>&1 || status=$?
+            if test "$status" -eq 0; then break; fi
+            sleep 10
+          done
           # Package-manager output holds no source or secret; keep it as job evidence.
           tail -n 30 "$log"
           test "$status" -eq 0
@@ -437,15 +442,20 @@ jobs:
           umask 077
           log="$RUNNER_TEMP/unit-bootstrap.log"
           status=0
-          {
-          case "$VALIDATION_MACHINE" in
-            fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel sudo shadow-utils ;;
-            arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl sudo shadow ;;
-            debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config sudo passwd ;;
-            opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel sudo shadow ;;
-            *) exit 1 ;;
-          esac
-          } > "$log" 2>&1 || status=$?
+          for attempt in 1 2 3; do
+            status=0
+            {
+            case "$VALIDATION_MACHINE" in
+              fedora) dnf install -y bash git python3 tar gzip curl openssh-clients gcc make openssl-devel sudo shadow-utils ;;
+              arch) pacman -Syu --noconfirm --needed bash git python tar gzip curl openssh base-devel openssl sudo shadow ;;
+              debian) apt-get update && apt-get install -y bash git python3 tar gzip curl ca-certificates openssh-client gcc make pkg-config sudo passwd ;;
+              opensuse) zypper --non-interactive install bash git python3 tar gzip curl openssh gcc make libopenssl-devel sudo shadow ;;
+              *) exit 1 ;;
+            esac
+            } > "$log" 2>&1 || status=$?
+            if test "$status" -eq 0; then break; fi
+            sleep 10
+          done
           # Package-manager output holds no source or secret; keep it as job evidence.
           tail -n 30 "$log"
           test "$status" -eq 0
