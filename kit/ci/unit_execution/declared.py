@@ -78,7 +78,11 @@ class Reports:
         root = Path(self.snapshot["origins"][entry["Unit"]]).resolve()
         def verify(outputs, window):
             reports = [_fresh(root, name, window) for name in check["reports"]]
-            if not reports or all(raw.lstrip().startswith(b"<") for raw in reports):
+            if not reports:
+                if entry["Check"] not in ("format", "lint", "types"):
+                    raise ValueError("unit-declared-tests")
+                return
+            if all(raw.lstrip().startswith(b"<") for raw in reports):
                 self.junit(entry, window)
                 return
             if not all(raw.lstrip().startswith(b"{") for raw in reports):

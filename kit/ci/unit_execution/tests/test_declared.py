@@ -69,6 +69,23 @@ class DeclaredTests(unittest.TestCase):
         self.assertFalse(declared.run(self.request, gate, self.runtime, self.owner)["passed"])
         self.assertEqual(self.runtime.capture.records, [])
 
+    def test_reportless_static_checks_skip_redundant_catalogue_reload_and_unit_fails_closed(self):
+        project = self.runtime.project
+        for check_name in ("format", "lint", "types"):
+            entry = dict(self.entry, Check=check_name)
+            owner = declared.Reports(self.control, dict(sources={"sample": dict(Root=str(project))}),
+                dict(catalogue=[dict(id=entry["Unit"], checks={check_name:
+                    dict(reports=[], variants=[])})],
+                     origins={entry["Unit"]: str(project)}), None)
+            owner.verifier(entry)([], (0, 1))
+        self.assertEqual(self.control.calls, [])
+        unit_owner = declared.Reports(self.control, dict(sources={"sample": dict(Root=str(project))}),
+            dict(catalogue=[dict(id=self.entry["Unit"], checks={self.entry["Check"]:
+                dict(reports=[], variants=[])})],
+                 origins={self.entry["Unit"]: str(project)}), None)
+        with self.assertRaises(ValueError):
+            unit_owner.verifier(self.entry)([], (0, 1))
+
 
 if __name__ == "__main__":
     unittest.main()
