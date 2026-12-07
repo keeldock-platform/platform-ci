@@ -36,6 +36,13 @@ class PlanningTests(unittest.TestCase):
         self.assertNotIn("sample-native", public)
         self.assertNotIn("sample-policy", public)
 
+    def test_execute_schedule_staggers_macos_arm64_and_prioritizes_long_runners(self):
+        expected = full.compile(snapshot(), factory.identity(), factory.classification())
+        execute = planning.routing(expected)["execute"]["include"]
+        macos_positions = [i for i, row in enumerate(execute) if row["runner"] == "macos-15"]
+        self.assertGreaterEqual(len(macos_positions), 2)
+        self.assertEqual(macos_positions[1:], list(range(len(execute) - len(macos_positions) + 1, len(execute))))
+
     def test_publish_emits_public_shas_for_scheduled_rollup_and_rejects_bad_keys(self):
         import os
         from pathlib import Path
