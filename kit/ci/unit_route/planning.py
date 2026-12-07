@@ -37,20 +37,28 @@ def snapshot(control, project, state, inputs):
 
 
 CRITICAL_RUNNERS = ("macos-15-intel", "windows-11-arm", "windows-2025")
+WAVE_ONE = 20
 
 
 def _schedule_execute(rows):
-    """Order execute rows to start long critical-path jobs first and stagger macos-15 capacity."""
-    critical, first_macos, deferred_macos, normal = [], [], [], []
+    """Order execute rows to start long critical-path jobs first and space macos-15 requests."""
+    critical, macos, normal = [], [], []
     for entry in rows:
         runner = entry["runner"]
         if runner == "macos-15":
-            (deferred_macos if first_macos else first_macos).append(entry)
+            macos.append(entry)
         elif runner in CRITICAL_RUNNERS or entry["work"].get("platform") == "web-linux":
             critical.append(entry)
         else:
             normal.append(entry)
-    return critical + first_macos + normal + deferred_macos
+    wave1 = critical + macos[:1]
+    fill = max(0, WAVE_ONE - len(wave1))
+    wave1.extend(normal[:fill])
+    wave2_normal = normal[fill:]
+    deferred = macos[1:]
+    if len(deferred) >= 2 and wave2_normal:
+        return wave1 + deferred[:1] + wave2_normal + deferred[1:]
+    return wave1 + wave2_normal + deferred
 
 
 def routing(expected):

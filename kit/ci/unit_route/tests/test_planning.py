@@ -41,7 +41,15 @@ class PlanningTests(unittest.TestCase):
         execute = planning.routing(expected)["execute"]["include"]
         macos_positions = [i for i, row in enumerate(execute) if row["runner"] == "macos-15"]
         self.assertGreaterEqual(len(macos_positions), 2)
-        self.assertEqual(macos_positions[1:], list(range(len(execute) - len(macos_positions) + 1, len(execute))))
+        self.assertEqual(macos_positions[-1], len(execute) - 1)
+        # When more than WAVE_ONE rows exist, deferred macos-15 jobs bookend Wave 2.
+        synthetic = [dict(runner="macos-15", work=dict(slot=f"m{i}", platform="macos"))
+                     for i in range(3)]
+        synthetic += [dict(runner="ubuntu-24.04", work=dict(slot=f"u{i}", platform="linux"))
+                      for i in range(25)]
+        scheduled = planning._schedule_execute(synthetic)
+        positions = [i for i, row in enumerate(scheduled) if row["runner"] == "macos-15"]
+        self.assertEqual(positions, [0, planning.WAVE_ONE, len(scheduled) - 1])
 
     def test_publish_emits_public_shas_for_scheduled_rollup_and_rejects_bad_keys(self):
         import os
