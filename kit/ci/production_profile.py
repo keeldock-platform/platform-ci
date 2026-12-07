@@ -26,7 +26,7 @@ def _browser_projects(projects, selected):
     if selected is None:
         assert REQUIRED_BROWSER_PROJECTS <= names
     else:
-        assert names == {selected}
+        assert selected in names
     return identities, passed
 
 
@@ -84,6 +84,8 @@ def browser_results(output, started, ended, selected_project=None):
                     assert type(test) is dict and test_count <= 50000
                     identity = test["projectId"]
                     assert identity in identities and test["projectName"] == identities[identity]
+                    if selected_project is not None:
+                        assert test["projectName"] == selected_project
                     assert test["expectedStatus"] in ("passed", "skipped")
                     assert test["status"] in ("expected", "skipped")
                     results = test["results"]
@@ -105,9 +107,15 @@ def browser_results(output, started, ended, selected_project=None):
                     else:
                         assert test["status"] == "skipped"
                         skipped += 1
-        assert all(count > 0 for count in passed.values())
+        if selected_project is None:
+            assert all(count > 0 for count in passed.values())
+            assert sum(passed.values()) == stats["expected"] and skipped == stats["skipped"]
+            return {identities[identity]: count for identity, count in passed.items()}
+        selected_counts = {identities[identity]: count for identity, count in passed.items()
+                           if identities[identity] == selected_project}
+        assert len(selected_counts) == 1 and selected_counts[selected_project] > 0
         assert sum(passed.values()) == stats["expected"] and skipped == stats["skipped"]
-        return {identities[identity]: count for identity, count in passed.items()}
+        return selected_counts
     except (KeyError, TypeError, ValueError, RecursionError, OverflowError, AssertionError):
         raise AssertionError("browser_result_invalid") from None
 

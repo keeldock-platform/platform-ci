@@ -24,6 +24,14 @@ class DeclaredBrowserTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self.validate(report, None)
 
+        # Real Playwright --project=chromium keeps all config projects but runs only chromium tests.
+        multi_cfg = copy.deepcopy(report)
+        multi_cfg["config"]["projects"] = [{"id": name, "name": name}
+                                           for name in ("firefox", "chromium", "webkit")]
+        self.assertEqual(self.validate(multi_cfg), {"chromium": 1})
+        with self.assertRaises(AssertionError):
+            self.validate(multi_cfg, None)
+
     def test_wrong_extra_stale_skipped_failed_and_retried_reports_refuse(self):
         original = browser_report({"chromium": "passed"})
         for report in (browser_report({"firefox": "passed"}), browser_report(),
