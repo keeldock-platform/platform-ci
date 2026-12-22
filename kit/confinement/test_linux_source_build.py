@@ -227,7 +227,7 @@ class LinuxSourceBuildTests(unittest.TestCase):
     def test_reusable_dependency_preflight_accepts_protected_core_branches_and_pull_requests(self):
         base = {
             "CI_REUSABLE_CALL": "true",
-            "CI_REPOSITORY": ("Moh-Bakr/" + "keeldock" + "-core"),
+            "CI_REPOSITORY": ("Moh-Bakr/" + "dockwire" + "-core"),
             "CI_SERVER_URL": "https://github.com",
             "CI_EVENT_NAME": "push",
             "CI_REF": "refs/heads/develop",
@@ -395,7 +395,7 @@ class LinuxSourceBuildTests(unittest.TestCase):
         workflow = (Path(__file__).resolve().parents[2]
                     / ".github/workflows/core-dependency-checks.yml").read_text(encoding="utf-8")
         self.assertIn("  workflow_call:\n", workflow)
-        self.assertIn("github.repository == format('{0}/{1}-{2}', 'Moh-Bakr', 'keeldock', 'core')", workflow)
+        self.assertIn("github.repository == format('{0}/{1}-{2}', 'Moh-Bakr', 'dockwire', 'core')", workflow)
         self.assertIn("github.event_name == 'pull_request'", workflow)
         self.assertIn("github.ref == 'refs/heads/uat'", workflow)
         self.assertIn("github.ref == 'refs/heads/main'", workflow)
@@ -850,7 +850,7 @@ class LinuxSourceBuildTests(unittest.TestCase):
         self.assertEqual(workflow.count("linux-source-read-main"), 3)
         self.assertIn("github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'uat' || github.base_ref == 'main')", workflow)
         self.assertIn("startsWith(github.ref, 'refs/pull/') && endsWith(github.ref, '/merge')", workflow)
-        self.assertIn("github.repository == format('{0}/{1}-{2}', 'Moh-Bakr', 'keeldock', 'core')", workflow)
+        self.assertIn("github.repository == format('{0}/{1}-{2}', 'Moh-Bakr', 'dockwire', 'core')", workflow)
         self.assertNotIn("pull_request' && github.repository == 'keeldock-platform/platform-ci'", workflow)
         self.assertIn("linux_source_build.py rust-cache-import", workflow)
         self.assertIn("linux_source_build.py rust-cache-package", workflow)
@@ -876,7 +876,7 @@ class LinuxSourceBuildTests(unittest.TestCase):
             "CI_REPOSITORY": "keeldock-platform/platform-ci",
         }))
         self.assertFalse(linux_source_build._rust_cache_requires_encryption({
-            "CI_REPOSITORY": ("Moh-Bakr/" + "keeldock" + "-core"),
+            "CI_REPOSITORY": ("Moh-Bakr/" + "dockwire" + "-core"),
         }))
         key = base64.b64encode(b"k" * 32).decode("ascii")
         self.assertEqual(

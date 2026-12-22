@@ -16,7 +16,7 @@ SOURCE_SHA_RE = re.compile(r"[a-f0-9]{40}\Z")
 FINGERPRINT_RE = re.compile(r"SHA256:[A-Za-z0-9+/]{43}\Z")
 SIGNER_PATH = "docs/commit-signers"
 REVOCATION_PATH = "ci/revoked-signer-fingerprints"
-CORE_SOURCE_REPOSITORY = "keeldock" + "-core"
+CORE_SOURCE_REPOSITORY = "dockwire" + "-core"
 SOURCE_REPOSITORY_URLS = frozenset((
     "git@github.com:Moh-Bakr/" + CORE_SOURCE_REPOSITORY + ".git",
     "https://github.com/Moh-Bakr/" + CORE_SOURCE_REPOSITORY + ".git",

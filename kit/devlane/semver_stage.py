@@ -80,7 +80,7 @@ CANDIDATE_MANIFEST_SHA256 = {
     "runtime/Cargo.toml": CANDIDATE_RUNTIME_MANIFEST_SHA256,
 }
 BASELINE_RUNTIME_LOCK_SHA256 = "d2196578c97f4fd7435bdc6b581f8b59f6020025e003bab91b697aa3a74a3cf7"
-SOURCE_SET_DOMAIN = "keeldock" + "-core/core-rust-candidate-baseline/v1"
+SOURCE_SET_DOMAIN = "dockwire" + "-core/core-rust-candidate-baseline/v1"
 BASELINE_NAMESPACE = ".devlane/baseline-runtime"
 SOURCE_EXCLUSIONS = [{"path": ".npmrc", "status": "untransferred-unscanned"}]
 OFFLINE_CACHE_MATRIX_CONTRACT = {

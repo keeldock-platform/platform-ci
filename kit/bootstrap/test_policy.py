@@ -1513,7 +1513,7 @@ class WorkflowPolicyTests(unittest.TestCase):
             "pull_request:",
             "pull_request_target:",
             chr(47) + "Users/",
-            "keeldock" + "-" + "core",
+            "dockwire" + "-" + "core",
             "dockwire" + "-" + "host-api",
             "dockwire" + "-" + "host-mock",
             "dockwire" + "-" + "host-conformance",

@@ -358,7 +358,7 @@ class SourceSelectionAcceptanceTests(unittest.TestCase):
 class AuthenticatedSourceSetAcceptanceTests(unittest.TestCase):
     def test_current_source_set_binds_full_and_selected_maps_with_one_scoped_exclusion(self):
         source_sets = bundle._expected_core_rust_source_sets()
-        self.assertEqual(source_sets["domain"], "keeldock" + "-core/core-rust-candidate-baseline/v1")
+        self.assertEqual(source_sets["domain"], "dockwire" + "-core/core-rust-candidate-baseline/v1")
         candidate = source_sets["candidate"]
         self.assertEqual(candidate["source_revision"], "8d0750cb3bd8694f45a6142314b0679b34152c88")
         self.assertEqual(candidate["tree_oid"], "be3665d91f7c9cf2c7c28e8580653321ff2511f4")

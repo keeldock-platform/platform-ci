@@ -90,7 +90,7 @@ RUST_CACHE_OS_RE = re.compile(r"[A-Za-z0-9._-]{1,32}\Z")
 RUST_CACHE_ARCHIVE_NAME = "rust-cache.tar"
 RUST_CACHE_ARCHIVE_MAX_BYTES = 9 * 1024 * 1024 * 1024
 RUST_CACHE_ENCRYPTED_OVERHEAD_MAX_BYTES = 1024 * 1024
-RUST_CACHE_CORE_REPOSITORY = ("Moh-Bakr/" + "keeldock" + "-core")
+RUST_CACHE_CORE_REPOSITORY = ("Moh-Bakr/" + "dockwire" + "-core")
 RUST_CACHE_ENCRYPTION_KEY_RE = re.compile(r"[A-Za-z0-9+/]{42,44}={0,2}\Z")
 RUST_CACHE_REPOSITORY_RE = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 RUST_CACHE_TRUST_CLASSES = ("primary", "independent-verifier", "untrusted")

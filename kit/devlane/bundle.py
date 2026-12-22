@@ -42,7 +42,7 @@ MANIFEST_FIELDS_V1 = frozenset((
 ))
 MANIFEST_FIELDS_V2 = MANIFEST_FIELDS_V1 | {"source_sets"}
 MANIFEST_FIELDS = MANIFEST_FIELDS_V1
-SOURCE_SET_DOMAIN = "keeldock" + "-core/core-rust-candidate-baseline/v1"
+SOURCE_SET_DOMAIN = "dockwire" + "-core/core-rust-candidate-baseline/v1"
 BASELINE_NAMESPACE = ".devlane/baseline-runtime"
 RUST_PROFILES = ("core-rust", "local-sync-rust")
 RUST_TOOL_PROFILES = (*RUST_PROFILES, "desktop")

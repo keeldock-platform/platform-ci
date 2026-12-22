@@ -539,7 +539,7 @@ class PublicTreeTests(unittest.TestCase):
     def test_public_platform_workflow_caches_only_hash_scoped_trusted_rust_outputs(self):
         workflow = (ROOT / ".github/workflows/core-dependency-checks.yml").read_text(encoding="utf-8")
         self.assertIn("  workflow_call:\n", workflow)
-        self.assertIn("github.repository == format('{0}/{1}-{2}', 'Moh-Bakr', 'keeldock', 'core')", workflow)
+        self.assertIn("github.repository == format('{0}/{1}-{2}', 'Moh-Bakr', 'dockwire', 'core')", workflow)
         self.assertEqual(workflow.count("uses: actions/cache/restore@"), 2)
         self.assertEqual(workflow.count("uses: actions/cache/save@"), 2)
         self.assertEqual(workflow.count("restore-keys:"), 0)
@@ -1443,7 +1443,7 @@ class PublicTreeTests(unittest.TestCase):
             "network " + chr(47) * 2 + "server" + chr(47) + "Users" + chr(47) + "person" + chr(47) + "secret",
             "extended " + chr(92) * 2 + "?" + chr(92) + "UNC" + chr(92) + "server" + chr(92) + "Users" + chr(92) + "person" + chr(92) + "secret",
             "extended drive " + chr(92) * 2 + "?" + chr(92) + "C:" + chr(92) + "Users" + chr(92) + "person" + chr(92) + "secret",
-            "prefix " + "keeldock" + "-" + "core",
+            "prefix " + "dockwire" + "-" + "core",
             "prefix " + "dockwire" + "-" + "core",
             "scope @" + "keeldock" + "/private-package",
             "scope @" + "dockwire" + "/private-package",
