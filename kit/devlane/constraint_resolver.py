@@ -25,6 +25,8 @@ from functools import lru_cache
 from typing import Any
 from pathlib import Path, PurePosixPath
 
+OLD_PRIVATE_PREFIX = "keel" + "dock" + "-"
+PRIVATE_PREFIXES = ("dockwire" + "-", OLD_PRIVATE_PREFIX)
 SCHEMA = 2
 TOOLCHAIN = "1.99.1"
 MAX_INPUT_BYTES = 4 * 1024 * 1024
@@ -322,7 +324,7 @@ def validate_constraints(value: object, *, expected_source_sha: str,
         if type(ident) is not str or OPAQUE_ID.fullmatch(ident) is None or ident in seen_ids:
             _fail("constraint-id")
         if (type(package) is not str or NAME.fullmatch(package) is None
-                or package.startswith(("dockwire" + "-"))
+                or package.startswith(PRIVATE_PREFIXES)
                 or type(requirement) is not str or len(requirement) > MAX_VERSION_REQ
                 or SEMVER_REQ.fullmatch(requirement) is None):
             _fail("constraint-value")
@@ -746,7 +748,7 @@ def _extract_external_constraints(manifests: dict[str, bytes], *,
                 package = spec.get("package", alias)
                 version_req = spec.get("version")
                 if (type(package) is not str or NAME.fullmatch(package) is None
-                        or package.startswith(("dockwire" + "-")) or type(version_req) is not str
+                        or package.startswith(PRIVATE_PREFIXES) or type(version_req) is not str
                         or len(version_req) > MAX_VERSION_REQ or SEMVER_REQ.fullmatch(version_req) is None):
                     _fail("dependency-external-constraint")
                 external.add((package, version_req))
@@ -836,7 +838,7 @@ def synthetic_manifest(constraints: dict[str, Any],
             _fail("exact-feature-root-shape")
         package, version, features = row["package"], row["version"], row["features"]
         if (type(package) is not str or NAME.fullmatch(package) is None
-                or package.startswith(("dockwire" + "-")) or type(version) is not str
+                or package.startswith(PRIVATE_PREFIXES) or type(version) is not str
                 or STABLE_VERSION.fullmatch(version) is None
                 or type(features) is not list or len(features) > MAX_FEATURES_PER_PACKAGE
                 or any(type(item) is not str or FEATURE.fullmatch(item) is None for item in features)):
@@ -1380,7 +1382,7 @@ def lock_package_rows(lock_bytes: bytes) -> list[dict[str, str]]:
                                            package.get("source"), package.get("checksum"))
         if source is None:
             continue
-        if (type(name) is not str or NAME.fullmatch(name) is None or name.startswith(("dockwire" + "-"))
+        if (type(name) is not str or NAME.fullmatch(name) is None or name.startswith(PRIVATE_PREFIXES)
                 or type(version) is not str or STABLE_VERSION.fullmatch(version) is None
                 or source not in ("registry+https://index.crates.io/",
                                  "registry+https://github.com/rust-lang/crates.io-index")

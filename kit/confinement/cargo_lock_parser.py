@@ -71,8 +71,11 @@ def _valid_version(version):
     return True
 
 
+OLD_PRIVATE_PREFIX = "keel" + "dock" + "-"
+
+
 def _internal_registry_name(name):
-    return name.lower().replace("_", "-").startswith("dockwire" + "-")
+    return name.lower().replace("_", "-").startswith(("dockwire" + "-", OLD_PRIVATE_PREFIX))
 
 
 def _registry_source(source):

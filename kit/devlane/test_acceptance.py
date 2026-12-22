@@ -705,6 +705,14 @@ class OfflineProjectionV2AcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(fetch.Refusal, "projection-constraint-count"):
             project.build_projection(request)
 
+    def test_projection_refuses_the_old_private_package_namespace(self):
+        OLD_PRIVATE_PREFIX = "keel" + "dock" + "-"
+        request = self._request()
+        request["manifest_constraints"]["candidate"] = self._constraint_envelope(
+            bundle.CORE_RUST_SOURCE_REVISION, OLD_PRIVATE_PREFIX + "private", "^1", "d000001")
+        with self.assertRaisesRegex(bundle.Refusal, "projection-constraint-row"):
+            project.build_projection(request)
+
     def test_pinned_baseline_rejects_added_external_constraints(self):
         request = self._request()
         request["manifest_constraints"]["baseline_runtime"] = self._constraint_envelope(

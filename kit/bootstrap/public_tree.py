@@ -540,7 +540,7 @@ PINNED_FILE_SHA256 = {
     'docs/branch-promotion.md': '1a1ab7145e8851de28ca79e0ade137c2c67680f48c41e868ad63baf1757f1c7b',
     ('platform', '.github/workflows/public-policy.yml'): '75a640532ab2c36b819583dade17e6af65bc6fe16e30d2f263f928767ca1154e',
     'kit/bootstrap/policy.py': '5994c761b92b5f046ba43f75d3918bad313cb973b3402cd28fbfaebb65868cf2',
-    'kit/bootstrap/test_policy.py': '10cadc298cebf4596e276883506c18cded5a23ad164be2067d087d8f0d1fedbc',
+    'kit/bootstrap/test_policy.py': '3a7101fe6d37656d9aecb8145d9b511815b59e4aaaec383e76cc080c561b1309',
     'kit/baselines/baselines_prepare.py': '8254f5f36050af31e3fd4ae3f1268c550e2e4b00f1e9370a11c47946ea69d220',
     'kit/baselines/test_baselines_prepare.py': '9a9d2605e55eae56214ab3bf17f68f695207fe6e75d373d1c923fe4c1e2c2a07',
     'kit/bootstrap/action.yml': 'f4cdc92174efecb25ea31724addb43db0ae264c636f1f55a201275c7c54fed50',
@@ -550,13 +550,13 @@ PINNED_FILE_SHA256 = {
     'kit/bootstrap/policy_linux.py': '815128d9a0bf69ec1d676c234108fd0278ffbd9e07edc4153d2b691fff6f6a2b',
     'kit/bootstrap/policy_npm.py': 'b110b4573b2919003792e05bdcec60a0108f9e2ea1ebc1ce820ff77216271794',
     'kit/bootstrap/policy_rust.py': '4306a55701a5a04c884b2b21091a6d06307134e3570f0d5d65cb103ff84023ec',
-    'kit/bootstrap/public_tree.py': '93d6ce26e27fb507374ede899641f31a4ab15e0daad402669951b84de4a6988d',
+    'kit/bootstrap/public_tree.py': '129695002e991ed38f1d14481a6d71afd84856e3cbc81ea71bbd7227b7126612',
     'kit/bootstrap/test_policy_baselines.py': '56ab7f96010d4b9c576c488bdb59687bf1af871560f4ce60b77ab06a9fc916a7',
     'kit/bootstrap/test_policy_handoff.py': '0c2732cf7efad4a625b85808bf67514e2a15a2c86c3b895836649f72d1e3aaaf',
     'kit/bootstrap/test_policy_linux.py': '29df040c67e84a7577b238767cdc32f11270ad204e6fb9c30121d6d7f1741f0c',
     'kit/bootstrap/test_policy_npm.py': '19cffcd511fff66822640e95fc6effad73cbf0b2b4df313ad3a8e521fd7d949d',
     'kit/bootstrap/test_policy_rust.py': '0a67a42f6b629749a2243f25521e94c150323b1af2d399af007c26bee2c4024a',
-    'kit/bootstrap/test_public_tree.py': 'aeb3a9020a47c5ded4611ef1f801a55066dfd7a003ae48b795895ea521f6912f',
+    'kit/bootstrap/test_public_tree.py': 'b4b4cb519517923bdf0564302b5935c6bfbfa2a4fd9a0cfd82705a9c9d287374',
     'kit/ci/feature_states.py': 'e058de49cf9e96b61e8037ee533a095082f3210429586d4183d6c44c4f57d479',
     'kit/ci/future-stage-inventory.json': '185663fbc7c94b010dc4c74f7e6867898b5186a0d88acb95e61414f15cb695aa',
     'kit/ci/future_stage.py': '11023901b556599b0f5f747b84ed540c45eae5a2d2ad65ea3a1ba95f81775d41',
@@ -564,11 +564,11 @@ PINNED_FILE_SHA256 = {
     'kit/ci/test_feature_states.py': '9feb186807e3ec6a2571599be392eb58989304a0dd3ad1348e51961f56d91e4f',
     'kit/ci/test_future_stage.py': 'e7cf55f87a17662867db748c6ad7dd7d6bdb69a66d0c92e80b3bce138bb514f3',
     'kit/ci/test_perf_shadow.py': '6c76a2ace13bae1cefd0da2fffd8bbf4241f3ac4279735cdda0018431e398dc0',
-    'kit/confinement/capsule_frame.cs': 'b7de9b0af02e305d23e75ea58daf856a9e51d340b0ccee0920925930ffb1bc84',
-    'kit/confinement/capsule_frame.ps1': '0fafd0ef16b277afaea9ec5301bc67b93fb4842e0f620c506e662956f080d51d',
+    'kit/confinement/capsule_frame.cs': 'a1a60d9f487211fc1f52a5f698fc76e2d7903950797a689a596b369f23ad2aa2',
+    'kit/confinement/capsule_frame.ps1': '8cc0ca1f34986a27df1257347ea06dd50b9bdc8856f7407500ae8a1ec87dee90',
     'kit/confinement/capsule_frame_vectors.json': 'fb0660998011eec479ee01e919510dcd8f88ae5266114d9f82a899b4fa72fb94',
-    'kit/confinement/cargo_lock_bootstrap.py': '04e97a7c0b7de07fda93ff208e385d74ef5a12cf73a1439ee16090883934fad8',
-    'kit/confinement/cargo_lock_parser.py': '0acae8f9ed3c29f8990ab85dcabb286fb826ca27b5cdf9e32ad6925979cc7322',
+    'kit/confinement/cargo_lock_bootstrap.py': 'b9e8285574779031e480676dcd52e5766324e279a4a383ba34e6f41717bc8457',
+    'kit/confinement/cargo_lock_parser.py': 'd3aa078bdae447643a5a7e72df564cc6af314dbec7998e807afec5f118e900ac',
     'kit/confinement/confinement_public_audit.py': '2c153a935786b5f1d40c7aca689fa3447a8b6bd34dc0a31244799b9b721f7a94',
     'kit/confinement/development_feedback.mjs': '4ce84c90229b5addd0456f8350850483c4241024f18ac6fa5bcd7d201f79ed45',
     'kit/confinement/feedback_admin.py': 'e85f29bd3efec5702c42c182d36538f8ffe0ea922224b69877e2b429957c1431',
@@ -627,11 +627,11 @@ PINNED_FILE_SHA256 = {
     'kit/confinement/node_lock_receipt.py': 'f5c14fcf7fb1e6f72793a1f96c4b889d5f6ab856c5f5392e6b0c744c0fed90a2',
     'kit/confinement/release_build_verify.py': 'ad9b18d2faaa6e7f408ea854f8483d9d97ebca0a7a2711e57d521203a882d91e',
     'kit/confinement/release_evidence.py': '2609b125bf2d3cbde256e2e4229c576fc0de1c5da898faf206807205dee49ae2',
-    'kit/confinement/release_provenance.py': '6e9dbe1264623f68d95d01fe4b73c5c3e4d736a784c49c31fe0dea1b0fff8717',
+    'kit/confinement/release_provenance.py': '01d5fb3e7cc61afab3df1594264e27eb23a94ba52c92f71c803cdeed30449934',
     'kit/confinement/release_tool_ledger.json': '2c0004d1e83780d780c501b794a15e6c6928f8aa352dcfab46fe389fe871dc0b',
     'kit/confinement/release_tool_ledger.py': 'e9a4f50f806fad3d5ae7c7323adfc3024eaaa1f564a8725e9ef7281fa01c6657',
     'kit/confinement/role_signer.py': 'd99af1913617fe0d9e24577b5bafa3c9ab9f52cfe50d19aa1e7deef64afd0460',
-    'kit/confinement/sbom_normalizer.py': '2fac64f1426b7f63c8a426719d4b9e0e6ea9d7e0cc190d8f913dbdb8fb961d3b',
+    'kit/confinement/sbom_normalizer.py': 'c00b951b65a9f91c62236f418658e81ccec59ec0f3332553e565c23fbd66c8d6',
     'kit/confinement/synthetic_project/Cargo.lock': '6f169382c34589f08ed2e3bd2f9d57c254b2e0856c9a7aa9b9b1391c72db9f1b',
     'kit/confinement/synthetic_project/Cargo.toml': '41867f8fbf2463eb725d084d25f91377307566a4c436e75d54b508b61fa9ab36',
     'kit/confinement/synthetic_project/crates/host/api/Cargo.toml': 'a7e10266f87a889cb2c0e6fd43018d8d2c8c78db595aa8c2cc174290f707e453',
@@ -665,10 +665,10 @@ PINNED_FILE_SHA256 = {
     'kit/confinement/synthetic_project/runtime/Cargo.toml': '2163035d5965adad6df65622156c46adf3e4c22328259050d7862203efc2a571',
     'kit/confinement/synthetic_project/runtime/src/lib.rs': '2fdb08e9c85709dcbf2045c2bbda456dca7c012910f7e31e8a3eab2e9621b343',
     'kit/confinement/synthetic_project/runtime/tests/runtime.rs': '10b8b82ccc7ce5111fc25391648152f538073020ab7aef902e91c7d781688d97',
-    'kit/confinement/test_cargo_lock_parser.py': '92801b5e56abc7e9388caf16c46f6e5e7852720e2355335177974382131bc49d',
-    'kit/confinement/test_confinement_cargo_lock_bootstrap.py': '2cb6f8a133516d647b54c1ae4fbcca52fceaa1793f805b9395e90faa947d066f',
+    'kit/confinement/test_cargo_lock_parser.py': 'a55743ce0053c9e396dfeb32f2fd04ad9c2dfeb3af9d79d7bffbb9fc75765001',
+    'kit/confinement/test_confinement_cargo_lock_bootstrap.py': '178dc02eff79e51fb30ad15727889f7bdbcebe514f556be305c9269e53292bf3',
     'kit/confinement/test_confinement_gate_table.py': '438aa7792edefdfc58338c30b5cf53fb2579e63995db4ab58aaf514079297440',
-    'kit/confinement/test_confinement_release_provenance.py': '1e630a123396e28e23063842575f780a3a9aaaaf44a3264f431ccdcd4d68c6fa',
+    'kit/confinement/test_confinement_release_provenance.py': '104e5478aaa690c0481f452bf284e581e66cbd9b4002857d04a8d5e88b9394ea',
     'kit/confinement/test_confinement_synthetic_project.py': 'da37a10a3fb05eef1ca68a885ced0d8cf96e927f185ce9d6a1e3c3e6e0732368',
     'kit/confinement/test_development_feedback.mjs': '7c8aecaf3286ed578feeaf662426f86ddf85a50518eaa796433855b40b32c273',
     'kit/confinement/test_feedback_admin.py': '56d3c7dbd6836e3b44c926dbcb1dd30f61a50a72aeb36d2cb1a2933990c72897',
@@ -684,14 +684,14 @@ PINNED_FILE_SHA256 = {
     'kit/confinement/test_linux_boundary.py': '360059febee2441715457093640d7d3ef5f3be3d46e2198bd4fec19fe933f23f',
     'kit/confinement/test_linux_channels.py': 'bddad18cd3fbc9ad9290004d56c08976dfd7e309e5cc32e30483d1aa15fa5adc',
     'kit/confinement/test_linux_session.py': '4905cf0c27e7bc3e302abe714a02cd08de6512b65061357f6d371792ab61129b',
-    'kit/confinement/test_linux_source_build.py': 'db4c1258700a2f845525da00b05ab591913566a6dcf370010da4555ed402b9a6',
+    'kit/confinement/test_linux_source_build.py': 'ce1a1e2984e3bfcfb497ee06b4f2deaa1a329df4732d2af59a79f154bca55148',
     'kit/confinement/test_linux_source_build_tiers.py': 'a14ac0ebc3be6eeb9aba172ff1099a7cc37b010ae6eeaaa762056bc1001bc32a',
     'kit/confinement/test_macos_core_bootstrap.py': '69ab67960a31e4a298c8136f7492b7c5c84ea80b855fd5c2be0726d1125f7115',
     'kit/confinement/test_macos_core_contract.py': '912b587088bd3a83c2c57201994da53aa961e25dd4bdd7ca97ec506c6a297470',
     'kit/confinement/test_macos_feedback_output_limits.py': 'b9bdf52adb9504a0bb57ad79553a71f907cd636b53f386a3c8776304b6dbb0ca',
     'kit/confinement/test_macos_feedback_producer.py': 'e6c245cdec2736cb4c12e06038effb3adddf9ad008f2ec4d651c65a76e626da4',
     'kit/confinement/test_macos_network_observer.py': '0187ffbe5a7b7395b2edc2025a4dd3e4c0adf5a48c881f8878578010d76307a3',
-    'kit/confinement/test_macos_private_validation.py': '178b5f479db66b879e5b9c323fa2c03ead2bf0124e0dbd94d9014b443f223746',
+    'kit/confinement/test_macos_private_validation.py': '57aecf1e6fd25d513694c641c22b9c09ea384c4c15e2fd0c57cac67e08b4ad13',
     'kit/confinement/test_macos_rules_bootstrap.py': 'f1bf5de1635a0e06d6ac0c25b21675005d8ea4d813354747202a522deeb213c9',
     'kit/confinement/test_macos_rust_toolchain.py': '81c625bb61c2b8689e1e5420f60e930450d8395a5d2de5d37e4e9de15d94b0b6',
     'kit/confinement/test_macos_source_reader.py': 'ed8e9b850f7d3a80346ad4a6efc182b28ff9c22fa669eda241f2c5feb3ccf806',
@@ -704,17 +704,17 @@ PINNED_FILE_SHA256 = {
     'kit/confinement/test_release_evidence.py': '8157fdaf8f9a691d4bae699eec3b7eb07143cc8f0fef6bed7619ebf45da8c6f3',
     'kit/confinement/test_release_tool_ledger.py': '20ef9cfb0f4a64c73e34443c3d726be599c34ac6145df875d1abe8a427de8a4e',
     'kit/confinement/test_role_signer.py': '31cd7cc4189aeba885da2870c04292423cd72032746d6351ef6ef480f182cc6e',
-    'kit/confinement/test_sbom_normalizer.py': '2d6e4026d3f317be2036d6e015f4b41fbdec855ac930f4b812f1097dd03451d6',
-    'kit/confinement/test_windows_confinement.py': 'a48326dd07831e27a02b41309352bdf52a043b1ce143e728c60fdfaf9bca7abb',
-    'kit/confinement/test_windows_native_preflight.py': '07defbc65611505f9107e5cb9186f4e15bbb9616797ff07032b3f314480eea7d',
-    'kit/confinement/test_windows_source_run.py': '4bdae301112ed6cbcd8d18f3b7d7faa808582cbc387fd9bc14003ba71eb128a9',
-    'kit/confinement/windows_confinement.cs': 'd35721f5fcf4733e066fe481a2d692814e1cc5cf072c4daff5f64c40d3753cbe',
-    'kit/confinement/windows_confinement.ps1': '1bd0b04dde27eaca58b2a7873345e3c1cacb4e988ff8b8980ebdda0bcf82f036',
-    'kit/confinement/windows_native_preflight.cs': 'ba0f8859db9d8bcc1e4c8274520bcb67a3292cb311f553127e1f29fe13838543',
-    'kit/confinement/windows_native_preflight.ps1': '8dbaaaad105c2fe0439dedb1b7c9572b8e7ec74a8db29f8edcab91169b06c58b',
+    'kit/confinement/test_sbom_normalizer.py': '0a8dbfa494b566101dcdee1700bf0f883569d5b25a7c97cc003e86c2271d4b64',
+    'kit/confinement/test_windows_confinement.py': '7fc4e4de88b09ed34ed07b9b848cc13fe824558878e3020aaf575627c3c2fbc4',
+    'kit/confinement/test_windows_native_preflight.py': '3f9458b5c3f73edc19bf74191f7ec0e921134e6f190aa27e6e86929314ba09a1',
+    'kit/confinement/test_windows_source_run.py': 'e8523fa362b0afe9c11f5626c6c6003ce7736cfbb3515d7a64d3863e78a908b1',
+    'kit/confinement/windows_confinement.cs': '6aa40ca035da4945fbd53386afe1c7ae1e7370cd4e9fbe0703e854ad905764fa',
+    'kit/confinement/windows_confinement.ps1': '17ec710330d3f40f10d80ec38d136a08b650b6d829704c1b65d06ae1bb7e9801',
+    'kit/confinement/windows_native_preflight.cs': '2175ab0fecdce784deefca0dae1357c06d559b8d93567cddd9eb8c3b13697fb0',
+    'kit/confinement/windows_native_preflight.ps1': '75a505b6552ff80a70fc8bf4e9b86019ff5f9d094e0276c6aa946733ff1749fe',
     'kit/confinement/windows_npm_link_shim.cjs': '668148b9f106454b05aacd6274b9f6c07590f3ed0e532fdc9639696dc287855a',
-    'kit/confinement/windows_probe.rs': 'cf9e58d8f31e2a9773f2c4eba935fd1ed531d94397ac53e530a93c5169d08727',
-    'kit/confinement/windows_source_run.ps1': '2b37591c61db5394dce725e15546df0dff466d3f2d28d529aa91e2329ee50eb6',
+    'kit/confinement/windows_probe.rs': '08016480117eee876728170869ac30541d2a2eefa1080d95112173f40e50e078',
+    'kit/confinement/windows_source_run.ps1': '5734704acea1650407f869f86ebdbe6794619993b6e5182f0f10fac01063dcc7',
     'kit/devlane/__init__.py': 'e19ad6f4a13d793137d6cffdba831912e2e7da6c739bc538dcfce9f3171a704f',
     'kit/devlane/bundle.py': '19541379460c423cc29e2f04c5e204346a69a44515b5eacd8ef396a7b3649fb6',
     'kit/devlane/control_audit.py': '80f29ac73edf583f9dc8d2dc05e3071e0cbd033c626f915a294ad542b08af7ba',
@@ -728,7 +728,7 @@ PINNED_FILE_SHA256 = {
     'kit/devlane/test_node_vendor_source.py': '146e2f7a059bb55ef4a2bdc7ea3e0965d2bab8a53540b8c9931a013295d0ec38',
     'kit/devlane/bounded_registry_io.py': 'ed5dcb8a3c746bfc7ccc2220287633fa2a4ee51ad2acf99a6e85ebf6da570f67',
     'kit/devlane/cargo_projection.py': 'ea0557e6a1d72dacbaa2449449d8ce994f579d8b42bb6263e25643a6da447328',
-    'kit/devlane/constraint_resolver.py': '774586d37af1b4f523fa8332b46b5069dfa71e39f637bce98199d5d8bf765b12',
+    'kit/devlane/constraint_resolver.py': '75751ca1b11713e2f1a28e3a411b2eddb33200f3ae90c7c65862f46afea6bf02',
     'kit/devlane/registry_prefetch.py': '585c02674ca6532b09a4ad426217c34f7a8279412d947b28fb33ebfe8525a45a',
     'kit/devlane/test_source_projection.py': '74cf2a5ea69e05ca01dd33976a67d46e0616b9921c76c5c954ac3ebb5c331a97',
     'kit/devlane/rust_preparation_smoke.py': '344c06abd73da11d8eec6e49e27f155507f2e05c2c724c9e4c3f959a198ddde2',
@@ -737,7 +737,7 @@ PINNED_FILE_SHA256 = {
     'kit/devlane/test_rust_preparation_v2.py': '7c93b6e3e39ab77a776e2986283195b5ab7ed1de21c6f43bdda26594f5464118',
     'kit/devlane/test_rust_lock_generation.py': '0185fc13150416df75e3d67f475753b1737bbe6d2066ebcf9d412c8cecb45e7b',
     'kit/devlane/node_vendor_source.py': '1892bfe55efbde30774ffee545777728523deb2b4925f91ffe886a379f5aea7b',
-    'kit/devlane/fetch.py': 'c2f7b27d3b14f605e489fd6bcbd59bbf8cef0de88cdd44c9a01b137380eccefe',
+    'kit/devlane/fetch.py': 'fd0a28dd64c13f85403d4c66da7b53aaa571672ebb38a65e61b2344fe72a5f90',
     'kit/devlane/filter.py': '5115b391ea7582e679235e90ed341a5767b51c7b49baf0f11cb6f2a880973f60',
     'kit/devlane/host_cleanup.py': '2d823548262a75df609022caf2302c651d54e6d03cf1ed547d5eb85ec1504a58',
     'kit/devlane/owned_tree_cleanup.py': '61846f808bf7e60d4288920dd3e3ecbd614157f419240c5b6483959706154e9c',
@@ -752,7 +752,7 @@ PINNED_FILE_SHA256 = {
     'kit/devlane/rust_test_runner.py': '1b0b655d8f89eba1a251b25c93c3df48e9376b5694e1cc19a6b0c4f1b7667a68',
     'kit/devlane/safe_json.mjs': '17d44acd9970efeea8b9b2c80d746efc940460008287f75e7dc2a749239ee169',
     'kit/devlane/supervisor.py': '13723880e8e067f6e04700a4a8df795f952749e25bd9a201b04614a66a6827b6',
-    'kit/devlane/test_acceptance.py': '23b324e8cb4c0a7887945071021882ce30bb714967a1ceadb24f2d52470361cd',
+    'kit/devlane/test_acceptance.py': 'b9934a3e35564db128010eac9fe7f96a60fddf94e7be010ad001823758f43f0c',
     'kit/devlane/test_worker_control_imports.py': '127c3580c30e24744e9ef7a24f338a5a96765a14073252f0c746507c8a38923f',
     'kit/devlane/test_adapters.mjs': '8347496bbad7dba397ff583359dc205a7035c19b9b5ece4641bcba625ff2486a',
     'kit/devlane/test_audit_contracts.py': '88028d415db0fdc06ec93992ec9b3b53aeed0d156458687979229830797e2fb5',
@@ -771,7 +771,7 @@ PINNED_FILE_SHA256 = {
     'kit/devlane/fixtures/synthetic-workflow-43245798187.yml': '9a0e52bcad34b144e8a507af24f35c10c8408f5f85488c9f24217a057a667e13',
     'kit/devlane/test_desktop_profile.py': '748a0d60df0ed430ab891d1d331c4af44233ea71571b403371f164ea010bffe0',
     'kit/devlane/test_coordinator.py': '19de3358398c0399f3fbbe750804309819f7af97c9f5128d82523c211973d8dd',
-    'kit/devlane/test_e2e.py': 'c207653a95ee2e0cd4e6e5e0f3d1d36749d7e457c6625ae22e47b76c7db99511',
+    'kit/devlane/test_e2e.py': 'eb4705c9e9e8d047d69d5870f9291a271cd35d24655e1b563a095c412775aadb',
     'kit/devlane/test_linux_runtime.py': '8cc12a9d0aa9f0fa10353a538a589b0598845e3c4dea4a8e34f19ba5e015e014',
     'kit/devlane/test_rust_report.py': 'd81dba0fe3813941bcc5bab639afc13823badabdf01ec8a1eb9199969e1523f6',
     'kit/devlane/test_rust_test_runner.py': '251de8978e4eafcb94734362da9508f94b6acebe84e348a25561245fa9b72a6e',
@@ -844,10 +844,10 @@ PINNED_FILE_SHA256 = {
     'kit/devlane/fixtures/desktop-tauri-smoke/src-tauri/src/main.rs': 'cadaae13fdda82c558f51a943c89cdf05dbcf151eed89dca388c66b1f74a3539',
     'kit/devlane/fixtures/desktop-tauri-smoke/src-tauri/tauri.conf.json': '9bce3fca18224c76a7825207f84b34dae160e4e133b9d51e7230fe25dcebd2d7',
     'kit/devlane/sandbox_windows.py': '07122ec87d80c267ef77f1e2a472370e3794070455bb90037c52ac886a13fbd1',
-    'kit/devlane/sandbox_windows.ps1': '28d64d1f424737c7acf7a8cc610a58ec0c53e5ac1a2e3d4553478a5b60d11828',
-    'kit/devlane/sandbox_windows_native.cs': '8a05f2e4b5fd6f09a9de2650af17293d4c16ee8ae4c8f4d6b0f1616b9662dd6a',
+    'kit/devlane/sandbox_windows.ps1': 'deb684b07deafd3d9918b35da27a0916e2afad6bab0d010e3f9f80587fdbe1d2',
+    'kit/devlane/sandbox_windows_native.cs': 'd4d939664c4abe131aaf2f1fab36ae0f1a55421a3e2bc5f4a1f8d778ffb9f0d9',
     'kit/devlane/sandbox_windows_reporter.mjs': 'ac3ebae312331a2095dfe2c11200dae4f3db2c9be77add796bedd1a60f496d6d',
-    'kit/devlane/test_windows_sandbox.py': '18f6b51f9ac9383ae8ad8ea53871164bc7c024fff1bb549d30ccf1ea047272d5',
+    'kit/devlane/test_windows_sandbox.py': '1b6fd9e0fe765870d10164a38c55daedb993d43b0d345fef285195e1157e7194',
 }
 BINARY_FIXTURE_FILES = frozenset((
     "kit/devlane/fixtures/real-netns-rtnetlink-ipv4-ubuntu2404.bin",
@@ -928,8 +928,10 @@ PINNED_RUST_TEST_ATTRIBUTE_FILES = frozenset((
 _RUST_HASH = chr(35)
 _RUST_TEST_ATTRIBUTES = frozenset((_RUST_HASH + "[cfg(test)]", _RUST_HASH + "[test]"))
 PINNED_DEPENDENCY_CHECKS_PATH = ".github/workflows/core-dependency-checks.yml"
-PRIVATE_REPOSITORY_PREFIX = "dockwire" + "-"
+OLD_PRIVATE_PRODUCT_NAME = "keel" + "dock"
+PRIVATE_REPOSITORY_PREFIXES = ("dockwire" + "-", OLD_PRIVATE_PRODUCT_NAME + "-")
 PUBLIC_REPOSITORY_PREFIX = "keeldock" + "-" + "platform"
+PRIVATE_NPM_SCOPES = ("@" + "dockwire" + "/", "@" + OLD_PRIVATE_PRODUCT_NAME + "/")
 PRIVATE_PATH_MARKERS = (
     "agents" + "-work",
     "Plans" + chr(47) + "PluginSystem",
@@ -1068,11 +1070,11 @@ def inspect_text(text, pool, relative_path=None):
         dependency_checks_repository_exception or fixture_registry_exception or rust_tooling_exception
     ):
         raise PublicTreeError("repository-url-present")
-    allowed_prefixes = ("dockwire" + "-" + pool, PUBLIC_REPOSITORY_PREFIX)
+    allowed_prefixes = (OLD_PRIVATE_PRODUCT_NAME + "-" + pool, PUBLIC_REPOSITORY_PREFIX)
     without_public_names = lowered
     for public_prefix in allowed_prefixes:
         without_public_names = without_public_names.replace(public_prefix, "")
-    if PRIVATE_REPOSITORY_PREFIX in without_public_names:
+    if any(name in without_public_names for name in PRIVATE_REPOSITORY_PREFIXES + PRIVATE_NPM_SCOPES):
         raise PublicTreeError("private-name-present")
     if any(marker.lower() in lowered for marker in PRIVATE_PATH_MARKERS):
         raise PublicTreeError("private-path-present")

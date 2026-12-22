@@ -1042,14 +1042,14 @@ def _node_source(lock, *, failing_test=False, hang=False):
         "type": "module", "devDependencies": dict(lock["packages"][""]["devDependencies"]),
     }
     ui_package = {
-        "name": "@keeldock/kernel-ui-kit-fixture", "version": "0.0.0", "private": True,
+        "name": "@" + "keel" + "dock/kernel-ui-kit-fixture", "version": "0.0.0", "private": True,
         "type": "module", "scripts": {
             "typecheck": "node -e \"process.exit(0)\"",
             "test": "node tests/write-report.mjs",
         },
     }
     tokens_package = {
-        "name": "@keeldock/kernel-tokens-fixture", "version": "0.0.0", "private": True,
+        "name": "@" + "keel" + "dock/kernel-tokens-fixture", "version": "0.0.0", "private": True,
         "type": "module", "scripts": {"check:generated": "node -e \"process.exit(0)\""},
     }
     tsconfig = {"compilerOptions": {"strict": True, "noEmit": True, "target": "ES2020", "module": "ESNext",
@@ -1088,14 +1088,14 @@ def _real_node_source(lock):
         "devDependencies": dev,
     }
     ui_package = {
-        "name": "@keeldock/kernel-ui-kit-fixture", "version": "0.0.0", "private": True,
+        "name": "@" + "keel" + "dock/kernel-ui-kit-fixture", "version": "0.0.0", "private": True,
         "type": "module", "scripts": {
             "typecheck": "tsc --noEmit -p /workspace/source/tsconfig.json",
             "test": "vitest",
         },
     }
     tokens_package = {
-        "name": "@keeldock/kernel-tokens-fixture", "version": "0.0.0", "private": True,
+        "name": "@" + "keel" + "dock/kernel-tokens-fixture", "version": "0.0.0", "private": True,
         "type": "module", "scripts": {"check:generated": "node -e \"process.exit(0)\""},
     }
     tsconfig = {"compilerOptions": {"strict": True, "noEmit": True, "target": "ES2022", "module": "ESNext",
@@ -1136,14 +1136,14 @@ def _browser_source(lock):
         "devDependencies": lock["packages"][""]["devDependencies"],
     }
     ui_package = {
-        "name": "@keeldock/kernel-ui-kit-fixture", "version": "0.0.0", "private": True,
+        "name": "@" + "keel" + "dock/kernel-ui-kit-fixture", "version": "0.0.0", "private": True,
         "type": "module", "scripts": {
             "typecheck": "node -e \"process.exit(0)\"",
             "test": "node tests/write-report.mjs",
         },
     }
     tokens_package = {
-        "name": "@keeldock/kernel-tokens-fixture", "version": "0.0.0", "private": True,
+        "name": "@" + "keel" + "dock/kernel-tokens-fixture", "version": "0.0.0", "private": True,
         "type": "module", "scripts": {"check:generated": "node -e \"process.exit(0)\""},
     }
     config = ("export default { testDir: '.', reporter: 'json', workers: 1, use: { "

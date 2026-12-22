@@ -26,8 +26,10 @@ CONCURRENCY_GROUP = "public-cache-maintenance"
 CACHE_LIST_ENDPOINT = ("GET", "/repos/{repository}/actions/caches")
 CACHE_DELETE_ENDPOINT = ("DELETE", "/repos/{repository}/actions/caches/{cache_id}")
 PRIVATE_PRODUCT_NAME = "dock" + "wire"
-PRIVATE_PACKAGE_PREFIX = PRIVATE_PRODUCT_NAME + "-"
-PRIVATE_NPM_SCOPE = "@" + PRIVATE_PRODUCT_NAME + "/"
+OLD_PRIVATE_PRODUCT_NAME = "keel" + "dock"
+PRIVATE_PRODUCT_NAMES = (PRIVATE_PRODUCT_NAME, OLD_PRIVATE_PRODUCT_NAME)
+PRIVATE_PACKAGE_PREFIXES = tuple(name + "-" for name in PRIVATE_PRODUCT_NAMES)
+PRIVATE_NPM_SCOPES = tuple("@" + name + "/" for name in PRIVATE_PRODUCT_NAMES)
 DEFAULT_CARGO_ARCHIVES = {"https://index.crates.io": "https://static.crates.io"}
 DEFAULT_CARGO_ORIGINS = ("https://index.crates.io",)
 DEFAULT_NPM_ORIGINS = ("https://registry.npmjs.org",)
@@ -91,11 +93,11 @@ def _registry_origin_set(values):
 def _validate_package(manager, package, version):
     if manager == "cargo":
         _require(type(package) is str and CARGO_NAME.fullmatch(package) is not None, "package-name")
-        _require(not package.lower().startswith(PRIVATE_PACKAGE_PREFIX), "private-package")
+        _require(not package.lower().startswith(PRIVATE_PACKAGE_PREFIXES), "private-package")
     else:
         _require(type(package) is str and NPM_NAME.fullmatch(package) is not None, "package-name")
         lowered = package.lower()
-        _require(not lowered.startswith(PRIVATE_PACKAGE_PREFIX) and not lowered.startswith(PRIVATE_NPM_SCOPE),
+        _require(not lowered.startswith(PRIVATE_PACKAGE_PREFIXES + PRIVATE_NPM_SCOPES),
                  "private-package")
     _require(type(version) is str and PACKAGE_VERSION.fullmatch(version) is not None, "package-version")
 

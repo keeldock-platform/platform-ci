@@ -1429,6 +1429,9 @@ class PublicTreeTests(unittest.TestCase):
             with self.assertRaisesRegex(PublicTreeError, "tree-shape|symlink-present|non-regular-file"):
                 scan_tree(root, "data")
 
+    def test_public_organisation_names_stay_allowed(self):
+        inspect_text("organisation " + "keeldock" + "-" + "platform/platform-ci", "platform")
+
     def test_identifying_content_fails_without_echoing_it(self):
         fixtures = (
             "purpose " + "\x23" + " comment",
@@ -1441,6 +1444,9 @@ class PublicTreeTests(unittest.TestCase):
             "extended " + chr(92) * 2 + "?" + chr(92) + "UNC" + chr(92) + "server" + chr(92) + "Users" + chr(92) + "person" + chr(92) + "secret",
             "extended drive " + chr(92) * 2 + "?" + chr(92) + "C:" + chr(92) + "Users" + chr(92) + "person" + chr(92) + "secret",
             "prefix " + "keeldock" + "-" + "core",
+            "prefix " + "dockwire" + "-" + "core",
+            "scope @" + "keeldock" + "/private-package",
+            "scope @" + "dockwire" + "/private-package",
             "https:" + chr(47) * 2 + "github.com" + chr(47) + "owner" + chr(47) + "private",
             "agents" + "-work/files/state",
         )

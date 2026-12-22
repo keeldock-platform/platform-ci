@@ -165,7 +165,15 @@ class PublicLockProjectionTests(unittest.TestCase):
         private_crate = "dock" + "wire" + "-private-crate"
         with self.assertRaisesRegex(policy.CachePolicyError, "private-package"):
             policy.project_public_locks(cargo_lock.replace("sample-crate", private_crate))
-        private_scope = "@" + "keel" + "dock/"
+        OLD_PRIVATE_NAME = "keel" + "dock"
+        old_crate = OLD_PRIVATE_NAME + "-private-crate"
+        with self.assertRaisesRegex(policy.CachePolicyError, "private-package"):
+            policy.project_public_locks(cargo_lock.replace("sample-crate", old_crate))
+        for product in ("dock" + "wire", OLD_PRIVATE_NAME):
+            with self.subTest(product=product):
+                self._refuses_private_scope("@" + product + "/")
+
+    def _refuses_private_scope(self, private_scope):
         private_name = private_scope + "private-package"
         document = {
             "packages": {

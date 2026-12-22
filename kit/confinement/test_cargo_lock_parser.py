@@ -6,6 +6,7 @@ import cargo_lock_parser as subject
 
 CHECKSUM = "a" * 64
 INTERNAL_PREFIX = "dockwire" + "-"
+OLD_PRIVATE_PREFIX = "keel" + "dock" + "-"
 LOCK_BYTES = (
     'version = 4\n\n'
     '[[package]]\n'
@@ -74,11 +75,14 @@ class CargoLockParserTests(unittest.TestCase):
             b'name = "serde"', ('name = "' + INTERNAL_PREFIX + 'private"').encode("ascii"),
         )
         internal_underscore = LOCK_BYTES.replace(b'name = "serde"', b'name = "Dockwire_private"')
+        old_internal_name = LOCK_BYTES.replace(
+            b'name = "serde"', ('name = "' + OLD_PRIVATE_PREFIX + 'private"').encode("ascii"),
+        )
         duplicate = LOCK_BYTES + LOCK_BYTES[LOCK_BYTES.index(b"[[package]]"):]
         bad_checksum = LOCK_BYTES.replace(CHECKSUM.encode(), b"z" * 64)
         for lock_bytes in (
             no_checksum, workspace_checksum, path_source, git_source, alternate_source,
-            internal_name, internal_underscore, duplicate, bad_checksum,
+            internal_name, internal_underscore, old_internal_name, duplicate, bad_checksum,
         ):
             with self.subTest(lock=lock_bytes[:40]):
                 _assert_refused(self, lambda: subject.parse_cargo_lock(lock_bytes), "cargo_lock_invalid")
