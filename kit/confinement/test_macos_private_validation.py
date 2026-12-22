@@ -510,10 +510,10 @@ CRATE_MANIFEST = (
     "publish.workspace = true\n"
     "\n"
     "[dependencies]\n"
-    "keeldock" "-host-api = { workspace = true }\n"
+    "dockwire" "-host-api = { workspace = true }\n"
     "\n"
     "[dev-dependencies]\n"
-    "keeldock" "-host-mock = { workspace = true }\n"
+    "dockwire" "-host-mock = { workspace = true }\n"
     "\n"
     "[lints]\n"
     "workspace = true\n"
@@ -534,22 +534,22 @@ def _core_crate_manifest(path, *, first_batch=False):
     )
     manifests = {
         "crates/host/api/Cargo.toml": (
-            '[package]\nname = "keeldock' + '-host-api"\n' + common
+            '[package]\nname = "dockwire' + '-host-api"\n' + common
             + api_dependencies + '\n[lints]\nworkspace = true\n'
         ),
         "crates/host/mock/Cargo.toml": (
-            '[package]\nname = "keeldock' + '-host-mock"\n' + common
-            + '\n[dependencies]\nkeeldock' + '-host-api = { workspace = true }\n'
+            '[package]\nname = "dockwire' + '-host-mock"\n' + common
+            + '\n[dependencies]\ndockwire' + '-host-api = { workspace = true }\n'
             + '\n[lints]\nworkspace = true\n'
         ),
         "crates/host/conformance/Cargo.toml": (
-            '[package]\nname = "keeldock' + '-host-conformance"\n' + common
-            + '\n[dependencies]\nkeeldock' + '-host-api = { workspace = true }\n'
-            + '\n[dev-dependencies]\nkeeldock' + '-host-mock = { workspace = true }\n'
+            '[package]\nname = "dockwire' + '-host-conformance"\n' + common
+            + '\n[dependencies]\ndockwire' + '-host-api = { workspace = true }\n'
+            + '\n[dev-dependencies]\ndockwire' + '-host-mock = { workspace = true }\n'
             + '\n[lints]\nworkspace = true\n'
         ),
         "crates/kernel/i18n/Cargo.toml": (
-            '[package]\nname = "keeldock' + '-kernel-i18n"\n' + common
+            '[package]\nname = "dockwire' + '-kernel-i18n"\n' + common
             + '\n[dependencies]\n\n[lints]\nworkspace = true\n'
         ),
     }
@@ -922,7 +922,7 @@ class CoreContractTreeTests(unittest.TestCase):
         self.assertEqual(len(self._batch5_paths()), 81)
         self.assertFalse(data & source or data & inert or source & inert)
         self.assertEqual(subject.CORE_CONTRACT_BUILD_DIAGNOSTIC_CONCERN, "core-build-diagnostic-return")
-        scope = "tools/keeldock" "-tools-sync-license-scope/"
+        scope = "tools/dockwire" "-tools-sync-license-scope/"
         self.assertEqual(
             {path for path in source if path.startswith(scope)},
             {scope + "src/parser.rs", scope + "src/types.rs", scope + "src/version.rs"},
@@ -955,7 +955,7 @@ class CoreContractTreeTests(unittest.TestCase):
 
     def test_batch5_neighbouring_paths_stay_refused(self):
         concern = subject.CORE_CONTRACT_BUILD_DIAGNOSTIC_CONCERN
-        scope = "tools/keeldock" "-tools-sync-license-scope/"
+        scope = "tools/dockwire" "-tools-sync-license-scope/"
         for path in (
             "crates/host/api/src/entitlements/other.tsv",
             "crates/host/api/src/entitlements/key_register.tsv.bak",
@@ -1434,10 +1434,10 @@ class CoreContractTreeTests(unittest.TestCase):
         self.assertTrue(subject._core_contract_crate_manifest_shape(minimal))
 
     def test_crate_manifests_accept_pinned_official_registry_dependencies(self):
-        private_prefix = "keeldock" + "-"
+        private_prefix = "dockwire" + "-"
         manifest = (
-            '[package]\nname = "keeldock' + '-host-api"\n'
-            'description = "KeelDock L1 host API: the stable contract between the host and its tools."\n'
+            '[package]\nname = "dockwire' + '-host-api"\n'
+            'description = "Dockwire L1 host API: the stable contract between the host and its tools."\n'
             'version.workspace = true\nedition.workspace = true\n'
             'rust-version.workspace = true\npublish.workspace = true\n\n'
             '[dependencies]\n'
@@ -1464,8 +1464,8 @@ class CoreContractTreeTests(unittest.TestCase):
     @staticmethod
     def _api_features_manifest(features):
         return (
-            '[package]\nname = "keeldock' + '-host-api"\n'
-            'description = "KeelDock L1 host API: the stable contract between the host and its tools."\n'
+            '[package]\nname = "dockwire' + '-host-api"\n'
+            'description = "Dockwire L1 host API: the stable contract between the host and its tools."\n'
             'version.workspace = true\nedition.workspace = true\n'
             'rust-version.workspace = true\npublish.workspace = true\n\n'
             + features + '\n[lints]\nworkspace = true\n'
@@ -1519,7 +1519,7 @@ class CoreContractTreeTests(unittest.TestCase):
         for crate_root in subject.CORE_CONTRACT_CRATE_ROOTS[1:]:
             name = subject.CORE_CONTRACT_CRATE_NAMES[crate_root]
             manifest = self._api_features_manifest(exact).replace(
-                "keeldock" "-host-api", name, 1,
+                "dockwire" "-host-api", name, 1,
             )
             with self.subTest(crate_root=crate_root):
                 self.assertFalse(subject._core_contract_crate_manifest_shape(
@@ -1569,7 +1569,7 @@ class CoreContractTreeTests(unittest.TestCase):
             ("inline package table", 'package = { name = "synthetic-crate", build = "build.rs" }\n'),
             ("dotted package key", 'package.build = "build.rs"\n' + header),
             ("spaced key", header + 'build   =   "build.rs"\n'),
-            ("build dependencies", header + '[build-dependencies]\nkeeldock' '-host-api = { workspace = true }\n'),
+            ("build dependencies", header + '[build-dependencies]\ndockwire' '-host-api = { workspace = true }\n'),
             ("trailing comment", header + 'build = "b.rs" ' + "\x23" + " note\n"),
         ):
             with self.subTest(form=name):
@@ -1584,11 +1584,11 @@ class CoreContractTreeTests(unittest.TestCase):
             ("bin section", header + '[[bin]]\nname = "tool"\npath = "src/main.rs"\n'),
             ("test section", header + '[[test]]\nname = "contract"\npath = "tests/main.rs"\n'),
             ("path dependency", header + '[dependencies]\nevil = { path = "../evil" }\n'),
-            ("member name with path", header + '[dependencies]\nkeeldock' '-host-api = { path = "../x" }\n'),
-            ("workspace and path", header + '[dependencies]\nkeeldock' '-host-api = { workspace = true, path = "../x" }\n'),
-            ("dev dependency path", header + '[dev-dependencies]\nkeeldock' '-host-mock = { path = "../x" }\n'),
-            ("dotted dependency path", header + '[dependencies]\nkeeldock' '-host-api.path = "../x"\n'),
-            ("version dependency", header + '[dependencies]\nkeeldock' '-host-api = "1.0.0"\n'),
+            ("member name with path", header + '[dependencies]\ndockwire' '-host-api = { path = "../x" }\n'),
+            ("workspace and path", header + '[dependencies]\ndockwire' '-host-api = { workspace = true, path = "../x" }\n'),
+            ("dev dependency path", header + '[dev-dependencies]\ndockwire' '-host-mock = { path = "../x" }\n'),
+            ("dotted dependency path", header + '[dependencies]\ndockwire' '-host-api.path = "../x"\n'),
+            ("version dependency", header + '[dependencies]\ndockwire' '-host-api = "1.0.0"\n'),
             ("unknown dependency", header + '[dependencies]\nserde = { workspace = true }\n'),
             ("target table", header + "[target.'cfg(unix)'.dependencies]\n"),
             ("package metadata", header + "[package.metadata]\n"),
@@ -1636,17 +1636,17 @@ class CoreContractTreeTests(unittest.TestCase):
         base = self._workspace_text(members)
         allowed = (
             "[workspace.package]\nversion = \"0.1.0\"\n\n[workspace.dependencies]\n"
-            'keeldock' '-host-api = { path = "crates/host/api" }\n'
-            'keeldock' '-host-mock = { path = "crates/host/mock" }\n\n'
+            'dockwire' '-host-api = { path = "crates/host/api" }\n'
+            'dockwire' '-host-mock = { path = "crates/host/mock" }\n\n'
             "[workspace.lints.rust]\nunsafe_code = \"forbid\"\n"
         )
         self.assertTrue(subject._core_contract_workspace_paths_shape(base))
         self.assertTrue(subject._core_contract_workspace_paths_shape(base + allowed))
         for name, extra in (
             ("outside path", '[workspace.dependencies]\nevil = { path = "../evil" }\n'),
-            ("member name wrong path", '[workspace.dependencies]\nkeeldock' '-host-api = { path = "crates/host/mock" }\n'),
-            ("member name outside path", '[workspace.dependencies]\nkeeldock' '-host-api = { path = "../api" }\n'),
-            ("duplicate", '[workspace.dependencies]\nkeeldock' '-host-api = { path = "crates/host/api" }\nkeeldock' '-host-api = { path = "crates/host/api" }\n'),
+            ("member name wrong path", '[workspace.dependencies]\ndockwire' '-host-api = { path = "crates/host/mock" }\n'),
+            ("member name outside path", '[workspace.dependencies]\ndockwire' '-host-api = { path = "../api" }\n'),
+            ("duplicate", '[workspace.dependencies]\ndockwire' '-host-api = { path = "crates/host/api" }\ndockwire' '-host-api = { path = "crates/host/api" }\n'),
             ("quoted key", '[workspace.dependencies]\n"evil" = { "path" = "../evil" }\n'),
             ("dotted key", '[workspace.dependencies]\nevil.path = "../evil"\n'),
             ("dependency table", '[workspace.dependencies.evil]\npath = "../evil"\n'),
@@ -1701,8 +1701,8 @@ class CoreContractTreeTests(unittest.TestCase):
             "publish = false",
             "",
             "[workspace.dependencies]",
-            'keeldock' '-host-api = { path = "crates/host/api" }',
-            'keeldock' '-host-mock = { path = "crates/host/mock" }',
+            'dockwire' '-host-api = { path = "crates/host/api" }',
+            'dockwire' '-host-mock = { path = "crates/host/mock" }',
             "",
             hash_mark + " On from the first commit.",
             "[workspace.lints.rust]",
@@ -1743,14 +1743,14 @@ class CoreContractTreeTests(unittest.TestCase):
     def test_workspace_paths_shape_is_a_full_allowlist(self):
         real = self._real_root_manifest()
         hash_mark = "\x23"
-        dependency = 'keeldock' '-host-api = { path = "crates/host/api" }\n'
+        dependency = 'dockwire' '-host-api = { path = "crates/host/api" }\n'
         forms = (
             ("dotted key before workspace", 'patch.crates-io.evil = { path = "../evil" }\n' + real),
             ("dotted key in workspace", real.replace('resolver = "3"\n', 'resolver = "3"\npatch.evil.path = "../evil"\n')),
             ("dotted key in dependencies", real.replace(dependency, dependency + 'evil.path = "../evil"\n')),
             ("key before any section", 'name = "evil"\n' + real),
-            ("quoted path key", real.replace(dependency, 'keeldock' '-host-api = { "path" = "crates/host/api" }\n')),
-            ("quoted dependency key", real.replace(dependency, '"keeldock' '-host-api" = { path = "crates/host/api" }\n')),
+            ("quoted path key", real.replace(dependency, 'dockwire' '-host-api = { "path" = "crates/host/api" }\n')),
+            ("quoted dependency key", real.replace(dependency, '"dockwire' '-host-api" = { path = "crates/host/api" }\n')),
             ("escaped key", real.replace('resolver', '"resolv\\u0065r"')),
             ("single quoted key", real.replace('resolver', "'resolver'")),
             ("uppercase key", real.replace('resolver', "Resolver")),
@@ -3301,8 +3301,8 @@ BATCH4_ROOT_TEXT = (
     "[workspace.package]\n"
     'version = "0.1.0"\nedition = "2024"\nrust-version = "1.99.1"\npublish = false\n\n'
     "[workspace.dependencies]\n"
-    "keeldock" '-host-api = { path = "crates/host/api" }\n'
-    "keeldock" '-host-mock = { path = "crates/host/mock" }\n\n'
+    "dockwire" '-host-api = { path = "crates/host/api" }\n'
+    "dockwire" '-host-mock = { path = "crates/host/mock" }\n\n'
     "[workspace.lints.rust]\n"
     'unsafe_code = "forbid"\nwarnings = "deny"\n'
 )
@@ -3581,40 +3581,40 @@ class RuntimeWorkspaceTreeTests(unittest.TestCase):
                 entries[xtask + "/" + name] = ("100644", "a" * 40)
             entries[xtask + "/src/main.rs"] = ("100644", "a" * 40)
             xtask_manifest = (
-                '[package]\nname = "keeldock' + '-xtask"\n'
+                '[package]\nname = "dockwire' + '-xtask"\n'
                 "version.workspace = true\nedition.workspace = true\n"
                 "rust-version.workspace = true\npublish.workspace = true\n\n"
-                '[dependencies]\nkeeldock' + '-host-api = { path = "../../crates/host/api" }\n'
+                '[dependencies]\ndockwire' + '-host-api = { path = "../../crates/host/api" }\n'
             )
             contract_overrides[xtask + "/Cargo.toml"] = xtask_manifest.encode("ascii")
             extra_members = '    "tools/xtask",\n'
             local_dependencies = {
-                "keeldock" + "-host-mock": ("keeldock" + "-host-api",),
-                "keeldock" + "-host-conformance": ("keeldock" + "-host-api", "keeldock" + "-host-mock"),
-                "keeldock" + "-xtask": ("keeldock" + "-host-api",),
+                "dockwire" + "-host-mock": ("dockwire" + "-host-api",),
+                "dockwire" + "-host-conformance": ("dockwire" + "-host-api", "dockwire" + "-host-mock"),
+                "dockwire" + "-xtask": ("dockwire" + "-host-api",),
             }
-            local_names = set(subject.CORE_CONTRACT_CRATE_NAMES.values()) | {"keeldock" + "-xtask"}
+            local_names = set(subject.CORE_CONTRACT_CRATE_NAMES.values()) | {"dockwire" + "-xtask"}
             if wave70b_contract:
                 demo = "crates/host/conformance/fixtures/demo-tool"
                 for name in subject.CORE_CONTRACT_PACKAGE_FILES:
                     entries[demo + "/" + name] = ("100644", "a" * 40)
                 entries[demo + "/src/lib.rs"] = ("100644", "a" * 40)
                 contract_overrides[demo + "/Cargo.toml"] = (
-                    '[package]\nname = "keeldock' + '-demo-tool"\n'
+                    '[package]\nname = "dockwire' + '-demo-tool"\n'
                     "version.workspace = true\nedition.workspace = true\n"
                     "rust-version.workspace = true\npublish.workspace = true\n\n"
-                    '[dependencies]\nkeeldock' + '-host-api = { path = "../../../api", version = "=0.2.0" }\n'
+                    '[dependencies]\ndockwire' + '-host-api = { path = "../../../api", version = "=0.2.0" }\n'
                 ).encode("ascii")
                 extra_members += '    "' + demo + '",\n'
-                local_dependencies["keeldock" + "-demo-tool"] = ("keeldock" + "-host-api",)
-                local_names.add("keeldock" + "-demo-tool")
+                local_dependencies["dockwire" + "-demo-tool"] = ("dockwire" + "-host-api",)
+                local_names.add("dockwire" + "-demo-tool")
             contract_root = BATCH4_ROOT_TEXT.replace(
                 '    "crates/kernel/i18n",\n',
                 '    "crates/kernel/i18n",\n' + extra_members,
             ).replace('version = "0.1.0"', 'version = "0.2.0"', 1)
             contract_overrides["Cargo.toml"] = contract_root.encode("ascii")
             if wave70b_contract:
-                local_dependencies["keeldock" + "-host-api"] = (
+                local_dependencies["dockwire" + "-host-api"] = (
                     "schemars 1.2.3 (" + subject.cargo_lock_bootstrap.cargo.REGISTRY_SOURCE + ")",
                     "serde 1.0.229 (" + subject.cargo_lock_bootstrap.cargo.REGISTRY_SOURCE + ")",
                     "serde_json 1.0.154 (" + subject.cargo_lock_bootstrap.cargo.REGISTRY_SOURCE + ")",

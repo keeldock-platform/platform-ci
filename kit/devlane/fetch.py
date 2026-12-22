@@ -424,7 +424,7 @@ def _validate_constraint_envelope(value, *, expected_source_sha, expected_contro
         ident, package, requirement = row["id"], row["package"], row["version_req"]
         if (type(ident) is not str or not re.fullmatch(r"d[0-9]{6}", ident) or ident in ids
                 or type(package) is not str or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", package)
-                or package.startswith("keeldock" + "-")
+                or package.startswith("dockwire" + "-")
                 or type(requirement) is not str
                 or not re.fullmatch(r"[=<>~^*0-9A-Za-z._,+| -]{1,128}", requirement)):
             _fail("projection-constraint-row")

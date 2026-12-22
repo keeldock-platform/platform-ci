@@ -113,7 +113,7 @@ function Get-SharedSecret([string]$Name, [byte[]]$Point) {
 }
 
 function Open-Chunk([byte[]]$Key, $Chunk, [byte[]]$Nonce, [byte[]]$Aad) {
-    $plain = New-Object byte[] ([KeelDock.Platform.CapsuleFrame.CapsuleCodec]::ChunkPlaintextBytes)
+    $plain = New-Object byte[] ([Dockwire.Platform.CapsuleFrame.CapsuleCodec]::ChunkPlaintextBytes)
     $aes = [System.Security.Cryptography.AesGcm]::new($Key, 16)
     try {
         $aes.Decrypt($Nonce, $Chunk.Ciphertext, $Chunk.Tag, $plain, $Aad)
@@ -126,17 +126,17 @@ function Open-Chunk([byte[]]$Key, $Chunk, [byte[]]$Nonce, [byte[]]$Aad) {
 function Get-ChunkAad([byte[]]$HeaderSha, $Chunk, [byte[]]$ManifestRegion) {
     $region = $null
     if ($Chunk.Kind -eq 1) { $region = $ManifestRegion }
-    return , [KeelDock.Platform.CapsuleFrame.CapsuleCodec]::MakeAad($HeaderSha, [uint32]$Chunk.Index, [byte]$Chunk.Kind, $region)
+    return , [Dockwire.Platform.CapsuleFrame.CapsuleCodec]::MakeAad($HeaderSha, [uint32]$Chunk.Index, [byte]$Chunk.Kind, $region)
 }
 
 function Get-ChunkKey([byte[]]$Secret, [byte[]]$HeaderBytes, $View, [byte[]]$HeaderSha, [byte[]]$ManifestRegion) {
     $first = $View.GetChunk([uint32]0)
-    $nonce = [KeelDock.Platform.CapsuleFrame.CapsuleCodec]::MakeNonce($View.Header.NoncePrefix, [uint32]0)
+    $nonce = [Dockwire.Platform.CapsuleFrame.CapsuleCodec]::MakeNonce($View.Header.NoncePrefix, [uint32]0)
     $aad = Get-ChunkAad $HeaderSha $first $ManifestRegion
     $reversed = [byte[]]$Secret.Clone()
     [Array]::Reverse($reversed)
     foreach ($candidate in @(@('be', $Secret), @('le', $reversed))) {
-        $key = [KeelDock.Platform.CapsuleFrame.CapsuleCodec]::DeriveCapsuleAesKey([byte[]]$candidate[1], $HeaderBytes)
+        $key = [Dockwire.Platform.CapsuleFrame.CapsuleCodec]::DeriveCapsuleAesKey([byte[]]$candidate[1], $HeaderBytes)
         try {
             [void](Open-Chunk $key $first $nonce $aad)
             return @{ Key = $key; Order = [string]$candidate[0] }
@@ -148,7 +148,7 @@ function Get-ChunkKey([byte[]]$Secret, [byte[]]$HeaderBytes, $View, [byte[]]$Hea
 }
 
 function Get-ManifestText($Manifest) {
-    $codec = [KeelDock.Platform.CapsuleFrame.CapsuleCodec]
+    $codec = [Dockwire.Platform.CapsuleFrame.CapsuleCodec]
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add('source ' + $codec::ToHex($Manifest.SourceSha))
     $lines.Add('tree ' + $codec::ToHex($Manifest.TreeId))
@@ -172,7 +172,7 @@ function Write-NewFile([string]$Path, [byte[]]$Bytes) {
 }
 
 function Invoke-CapsuleDecrypt {
-    $codec = [KeelDock.Platform.CapsuleFrame.CapsuleCodec]
+    $codec = [Dockwire.Platform.CapsuleFrame.CapsuleCodec]
     if ($KeyName -cnotmatch $script:KeyNamePattern) { throw 'input_invalid' }
     if ($OutputDirectory -cnotmatch $script:PathPattern -or -not (Test-Path -LiteralPath $OutputDirectory -PathType Container)) { throw 'input_invalid' }
     $recordBytes = Read-BoundedFile $KeyRecord ([long]$codec::KeyRecordLength)
@@ -306,7 +306,7 @@ if ($Mode -eq 'destroy') {
 }
 if ($Mode -eq 'vectors') {
     try {
-        $json = [KeelDock.Platform.CapsuleFrame.VectorGenerator]::GenerateJson()
+        $json = [Dockwire.Platform.CapsuleFrame.VectorGenerator]::GenerateJson()
     } catch {
         Write-Refusal 'vector_generation_failed'
         exit 1

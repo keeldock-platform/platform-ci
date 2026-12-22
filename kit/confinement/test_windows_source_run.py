@@ -797,7 +797,7 @@ class WindowsSourceRunTests(unittest.TestCase):
             "$state.FinalPath = Invoke-FinalPathProbe $sandbox $true 'finalpath_none'",
             "for ($index = 0; $index -lt $limit; $index++) {",
             "$rung = [string]$MountManagerRungs[$index]",
-            "$lease = [KeelDock.Platform.WindowsConfinement.DeviceLease]::Open($kind, $script:Sid, $leaseDrive)",
+            "$lease = [Dockwire.Platform.WindowsConfinement.DeviceLease]::Open($kind, $script:Sid, $leaseDrive)",
             "$script:MountLeases = @($script:MountLeases) + @($lease)",
             "$rungState = [string]$lease.Apply()",
             "if ($rungState -ceq 'applied') { $rungReadback = [string]$lease.Readback() }",
@@ -966,9 +966,9 @@ class WindowsSourceRunTests(unittest.TestCase):
         facts = self.function_body("Write-VolumeFacts")
         for token in (
             "foreach ($entry in @(@('base', $baseDrive, [string]$script:Lpac.Root), @('temp', $tempDrive, $tempRoot))) {",
-            "[KeelDock.Platform.WindowsConfinement.VolumeFacts]::Describe($drive, [string]$entry[2])",
-            "[KeelDock.Platform.WindowsConfinement.VolumeFacts]::VolumeNumber($drive)",
-            "[KeelDock.Platform.WindowsConfinement.VolumeFacts]::VolumeGuid($drive)",
+            "[Dockwire.Platform.WindowsConfinement.VolumeFacts]::Describe($drive, [string]$entry[2])",
+            "[Dockwire.Platform.WindowsConfinement.VolumeFacts]::VolumeNumber($drive)",
+            "[Dockwire.Platform.WindowsConfinement.VolumeFacts]::VolumeGuid($drive)",
             "if ($facts -cnotmatch '^[a-z0-9=._ -]{1,400}$') { $facts = 'state=invalid' }",
             "if ($number -cnotmatch '^[0-9]{1,4}$') { $number = '-' }",
             "if ($guid -cnotmatch '^\\{[0-9A-Fa-f-]{36}\\}$') { $guid = '-' }",
@@ -1051,12 +1051,12 @@ class WindowsSourceRunTests(unittest.TestCase):
         self.assertLess(self.runner.index(after), self.runner.index("$phase = 'channels_after'"))
         revoke = self.function_body("Revoke-NonPropagating")
         for token in (
-            "$bytes = [KeelDock.Platform.WindowsConfinement.NonPropagatingDacl]::Read($path)",
+            "$bytes = [Dockwire.Platform.WindowsConfinement.NonPropagatingDacl]::Read($path)",
             "for ($index = $descriptor.DiscretionaryAcl.Count - 1; $index -ge 0; $index--) {",
             "$ace.AceQualifier -eq [System.Security.AccessControl.AceQualifier]::AccessAllowed -and $ace.AccessMask -eq 1048704 -and [int]$ace.AceFlags -eq 0",
             "$descriptor.DiscretionaryAcl.RemoveAce($index)",
             "if ($removed -ne 1) { throw 'ancestor_revoke' }",
-            "[KeelDock.Platform.WindowsConfinement.NonPropagatingDacl]::Write($path, $updated)",
+            "[Dockwire.Platform.WindowsConfinement.NonPropagatingDacl]::Write($path, $updated)",
         ):
             with self.subTest(token=token[:60]):
                 self.assertIn(token, revoke)
@@ -1234,7 +1234,7 @@ class WindowsSourceRunTests(unittest.TestCase):
             "[IO.File]::WriteAllText($mapPath, $json, (New-Object System.Text.UTF8Encoding($false)))",
             "[IO.File]::SetAttributes($mapPath, [IO.FileAttributes]::ReadOnly)",
             "if (([IO.File]::GetAttributes($mapPath) -band [IO.FileAttributes]::ReadOnly) -eq 0) { throw 'npm_link_shim' }",
-            "$bytes = [byte[]][KeelDock.Platform.WindowsConfinement.JunctionMaker]::ReadNoFollow($mapPath, $MaxNpmLinkMapBytes)",
+            "$bytes = [byte[]][Dockwire.Platform.WindowsConfinement.JunctionMaker]::ReadNoFollow($mapPath, $MaxNpmLinkMapBytes)",
             "if ([Text.Encoding]::ASCII.GetString($bytes) -cne $json) { throw 'npm_link_shim' }",
             "$digest = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()",
             "$script:NpmLinkShim = @{ Count = $entries.Count; Sha256 = $digest; Environment = [string[]]@(('KD_NPM_LINK_MAP=' + $mapPath), ('KD_NPM_LINK_MAP_SHA256=' + $digest)) }",
@@ -1619,8 +1619,8 @@ const move = (kind, from, to) => {
         steps = self.function_body("Invoke-NpmLinkSteps")
         order = (
             "if (-not (Test-GateBoundary $first) -or $first.TimedOut -or $first.ExitCode -ne 0) { return $first }",
-            "[KeelDock.Platform.WindowsConfinement.JunctionMaker]::Create($project, [string]$link.Link, [string]$link.Target)",
-            "if ([KeelDock.Platform.WindowsConfinement.JunctionMaker]::Verify($project, [string]$link.Link, [string]$link.Target)) { $verified += 1 }",
+            "[Dockwire.Platform.WindowsConfinement.JunctionMaker]::Create($project, [string]$link.Link, [string]$link.Target)",
+            "if ([Dockwire.Platform.WindowsConfinement.JunctionMaker]::Verify($project, [string]$link.Link, [string]$link.Target)) { $verified += 1 }",
             "Write-Line ('windows-source-npm-links=created count=' + $created + ' verified=' + $verified)",
             "if ($verified -ne @($script:NpmLinks).Count) { throw 'npm_link' }",
             "    if ($created -gt 0) { Invoke-NpmReparseProbe $sandbox $project 'before' }\n",
@@ -1635,7 +1635,7 @@ const move = (kind, from, to) => {
             "$merged.Stdout = [string]$first.Stdout + \"`n\" + [string]$second.Stdout",
             "$merged.Truncated = [bool]($first.Truncated -or $second.Truncated)",
             "if (-not (Test-GateBoundary $second) -or $second.TimedOut -or $second.ExitCode -ne 0) { return $merged }",
-            "if (-not [KeelDock.Platform.WindowsConfinement.JunctionMaker]::Verify($project, [string]$link.Link, [string]$link.Target)) { throw 'npm_link' }",
+            "if (-not [Dockwire.Platform.WindowsConfinement.JunctionMaker]::Verify($project, [string]$link.Link, [string]$link.Target)) { throw 'npm_link' }",
             "if ((Get-NoFollowDigest (Join-Path $project 'package-lock.json')) -cne $script:NpmLockDigest) { throw 'npm_lock_changed' }",
             "\n    return $merged",
         )
@@ -1645,7 +1645,7 @@ const move = (kind, from, to) => {
         self.assertEqual(self.runner.count("--max-old-space-size=10240"), 1)
         self.assertEqual(steps.count("--max-old-space-size=10240"), 1)
         reify = (
-            "    try {\n        [void][KeelDock.Platform.WindowsConfinement.JunctionMaker]::ReadNoFollow((Join-Path $project 'node_modules\\.package-lock.json'), $MaxLockBytes)\n"
+            "    try {\n        [void][Dockwire.Platform.WindowsConfinement.JunctionMaker]::ReadNoFollow((Join-Path $project 'node_modules\\.package-lock.json'), $MaxLockBytes)\n"
             "    } catch {\n        throw 'npm_reify_missing'\n    }\n    Write-Line 'windows-source-npm-reify=verified hidden_lock=present'\n    return $merged"
         )
         self.assertTrue(steps.endswith(reify))
@@ -1664,7 +1664,7 @@ const move = (kind, from, to) => {
             with self.subTest(token=token[:60]):
                 self.assertIn(token, tarballs)
         self.assertLess(tarballs.index("WriteAllText($lockPath"), tarballs.index("$script:NpmLockDigest = Get-NoFollowDigest $lockPath"))
-        self.assertIn("[KeelDock.Platform.WindowsConfinement.JunctionMaker]::ReadNoFollow($path, $MaxLockBytes)", self.function_body("Get-NoFollowDigest"))
+        self.assertIn("[Dockwire.Platform.WindowsConfinement.JunctionMaker]::ReadNoFollow($path, $MaxLockBytes)", self.function_body("Get-NoFollowDigest"))
         probe = self.function_body("Invoke-NpmLinkProbe")
         self.assertTrue(probe.split("\n", 1)[1].startswith("    if ($script:RunMode -cne 'synthetic') { return }\n"))
         self.assertIn("$link = Join-Path $project 'node_modules\\kd-probe-link'", probe)

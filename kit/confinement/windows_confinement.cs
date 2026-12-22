@@ -7,7 +7,7 @@ using System.Text;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
-namespace KeelDock.Platform.WindowsConfinement
+namespace Dockwire.Platform.WindowsConfinement
 {
     public sealed class RunResult
     {

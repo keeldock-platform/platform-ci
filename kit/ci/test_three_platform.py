@@ -34,7 +34,7 @@ def native_orphan_launch(arguments):
 class QualificationTests(unittest.TestCase):
     def test_private_test_root_is_owned_injected_and_excluded_from_capture(self):
         with tempfile.TemporaryDirectory() as temporary, \
-                patch.dict(os.environ, KEELDOCK_POLICY_TEST_ROOT="ambient-refused"):
+                patch.dict(os.environ, DOCKWIRE_POLICY_TEST_ROOT="ambient-refused"):
             capture = subject.Capture(Path(temporary) / "capture")
             root = capture.test_root
             self.assertTrue(root.is_absolute() and root.is_dir())
@@ -43,10 +43,10 @@ class QualificationTests(unittest.TestCase):
             if os.name != "nt":
                 self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
             output = capture.run([sys.executable, "-c",
-                                  "import os; print(os.environ['KEELDOCK_POLICY_TEST_ROOT'])"],
+                                  "import os; print(os.environ['DOCKWIRE_POLICY_TEST_ROOT'])"],
                                  Path(temporary))
             self.assertEqual(output.decode().strip(), str(root))
-            capture.environment["KEELDOCK_POLICY_TEST_ROOT"] = "ambient-refused"
+            capture.environment["DOCKWIRE_POLICY_TEST_ROOT"] = "ambient-refused"
             with self.assertRaises(AssertionError):
                 capture.run([sys.executable, "-c", "pass"], Path(temporary))
             (root / "owned-output").write_text("fixture")

@@ -72,7 +72,7 @@ def _valid_version(version):
 
 
 def _internal_registry_name(name):
-    return name.lower().replace("_", "-").startswith("keeldock" + "-")
+    return name.lower().replace("_", "-").startswith("dockwire" + "-")
 
 
 def _registry_source(source):

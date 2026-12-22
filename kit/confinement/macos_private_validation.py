@@ -168,10 +168,10 @@ CORE_CONTRACT_WAVE_70_BUILDABLE_ROOTS = (
     ("crates", "host", "conformance", "fixtures", "demo-tool"),
 )
 CORE_CONTRACT_CRATE_NAMES = {
-    ("crates", "host", "api"): "keeldock" + "-host-api",
-    ("crates", "host", "mock"): "keeldock" + "-host-mock",
-    ("crates", "host", "conformance"): "keeldock" + "-host-conformance",
-    ("crates", "kernel", "i18n"): "keeldock" + "-kernel-i18n",
+    ("crates", "host", "api"): "dockwire" + "-host-api",
+    ("crates", "host", "mock"): "dockwire" + "-host-mock",
+    ("crates", "host", "conformance"): "dockwire" + "-host-conformance",
+    ("crates", "kernel", "i18n"): "dockwire" + "-kernel-i18n",
 }
 CORE_CONTRACT_ROOT_FILES = frozenset((
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", "clippy.toml",
@@ -372,9 +372,9 @@ CORE_CONTRACT_BUILD_SOURCE_FILES = frozenset((
     "tools/s0-vectors-reference/pure.rs",
     "tools/s0-vectors-reference/record_catalog.rs",
     "tools/s0-vectors-reference/tests.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/parser.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/types.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/version.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/parser.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/types.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/version.rs",
 ))
 CORE_CONTRACT_NEVER_BUILT_FILES = frozenset((
     "tools/s0-vectors-independent/README.md",
@@ -399,31 +399,31 @@ CORE_CONTRACT_NEVER_BUILT_FILES = frozenset((
     "tools/xtask/src/new_tool/materializer_tests.rs",
     "tools/xtask/src/new_tool/templates.rs",
     "tools/xtask/src/new_tool/tests.rs",
-    "tools/keeldock" "-tools-sync-license-scope/Cargo.toml",
-    "tools/keeldock" "-tools-sync-license-scope/README.md",
-    "tools/keeldock" "-tools-sync-license-scope/scoped-exceptions.toml",
-    "tools/keeldock" "-tools-sync-license-scope/src/bin/license-scope.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/bin/license-scope/tests.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/lib.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/policy.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/receipt.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/tests.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/tests/bounds.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/tests/configuration.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/tests/expressions.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/tests/identities.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/tests/legacy_slash.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/tests/parser.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/tests/receipt.rs",
-    "tools/keeldock" "-tools-sync-license-scope/src/tests/versions.rs",
-    "tools/keeldock" "-tools-sync-license-scope/tests/license_scope_process.rs",
+    "tools/dockwire" "-tools-sync-license-scope/Cargo.toml",
+    "tools/dockwire" "-tools-sync-license-scope/README.md",
+    "tools/dockwire" "-tools-sync-license-scope/scoped-exceptions.toml",
+    "tools/dockwire" "-tools-sync-license-scope/src/bin/license-scope.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/bin/license-scope/tests.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/lib.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/policy.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/receipt.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/tests.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/tests/bounds.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/tests/configuration.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/tests/expressions.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/tests/identities.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/tests/legacy_slash.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/tests/parser.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/tests/receipt.rs",
+    "tools/dockwire" "-tools-sync-license-scope/src/tests/versions.rs",
+    "tools/dockwire" "-tools-sync-license-scope/tests/license_scope_process.rs",
 ))
 CORE_CONTRACT_API_FEATURES = {"default": "[]", "dev-uat-policy-import": "[]"}
 CORE_CONTRACT_MANIFEST_SECTIONS = frozenset(("package", "dependencies", "dev-dependencies", "lints"))
 CORE_CONTRACT_MANIFEST_INHERITED_KEYS = frozenset((
     "version.workspace", "edition.workspace", "rust-version.workspace", "publish.workspace",
 ))
-CORE_CONTRACT_MANIFEST_DEPENDENCIES = frozenset(("keeldock" "-host-api", "keeldock" "-host-mock"))
+CORE_CONTRACT_MANIFEST_DEPENDENCIES = frozenset(("dockwire" "-host-api", "dockwire" "-host-mock"))
 CORE_CONTRACT_MANIFEST_SECTION_PATTERN = re.compile(r"\[([a-z-]{1,32})\]\Z")
 CORE_CONTRACT_MANIFEST_ASSIGNMENT_PATTERN = re.compile(r"([A-Za-z0-9_.-]{1,64})\s*=\s*(.{1,512})\Z")
 CORE_CONTRACT_MANIFEST_NAME_PATTERN = re.compile(r'"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"\Z')
@@ -440,8 +440,8 @@ CORE_CONTRACT_MANIFEST_PINNED_REGISTRY_VALUE_PATTERN = re.compile(
     r'(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"[^{}\r\n]*\}\Z'
 )
 CORE_CONTRACT_ROOT_PATH_DEPENDENCIES = {
-    "keeldock" "-host-api": "crates/host/api",
-    "keeldock" "-host-mock": "crates/host/mock",
+    "dockwire" "-host-api": "crates/host/api",
+    "dockwire" "-host-mock": "crates/host/mock",
 }
 CORE_CONTRACT_ROOT_ASSIGNMENT_PATTERN = re.compile(r"([a-z][a-z0-9_-]{0,63}) = (.{1,512})\Z")
 CORE_CONTRACT_ROOT_ARRAY_ITEM = r'"[A-Za-z0-9/_-]{1,128}"'
@@ -565,7 +565,7 @@ RUNTIME_APP_TAURI_ROOTS = (
 )
 RUNTIME_BATCH_SEVEN_DOC_ROOTS = frozenset(RUNTIME_BATCH_SEVEN_CRATE_ROOTS)
 RUNTIME_BATCH_SEVEN_DOC_FILES = frozenset(("README.md", "CONTRACT.md", "CHANGELOG.md"))
-RUNTIME_HOST_API_POLICY_API_PACKAGE = "keeldock" + "-host-api"
+RUNTIME_HOST_API_POLICY_API_PACKAGE = "dockwire" + "-host-api"
 RUNTIME_HOST_API_POLICY_API_PATH = "../crates/host/api"
 RUNTIME_HOST_API_POLICY_API_VERSION = "=0.2.0"
 RUNTIME_HOST_API_POLICY_API_CONSUMER_ROOTS = (

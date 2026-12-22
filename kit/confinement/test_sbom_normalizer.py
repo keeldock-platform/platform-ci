@@ -186,7 +186,7 @@ class SbomNormalizerTests(unittest.TestCase):
         self.assertEqual(components["pkg:npm/left-pad@1.3.0"]["licenses"], [{"expression": "MIT"}])
         normalizer = next(
             tool for tool in document["metadata"]["tools"]
-            if tool["name"] == "KeelDock CycloneDX normalizer"
+            if tool["name"] == "Dockwire CycloneDX normalizer"
         )
         self.assertEqual(normalizer["version"], str(subject.NORMALIZER_VERSION))
         self.assertTrue(subject.validate_pinned_schema_subset(document))

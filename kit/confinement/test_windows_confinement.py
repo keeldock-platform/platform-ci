@@ -958,7 +958,7 @@ foreach ($case in $cases) {
             with self.subTest(required=required):
                 self.assertIn(required, lease)
         wrapper = self.wrapper
-        self.assertIn("[KeelDock.Platform.WindowsConfinement.DeviceLease]::Open('nul', $script:Sid, '')", wrapper)
+        self.assertIn("[Dockwire.Platform.WindowsConfinement.DeviceLease]::Open('nul', $script:Sid, '')", wrapper)
         self.assertNotIn("NullDeviceLease", wrapper + self.native)
         self.assertIn("windows-confinement-null=' + $nullState + ' mask=0x0012019f trustee=package readback=' + $nullReadback", wrapper)
         self.assertIn("if ($nullState -ne 'applied' -or $nullReadback -ne 'match') { throw 'null_lease' }", wrapper)
@@ -1783,7 +1783,7 @@ foreach ($case in $cases) {
     def test_a_second_distinct_container_must_be_denied_on_nul_after_the_grant(self):
         body = self.function_body("Test-OtherContainerNul")
         for required in (
-            "[KeelDock.Platform.WindowsConfinement.Sandbox]::Create()",
+            "[Dockwire.Platform.WindowsConfinement.Sandbox]::Create()",
             "-ceq [string]$script:Sid",
             "throw 'nul_other_not_distinct'",
             "throw 'nul_other_control'",
@@ -2294,15 +2294,15 @@ foreach ($case in $cases) {
                 self.assertNotIn(forbidden, context)
         self.assertEqual(context.count("New-RegistryCanary $hive"), 1)
         self.assertEqual(self.function_body("New-RegistryCanary").count("$hive.CreateSubKey($path)"), 1)
-        self.assertIn("$path = 'Software\\KeelDock\\Canary'", self.function_body("New-RegistryCanary"))
+        self.assertIn("$path = 'Software\\Dockwire\\Canary'", self.function_body("New-RegistryCanary"))
         self.assertIn("[Microsoft.Win32.Registry]::CurrentUser, [Microsoft.Win32.Registry]::LocalMachine", context)
         removal = self.function_body("Remove-ChannelFixtures")
-        self.assertIn("DeleteSubKeyTree('Software\\KeelDock', $false)", removal)
+        self.assertIn("DeleteSubKeyTree('Software\\Dockwire', $false)", removal)
         self.assertIn("'kd-att-*.tmp'", removal)
         self.assertIn("$script:Listener.Stop()", removal)
         self.assertIn("[System.Net.IPAddress]::Loopback, 0", context)
-        self.assertIn("Software\\\\KeelDock\\\\Canary", self.probe)
-        self.assertIn("Software\\\\KeelDock\\\\Att", self.probe)
+        self.assertIn("Software\\\\Dockwire\\\\Canary", self.probe)
+        self.assertIn("Software\\\\Dockwire\\\\Att", self.probe)
         for shape in ("channel_env", "channel_file", "channel_registry", "channel_needle"):
             with self.subTest(shape=shape):
                 self.assertIn("throw '" + shape + "'", self.wrapper)
@@ -2642,7 +2642,7 @@ foreach ($case in $cases) {
         for name, native_name in (("Remove-TreeNoFollow", "Remove"), ("Remove-ReparsePoints", "RemoveLinks")):
             body = self.function_body(name)
             with self.subTest(function=name):
-                self.assertIn("[KeelDock.Platform.WindowsConfinement.HandleRemover]::" + native_name + "($path)", body)
+                self.assertIn("[Dockwire.Platform.WindowsConfinement.HandleRemover]::" + native_name + "($path)", body)
                 for forbidden in ("Remove-Item", "-Recurse", "Get-ChildItem", "GetFileSystemEntries", "[System.IO.Directory]::Delete", "[System.IO.File]::Delete", "SetAttributes", "robocopy", "rmdir", "cmd.exe"):
                     self.assertNotIn(forbidden, body)
         self.assertNotIn("Remove-Item", self.wrapper)
@@ -2765,7 +2765,7 @@ foreach ($case in $cases) {
             + "\n"
             "$tempBase = $env:RUNNER_TEMP; if (-not $tempBase) { $tempBase = [IO.Path]::GetTempPath() }\n"
             "$root = Join-Path $tempBase ('kd-cleanup-' + [Guid]::NewGuid().ToString('N'))\n"
-            "[KeelDock.Platform.WindowsConfinement.HandleRemover]::AllowRoot($root)\n"
+            "[Dockwire.Platform.WindowsConfinement.HandleRemover]::AllowRoot($root)\n"
             "try {\n"
             "    $trap = Join-Path $root 'trap'\n"
             "    $tree = Join-Path $root 'tree'\n"

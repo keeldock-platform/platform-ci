@@ -162,7 +162,7 @@ class PublicLockProjectionTests(unittest.TestCase):
 
     def test_private_product_package_names_are_never_projected(self):
         cargo_lock, _, _, _ = _lock_fixtures()
-        private_crate = "keel" + "dock" + "-private-crate"
+        private_crate = "dock" + "wire" + "-private-crate"
         with self.assertRaisesRegex(policy.CachePolicyError, "private-package"):
             policy.project_public_locks(cargo_lock.replace("sample-crate", private_crate))
         private_scope = "@" + "keel" + "dock/"

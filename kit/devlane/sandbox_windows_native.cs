@@ -6,7 +6,7 @@ using System.Text;
 using System.ComponentModel;
 using Microsoft.Win32.SafeHandles;
 
-namespace KeelDock.Platform.DevLaneWindows
+namespace Dockwire.Platform.DevLaneWindows
 {
     public sealed class RunResult
     {
@@ -518,7 +518,7 @@ namespace KeelDock.Platform.DevLaneWindows
         {
             if (String.IsNullOrEmpty(profileName) || profileName.Length > 64)
                 throw new InvalidOperationException("cleanup_job_name");
-            return "Local\\KeelDock.DevLane." + profileName;
+            return "Local\\Dockwire.DevLane." + profileName;
         }
 
         private static void TerminateCleanupJob(string profileName)

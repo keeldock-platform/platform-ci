@@ -133,7 +133,7 @@ class Capture:
         self.records = []
         self.test_root = directory.parent.resolve() / (directory.name + "-test-root")
         self.test_root.mkdir(mode=0o700)
-        self.environment = {"KEELDOCK_POLICY_TEST_ROOT": str(self.test_root)}
+        self.environment = {"DOCKWIRE_POLICY_TEST_ROOT": str(self.test_root)}
         self.deadline = time.monotonic() + 105 * 60
 
     def run(self, argv, cwd, expected=0, timeout=120):
@@ -151,7 +151,7 @@ class Capture:
         self.records.append(record)
         with out.open("xb") as stdout, err.open("xb") as stderr:
             allowed = {"PATH", "CARGO_HOME", "CARGO_NET_OFFLINE", "PLAYWRIGHT_BROWSERS_PATH",
-                       "KEELDOCK_POLICY_TEST_ROOT", "ANDROID_SERIAL", "ANDROID_HOME",
+                       "DOCKWIRE_POLICY_TEST_ROOT", "ANDROID_SERIAL", "ANDROID_HOME",
                        "ANDROID_SDK_ROOT", "KD_CI_SIMULATOR_UDID",
                        "DESIGN_CONTRACT_EVIDENCE_ROOT", "DESIGN_CONTRACT_BASE_URL_OVERRIDE",
                        "DESIGN_CONTRACT_PLANS_REPOSITORY", "DESIGN_CONTRACT_CACHE_ROOT",
@@ -160,7 +160,7 @@ class Capture:
                        "KD_CI_NODE", "KD_CI_CARGO", "KD_CI_AST_GREP",
                        "KD_CI_PRIVATE_RUN_DIR", "KD_CI_GRAPH_AUDIT_REPORT"}
             assert set(self.environment) <= allowed
-            assert self.environment["KEELDOCK_POLICY_TEST_ROOT"] == str(self.test_root)
+            assert self.environment["DOCKWIRE_POLICY_TEST_ROOT"] == str(self.test_root)
             evidence = self.environment.get("DESIGN_CONTRACT_EVIDENCE_ROOT")
             assert not evidence or Path(evidence).resolve().is_relative_to(self.test_root.resolve())
             state_root = self.directory.parent.resolve()

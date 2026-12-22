@@ -79,7 +79,7 @@ class WindowsNativePreflightTests(unittest.TestCase):
 $sourcePath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{encoded_source_path}'))
 Add-Type -Path $sourcePath -ErrorAction Stop
 $flags = [System.Reflection.BindingFlags]::NonPublic -bor [System.Reflection.BindingFlags]::Static
-$method = [KeelDock.Platform.WindowsNativePreflight.Probe].GetMethod('BuildChildEnvironmentBlock', $flags)
+$method = [Dockwire.Platform.WindowsNativePreflight.Probe].GetMethod('BuildChildEnvironmentBlock', $flags)
 if ($null -eq $method) {{ exit 2 }}
 $local = 'C:\\Users\\Fixture\\AppData\\Local\\Packages\\KDN123\\AC'
 $current = 'C:\\Windows\\System32'
@@ -303,7 +303,7 @@ if (-not $rejected) {{ exit 6 }}
         command = f"""
 $sourcePath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{encoded_source_path}'))
 Add-Type -Path $sourcePath -ErrorAction Stop
-$type = [KeelDock.Platform.WindowsNativePreflight.Probe]
+$type = [Dockwire.Platform.WindowsNativePreflight.Probe]
 $flags = [System.Reflection.BindingFlags]::NonPublic -bor [System.Reflection.BindingFlags]::Static
 $setMethod = $type.GetMethod('RequireExportPolicySet', $flags)
 $zeroMethod = $type.GetMethod('RequireZeroExportPolicy', $flags)
@@ -512,7 +512,7 @@ try {{
 $sourcePath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{encoded_source_path}'))
 Add-Type -Path $sourcePath -ErrorAction Stop
 $typeFlags = [System.Reflection.BindingFlags]::NonPublic -bor [System.Reflection.BindingFlags]::Public
-$state = [KeelDock.Platform.WindowsNativePreflight.Probe].GetNestedType('State', $typeFlags)
+$state = [Dockwire.Platform.WindowsNativePreflight.Probe].GetNestedType('State', $typeFlags)
 if ($null -eq $state) {{ exit 2 }}
 $methodFlags = [System.Reflection.BindingFlags]::NonPublic -bor [System.Reflection.BindingFlags]::Static
 $method = $state.GetMethod('ShouldRetainDaclAce', $methodFlags)
@@ -553,7 +553,7 @@ if ([bool]$flagsMethod.Invoke($null, [object[]]@([byte]32))) {{ exit 13 }}
 $sourcePath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{encoded_source_path}'))
 Add-Type -Path $sourcePath -ErrorAction Stop
 $flags = [System.Reflection.BindingFlags]::NonPublic -bor [System.Reflection.BindingFlags]::Public
-$native = [KeelDock.Platform.WindowsNativePreflight.Probe].GetNestedType('Native', $flags)
+$native = [Dockwire.Platform.WindowsNativePreflight.Probe].GetNestedType('Native', $flags)
 if ($null -eq $native) {{ exit 2 }}
 $descriptor = $native.GetNestedType('SecurityDescriptor', $flags)
 if ($null -eq $descriptor) {{ exit 3 }}

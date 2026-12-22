@@ -1514,9 +1514,9 @@ class WorkflowPolicyTests(unittest.TestCase):
             "pull_request_target:",
             chr(47) + "Users/",
             "keeldock" + "-" + "core",
-            "keeldock" + "-" + "host-api",
-            "keeldock" + "-" + "host-mock",
-            "keeldock" + "-" + "host-conformance",
+            "dockwire" + "-" + "host-api",
+            "dockwire" + "-" + "host-mock",
+            "dockwire" + "-" + "host-conformance",
             "/usr/bin/python3",
         ):
             self.assertNotIn(forbidden, workflow)

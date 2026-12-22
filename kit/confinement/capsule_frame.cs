@@ -6,7 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace KeelDock.Platform.CapsuleFrame
+namespace Dockwire.Platform.CapsuleFrame
 {
     public static class RefusalCode
     {

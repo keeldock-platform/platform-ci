@@ -20,7 +20,7 @@ MAX_DYNAMIC_FIELDS = 64
 MAX_IDENTIFIER_LENGTH = 128
 MAX_VERSION_LENGTH = 64
 SAFE_INTEGER_MAX = 9007199254740991
-SIGNATURE_DOMAIN_PREFIX = "KeelDock/release/v1/"
+SIGNATURE_DOMAIN_PREFIX = "Dockwire/release/v1/"
 PROVENANCE_DOCUMENT_ROLE = "provenance"
 
 IDENTIFIER_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._:/+-]*"
@@ -186,7 +186,7 @@ EDGES_SCHEMA = _object(
 )
 RELEASE_SCHEMA = _object(
     {
-        "product": {"type": "string", "const": "keeldock"},
+        "product": {"type": "string", "const": "dockwire"},
         "channel": {
             "type": "string",
             "enum": ("dev", "uat", "prod"),

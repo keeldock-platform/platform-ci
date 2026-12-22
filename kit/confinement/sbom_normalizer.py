@@ -780,8 +780,8 @@ def merge_normalized(cargo, npm):
     edges = {}
     tools = {}
     normalizer_tool = {
-        "vendor": "KeelDock",
-        "name": "KeelDock CycloneDX normalizer",
+        "vendor": "Dockwire",
+        "name": "Dockwire CycloneDX normalizer",
         "version": str(NORMALIZER_VERSION),
     }
     tools[_canonical_bytes(normalizer_tool)] = normalizer_tool
@@ -810,7 +810,7 @@ def merge_normalized(cargo, npm):
     root = {
         "type": "application",
         "bom-ref": root_ref,
-        "name": "KeelDock release inventory",
+        "name": "Dockwire release inventory",
         "version": "1",
         "purl": root_ref,
     }

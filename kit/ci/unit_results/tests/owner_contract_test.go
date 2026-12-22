@@ -25,7 +25,7 @@ func TestUnitResultsCanonicalProtocol(t *testing.T) {
 		if json.Unmarshal(raw, &value) != nil || json.Unmarshal(raw, &result) != nil {
 			t.Fatal("result fixture invalid")
 		}
-		if schemas.Validate("urn:keeldock:kd-ci:result:1", value) != nil {
+		if schemas.Validate("urn:dockwire:kd-ci:result:1", value) != nil {
 			t.Fatal("result fixture disagrees with canonical schema")
 		}
 		if result.ValidateSemantics() != nil {

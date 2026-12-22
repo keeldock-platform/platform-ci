@@ -131,7 +131,7 @@ func TestL0ResultProtocolCompatibility(t *testing.T) {
 	if json.Unmarshal(data, &value) != nil || json.Unmarshal(data, &result) != nil {
 		t.Fatal("result fixture invalid")
 	}
-	if schemas.Validate("urn:keeldock:kd-ci:result:1", value) != nil {
+	if schemas.Validate("urn:dockwire:kd-ci:result:1", value) != nil {
 		t.Fatal("current result schema refused")
 	}
 	if result.ValidateSemantics() != nil || result.AdmissionEligible {
@@ -139,7 +139,7 @@ func TestL0ResultProtocolCompatibility(t *testing.T) {
 	}
 	for _, version := range []int{0, 2} {
 		value["schema_version"] = version
-		if schemas.Validate("urn:keeldock:kd-ci:result:1", value) == nil {
+		if schemas.Validate("urn:dockwire:kd-ci:result:1", value) == nil {
 			t.Fatal("unsupported result schema accepted")
 		}
 	}

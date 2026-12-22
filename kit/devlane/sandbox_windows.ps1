@@ -60,7 +60,7 @@ function Get-CleanupPathInfo([string]$Path) {
             throw
         }
         if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw }
-        [void][KeelDock.Platform.DevLaneWindows.Boundary]::AssertCleanupEntry(
+        [void][Dockwire.Platform.DevLaneWindows.Boundary]::AssertCleanupEntry(
             [string]$currentPath, [bool]$item.PSIsContainer)
     }
     return [pscustomobject]@{ Path = $fullPath; Item = $item }
@@ -120,14 +120,14 @@ try {
     if ($Mode -eq 'create') {
         if (Test-Path -LiteralPath $statePath) { throw }
         $profileName = 'KDDevLane' + [Guid]::NewGuid().ToString('N')
-        $sid = [KeelDock.Platform.DevLaneWindows.Boundary]::CreateProfile($profileName)
+        $sid = [Dockwire.Platform.DevLaneWindows.Boundary]::CreateProfile($profileName)
         $ruleName = 'KD-DevLane-' + $env:CI_RUN_ID
         try {
             $value = [ordered]@{ schema = 1; profile_name = $profileName; package_sid = $sid; firewall_rule = $ruleName; owned_roots = @(); acl_grants = @(); integrity_grants = @(); job_state = 'none' }
             $json = $value | ConvertTo-Json -Compress
             [IO.File]::WriteAllText($statePath, $json + "`n", [Text.UTF8Encoding]::new($false))
         } catch {
-            [void][KeelDock.Platform.DevLaneWindows.Boundary]::DeleteProfile($profileName)
+            [void][Dockwire.Platform.DevLaneWindows.Boundary]::DeleteProfile($profileName)
             throw
         }
         Write-Output 'windows_sandbox_profile=created appcontainer=lpac capabilities=empty'
@@ -141,7 +141,7 @@ try {
             @($state.owned_roots).Count -gt 128 -or
             $state.job_state -notin @('none', 'pending', 'terminated-empty')) { throw }
     if ($Mode -eq 'quiesce') {
-        [KeelDock.Platform.DevLaneWindows.Boundary]::AssertCleanupQuiescent(
+        [Dockwire.Platform.DevLaneWindows.Boundary]::AssertCleanupQuiescent(
             [string]$state.profile_name, [string]$state.package_sid, [string]$state.job_state)
         Write-Output 'windows_processes=terminated verified=empty'
         exit 0
@@ -150,7 +150,7 @@ try {
         $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
         if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw }
         if (Get-NetFirewallRule -Name $state.firewall_rule -ErrorAction SilentlyContinue) { throw }
-        New-NetFirewallRule -Name $state.firewall_rule -DisplayName $state.firewall_rule -Group 'KeelDock devlane' `
+        New-NetFirewallRule -Name $state.firewall_rule -DisplayName $state.firewall_rule -Group 'Dockwire devlane' `
             -Direction Outbound -Action Block -Enabled True -Profile Any -RemoteAddress Any -Package $state.package_sid | Out-Null
         $rules = @(Get-NetFirewallRule -Name $state.firewall_rule -ErrorAction Stop)
         if ($rules.Count -ne 1 -or -not $rules[0].Enabled -or $rules[0].Direction -ne 'Outbound' -or
@@ -260,7 +260,7 @@ try {
         $arguments = [string[]]@($request.arguments)
         $state.job_state = 'pending'
         Save-State
-        $result = [KeelDock.Platform.DevLaneWindows.Boundary]::Run(
+        $result = [Dockwire.Platform.DevLaneWindows.Boundary]::Run(
             [string]$state.profile_name, [string]$state.package_sid, [string]$request.executable,
             $arguments, [string]$request.working_directory, $environment, [int]$request.timeout_milliseconds, $internetClient)
         if ($result.Failure -eq 'process-start-failed') {
@@ -307,12 +307,12 @@ try {
             $ownedInfo = Get-CleanupPathInfo $ownedRoot
             if ($null -eq $ownedInfo -or -not $ownedInfo.Item.PSIsContainer) { throw }
         }
-        [KeelDock.Platform.DevLaneWindows.Boundary]::AssertCleanupQuiescent(
+        [Dockwire.Platform.DevLaneWindows.Boundary]::AssertCleanupQuiescent(
             [string]$state.profile_name, [string]$state.package_sid, [string]$state.job_state)
         Remove-NetFirewallRule -Name $state.firewall_rule -ErrorAction SilentlyContinue
         if (@(Get-NetFirewallRule -Name $state.firewall_rule -ErrorAction SilentlyContinue).Count -ne 0) { throw }
         function Clear-AppContainerStorage([string]$PackageSid, [string]$ProfileName) {
-            $actual = [IO.Path]::GetFullPath([KeelDock.Platform.DevLaneWindows.Boundary]::GetProfileFolderPath($PackageSid))
+            $actual = [IO.Path]::GetFullPath([Dockwire.Platform.DevLaneWindows.Boundary]::GetProfileFolderPath($PackageSid))
             $packages = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Packages'))
             $expected = [IO.Path]::GetFullPath((Join-Path (Join-Path $packages $ProfileName) 'AC'))
             if (-not [string]::Equals($actual, $expected, [StringComparison]::OrdinalIgnoreCase)) { throw }
@@ -330,7 +330,7 @@ try {
                 [IO.File]::WriteAllText($temporaryState, $json + "`n", [Text.UTF8Encoding]::new($false))
                 Move-Item -LiteralPath $temporaryState -Destination $statePath -Force
             }
-            $restorePrivilege = [KeelDock.Platform.DevLaneWindows.Boundary]::EnableCleanupRestorePrivilege()
+            $restorePrivilege = [Dockwire.Platform.DevLaneWindows.Boundary]::EnableCleanupRestorePrivilege()
             try {
                 $pending = [Collections.Generic.Stack[string]]::new()
                 $entries = [Collections.Generic.List[object]]::new()
@@ -395,7 +395,7 @@ try {
             Invoke-CleanupIcacls $pathInfo.Path @('/setintegritylevel', '(OI)(CI)M')
         }
         [void](Clear-AppContainerStorage ([string]$state.package_sid) ([string]$state.profile_name))
-        $deleteResult = [KeelDock.Platform.DevLaneWindows.Boundary]::DeleteProfile([string]$state.profile_name)
+        $deleteResult = [Dockwire.Platform.DevLaneWindows.Boundary]::DeleteProfile([string]$state.profile_name)
         if ($deleteResult -ne 'deleted') {
             $cleanupReason = [string]$deleteResult
             throw

@@ -696,7 +696,7 @@ class OfflineProjectionV2AcceptanceTests(unittest.TestCase):
     def test_projection_refuses_private_package_namespace_and_missing_constraints(self):
         request = self._request()
         request["manifest_constraints"]["candidate"] = self._constraint_envelope(
-            bundle.CORE_RUST_SOURCE_REVISION, "keeldock" + "-private", "^1", "d000001")
+            bundle.CORE_RUST_SOURCE_REVISION, "dockwire" + "-private", "^1", "d000001")
         with self.assertRaisesRegex(bundle.Refusal, "projection-constraint-row"):
             project.build_projection(request)
         request = self._request()

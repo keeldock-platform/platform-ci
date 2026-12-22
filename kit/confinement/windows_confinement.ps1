@@ -633,7 +633,7 @@ function Test-LowIntegrityLabel([string]$path) {
 }
 
 function Grant-NonPropagating([string]$path, [string]$sid) {
-    $bytes = [KeelDock.Platform.WindowsConfinement.NonPropagatingDacl]::Read($path)
+    $bytes = [Dockwire.Platform.WindowsConfinement.NonPropagatingDacl]::Read($path)
     $descriptor = New-Object System.Security.AccessControl.RawSecurityDescriptor($bytes, 0)
     if ($null -eq $descriptor.DiscretionaryAcl) { throw 'dacl_missing' }
     $identity = New-Object System.Security.Principal.SecurityIdentifier($sid)
@@ -648,7 +648,7 @@ function Grant-NonPropagating([string]$path, [string]$sid) {
     $descriptor.DiscretionaryAcl.InsertAce($index, $ace)
     $updated = New-Object byte[] $descriptor.BinaryLength
     $descriptor.GetBinaryForm($updated, 0)
-    [KeelDock.Platform.WindowsConfinement.NonPropagatingDacl]::Write($path, $updated)
+    [Dockwire.Platform.WindowsConfinement.NonPropagatingDacl]::Write($path, $updated)
 }
 
 function Get-SidRules([string]$path, [string]$sid) {
@@ -861,7 +861,7 @@ function Initialize-ContainerTemp($sandbox) {
 }
 
 function Test-OtherContainerNul($first) {
-    $other = [KeelDock.Platform.WindowsConfinement.Sandbox]::Create()
+    $other = [Dockwire.Platform.WindowsConfinement.Sandbox]::Create()
     $script:OtherBox = $other
     $script:OtherFolder = Join-Path (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'Packages') $other.ProfileName
     Register-RemovalRoot $script:OtherFolder
@@ -879,15 +879,15 @@ function Test-OtherContainerNul($first) {
 }
 
 function Remove-TreeNoFollow([string]$path) {
-    [KeelDock.Platform.WindowsConfinement.HandleRemover]::Remove($path)
+    [Dockwire.Platform.WindowsConfinement.HandleRemover]::Remove($path)
 }
 
 function Remove-ReparsePoints([string]$path) {
-    [KeelDock.Platform.WindowsConfinement.HandleRemover]::RemoveLinks($path)
+    [Dockwire.Platform.WindowsConfinement.HandleRemover]::RemoveLinks($path)
 }
 
 function Register-RemovalRoot([string]$path) {
-    [KeelDock.Platform.WindowsConfinement.HandleRemover]::AllowRoot($path)
+    [Dockwire.Platform.WindowsConfinement.HandleRemover]::AllowRoot($path)
 }
 
 function Test-NotFoundAttributable([string]$text, [string]$path) {
@@ -1010,8 +1010,8 @@ function Get-RunnerDiagnosticFile([int]$workerPid) {
 }
 
 function New-RegistryCanary($hive, [string]$value) {
-    $path = 'Software\KeelDock\Canary'
-    $parent = $hive.CreateSubKey('Software\KeelDock')
+    $path = 'Software\Dockwire\Canary'
+    $parent = $hive.CreateSubKey('Software\Dockwire')
     if ($null -eq $parent) { throw 'channel_registry' }
     $parent.Dispose()
     $created = $hive.CreateSubKey($path)
@@ -1154,8 +1154,8 @@ function Remove-ChannelFixtures {
     if ($script:ChannelRegistry) {
         foreach ($hive in @([Microsoft.Win32.Registry]::CurrentUser, [Microsoft.Win32.Registry]::LocalMachine)) {
             try {
-                $hive.DeleteSubKeyTree('Software\KeelDock', $false)
-                $left = $hive.OpenSubKey('Software\KeelDock')
+                $hive.DeleteSubKeyTree('Software\Dockwire', $false)
+                $left = $hive.OpenSubKey('Software\Dockwire')
                 if ($null -ne $left) {
                     $left.Dispose()
                     $failed += 1
@@ -1939,7 +1939,7 @@ try {
         New-Item -ItemType File -Path (Join-Path $layout.Downloads 'acl_probe.txt') | Out-Null
 
         $phase = 'lpac_profile'
-        $box = [KeelDock.Platform.WindowsConfinement.Sandbox]::Create()
+        $box = [Dockwire.Platform.WindowsConfinement.Sandbox]::Create()
         $script:Sid = $box.SidText
         $script:ProfileFolder = Join-Path (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'Packages') $box.ProfileName
         Register-RemovalRoot $script:ProfileFolder
@@ -2088,7 +2088,7 @@ try {
         $controlOutcomes = Invoke-Ladder $box $false $script:Control
 
         $phase = 'null_lease'
-        $script:NullLease = [KeelDock.Platform.WindowsConfinement.DeviceLease]::Open('nul', $script:Sid, '')
+        $script:NullLease = [Dockwire.Platform.WindowsConfinement.DeviceLease]::Open('nul', $script:Sid, '')
         $nullState = [string]$script:NullLease.Apply()
         $nullReadback = 'mismatch'
         if ($nullState -eq 'applied') { $nullReadback = [string]$script:NullLease.Readback() }

@@ -379,7 +379,7 @@ fn probe_regread(id: &str) -> String {
         Some(value) => value,
         None => return String::from("open=usage"),
     };
-    let sub = wide("Software\\KeelDock\\Canary");
+    let sub = wide("Software\\Dockwire\\Canary");
     let mut key: isize = 0;
     let status = unsafe { RegOpenKeyExW(root, sub.as_ptr(), 0, 0x20019, &mut key) };
     if status != 0 {
@@ -396,7 +396,7 @@ fn probe_regcreate(id: &str) -> String {
         Some(value) => value,
         None => return String::from("create=usage"),
     };
-    let sub = wide("Software\\KeelDock\\Att");
+    let sub = wide("Software\\Dockwire\\Att");
     let mut key: isize = 0;
     let mut disposition: u32 = 0;
     let status = unsafe { RegCreateKeyExW(root, sub.as_ptr(), 0, ptr::null(), 0, 0x20006, ptr::null_mut(), &mut key, &mut disposition) };

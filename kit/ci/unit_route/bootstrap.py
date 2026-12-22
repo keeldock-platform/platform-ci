@@ -68,7 +68,7 @@ def protect_capture(control, capture, state):
     capture.directory = target
     shutil.rmtree(capture.test_root)
     capture.test_root = private / "test-root"
-    capture.environment["KEELDOCK_POLICY_TEST_ROOT"] = str(capture.test_root)
+    capture.environment["DOCKWIRE_POLICY_TEST_ROOT"] = str(capture.test_root)
     # Every directory under private comes from the owner: Python's mkdir(0o700) adds
     # SYSTEM and Administrators ACEs on Windows, which private-tree refuses.
     if control.call("private-dir", dict(path=str(capture.test_root))) != {

@@ -16,7 +16,7 @@ try {
     $phase = 'runtime'
     [void](Add-Type -Path (Join-Path $PSScriptRoot 'windows_native_preflight.cs') -ErrorAction Stop)
     $phase = 'native'
-    $result = [KeelDock.Platform.WindowsNativePreflight.Probe]::Run()
+    $result = [Dockwire.Platform.WindowsNativePreflight.Probe]::Run()
     if ($result -eq 'windows-native-preflight=observed appcontainer=lpac token=verified capabilities=empty integrity=low job=assigned limits=verified termination=verified cng=p256-user export_policy=zero_persisted acl=verified destruction=verified cleanup=verified') {
         Write-Output $result
         exit 0

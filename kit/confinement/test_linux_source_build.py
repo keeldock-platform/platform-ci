@@ -297,15 +297,15 @@ class LinuxSourceBuildTests(unittest.TestCase):
     def test_source_reader_verifier_binds_core_branches_and_pr_refs_before_api_access(self):
         core = linux_source_build.RUST_CACHE_CORE_REPOSITORY
         source_sha = "a" * 40
-        repo = {"id": 123, "private": True, "full_name": "KeelDock/private-source"}
+        repo = {"id": 123, "private": True, "full_name": "Dockwire/private-source"}
         installation = {
-            "repositories": [{"id": 123, "full_name": "KeelDock/private-source"}],
+            "repositories": [{"id": 123, "full_name": "Dockwire/private-source"}],
             "total_count": 1,
         }
         base = {
             "SOURCE_READER_TOKEN": _SOURCE_TOKEN,
             "SOURCE_REPOSITORY_ID": "123",
-            "SOURCE_REPOSITORY_OWNER": "KeelDock",
+            "SOURCE_REPOSITORY_OWNER": "Dockwire",
             "SOURCE_REPOSITORY_NAME": "private-source",
             "REQUESTED_SOURCE_SHA": source_sha,
             "CI_REPOSITORY": core,
@@ -2516,7 +2516,7 @@ class LinuxSourceBuildTests(unittest.TestCase):
         bootstrap = linux_source_build.cargo_lock_bootstrap
         contract_members = sorted(bootstrap.CONTRACT_MEMBERS)
         contract_listing = "".join('    "' + member + '",\n' for member in contract_members)
-        host_mock_package = "keeldock" + "-host-mock"
+        host_mock_package = "dockwire" + "-host-mock"
         contract_root = (
             "[workspace]\nmembers = [\n" + contract_listing + "]\n\n"
             '[workspace.package]\nversion = "0.1.0"\nedition = "2024"\n\n'
@@ -2526,8 +2526,8 @@ class LinuxSourceBuildTests(unittest.TestCase):
         )
         self._write_runtime_gate_fixture_file(root, "Cargo.toml", contract_root)
         host_api_package = bootstrap.HOST_API_POLICY_API_PACKAGE
-        host_conformance_package = "keeldock" + "-host-conformance"
-        kernel_i18n_package = "keeldock" + "-kernel-i18n"
+        host_conformance_package = "dockwire" + "-host-conformance"
+        kernel_i18n_package = "dockwire" + "-kernel-i18n"
         contract_dependencies = {
             host_api_package: (),
             host_mock_package: (host_api_package,),
@@ -3046,12 +3046,12 @@ class LinuxSourceBuildTests(unittest.TestCase):
     @unittest.skipUnless(hasattr(os, "memfd_create"), "the verifier key descriptor uses memfd_create, which only Linux provides")
     def test_verifier_mints_only_for_the_bound_installation_and_repository(self):
         token = "g" * 40
-        identity = {"owner": "KeelDock", "name": "private-source", "repository_id": "41"}
+        identity = {"owner": "Dockwire", "name": "private-source", "repository_id": "41"}
         env = {
             "SOURCE_READER_CLIENT_ID": "Iv1.abc123", "SOURCE_READER_INSTALLATION_ID": "19",
             "SOURCE_READER_PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\n" + _FIXTURE_BODY + "\n-----END PRIVATE KEY-----\n",
         }
-        installation = {"id": 19, "account": {"login": "keeldock"}}
+        installation = {"id": 19, "account": {"login": "dockwire"}}
         issued = {"token": token, "permissions": {"contents": "read", "metadata": "read"}}
         repositories = {"total_count": 1, "repositories": [{"id": 41, "name": "private-source"}]}
         with patch.object(linux_source_build, "_source_inputs", return_value=identity), patch.object(
@@ -3119,13 +3119,13 @@ class LinuxSourceBuildTests(unittest.TestCase):
     @unittest.skipUnless(hasattr(os, "memfd_create"), "the verifier key descriptor uses memfd_create, which only Linux provides")
     def test_verifier_masks_a_long_token_with_dashes_and_dots_before_its_first_use(self):
         token = "v2.ab-cd." + "ef-gh.ij" * 30 + "%0A"
-        identity = {"owner": "KeelDock", "name": "private-source", "repository_id": "41"}
+        identity = {"owner": "Dockwire", "name": "private-source", "repository_id": "41"}
         env = {
             "SOURCE_READER_CLIENT_ID": "Iv1.abc123", "SOURCE_READER_INSTALLATION_ID": "19",
             "SOURCE_READER_PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\n" + _FIXTURE_BODY + "\n-----END PRIVATE KEY-----\n",
         }
         responses = [
-            (200, {"id": 19, "account": {"login": "keeldock"}}),
+            (200, {"id": 19, "account": {"login": "dockwire"}}),
             (201, {"token": token, "permissions": {"contents": "read", "metadata": "read"}}),
             (200, {"total_count": 1, "repositories": [{"id": 41, "name": "private-source"}]}),
         ]
@@ -3154,7 +3154,7 @@ class LinuxSourceBuildTests(unittest.TestCase):
         output.assert_called_once_with(env, {"token": token, "installation_id": "19"})
 
     def run_refused_mint(self, replies, expected=linux_source_build.SourceBuildRefusal):
-        identity = {"owner": "KeelDock", "name": "private-source", "repository_id": "41"}
+        identity = {"owner": "Dockwire", "name": "private-source", "repository_id": "41"}
         env = {
             "SOURCE_READER_CLIENT_ID": "Iv1.abc123", "SOURCE_READER_INSTALLATION_ID": "19",
             "SOURCE_READER_PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\n" + _FIXTURE_BODY + "\n-----END PRIVATE KEY-----\n",
@@ -3182,7 +3182,7 @@ class LinuxSourceBuildTests(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "memfd_create"), "the verifier key descriptor uses memfd_create, which only Linux provides")
     def test_an_unsafe_issued_token_is_refused_with_a_token_free_shape_line_and_revoked_when_header_safe(self):
-        installation = (200, {"id": 19, "account": {"login": "keeldock"}})
+        installation = (200, {"id": 19, "account": {"login": "dockwire"}})
         permissions = {"contents": "read", "metadata": "read"}
         stage = "linux-verifier-token-diag stage=issue"
         cases = (
@@ -3270,7 +3270,7 @@ class LinuxSourceBuildTests(unittest.TestCase):
     @unittest.skipUnless(hasattr(os, "memfd_create"), "the verifier key descriptor uses memfd_create, which only Linux provides")
     def test_a_refusal_after_the_token_was_issued_makes_a_best_effort_delete_and_never_logs_the_token(self):
         token = "ghs_" + "ab-cd.ef" * 5
-        installation = (200, {"id": 19, "account": {"login": "keeldock"}})
+        installation = (200, {"id": 19, "account": {"login": "dockwire"}})
         good = (201, {"token": token, "permissions": {"contents": "read", "metadata": "read"}})
         bad_permissions = (201, {"token": token, "permissions": {"contents": "write"}})
         one_repository = (200, {"total_count": 1, "repositories": [{"id": 41, "name": "private-source"}]})
@@ -3304,7 +3304,7 @@ class LinuxSourceBuildTests(unittest.TestCase):
     @unittest.skipUnless(hasattr(os, "memfd_create"), "the verifier key descriptor uses memfd_create, which only Linux provides")
     def test_any_exception_from_the_repositories_request_deletes_the_issued_token_and_is_re_raised_unchanged(self):
         token = "ghs_" + "ab-cd.ef" * 5
-        installation = (200, {"id": 19, "account": {"login": "keeldock"}})
+        installation = (200, {"id": 19, "account": {"login": "dockwire"}})
         good = (201, {"token": token, "permissions": {"contents": "read", "metadata": "read"}})
         mask = linux_source_build._mask_line(token)
         for name, error in (
@@ -3432,7 +3432,7 @@ class LinuxSourceBuildTests(unittest.TestCase):
                 signed = types.SimpleNamespace(returncode=1, stdout=b"", stderr=text)
                 self.assertEqual(linux_source_build._sign_failure_stage(signed), stage)
         self.assertEqual(linux_source_build._sign_failure_stage(types.SimpleNamespace(returncode=1, stdout=b"")), "sign_exec")
-        identity = {"owner": "KeelDock", "name": "private-source", "repository_id": "41"}
+        identity = {"owner": "Dockwire", "name": "private-source", "repository_id": "41"}
         key = "-----BEGIN PRIVATE KEY-----\n" + _FIXTURE_BODY + "\n-----END PRIVATE KEY-----\n"
         env = {
             "SOURCE_READER_CLIENT_ID": "Iv1.abc123", "SOURCE_READER_INSTALLATION_ID": "19",

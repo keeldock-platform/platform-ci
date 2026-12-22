@@ -53,28 +53,28 @@ CONTRACT_WAVE_70A_MEMBERS = CONTRACT_BASE_MEMBERS | frozenset((CONTRACT_XTASK_ME
 CONTRACT_WAVE_70B_MEMBERS = CONTRACT_WAVE_70A_MEMBERS | frozenset((CONTRACT_DEMO_MEMBER,))
 CONTRACT_MEMBERS = CONTRACT_BASE_MEMBERS
 CONTRACT_PACKAGE_NAMES = {
-    "crates/host/api": "keeldock" + "-host-api",
-    "crates/host/mock": "keeldock" + "-host-mock",
-    "crates/host/conformance": "keeldock" + "-host-conformance",
-    "crates/kernel/i18n": "keeldock" + "-kernel-i18n",
+    "crates/host/api": "dockwire" + "-host-api",
+    "crates/host/mock": "dockwire" + "-host-mock",
+    "crates/host/conformance": "dockwire" + "-host-conformance",
+    "crates/kernel/i18n": "dockwire" + "-kernel-i18n",
 }
 CONTRACT_ROOT_DEPENDENCIES = {
-    "keeldock" + "-host-api": {"path": "crates/host/api"},
-    "keeldock" + "-host-mock": {"path": "crates/host/mock"},
+    "dockwire" + "-host-api": {"path": "crates/host/api"},
+    "dockwire" + "-host-mock": {"path": "crates/host/mock"},
 }
 CONTRACT_MEMBER_DEPENDENCIES = {
     "crates/host/api": {},
     "crates/host/mock": {
-        "dependencies": {"keeldock" + "-host-api": {"workspace": True}},
+        "dependencies": {"dockwire" + "-host-api": {"workspace": True}},
     },
     "crates/host/conformance": {
-        "dependencies": {"keeldock" + "-host-api": {"workspace": True}},
-        "dev-dependencies": {"keeldock" + "-host-mock": {"workspace": True}},
+        "dependencies": {"dockwire" + "-host-api": {"workspace": True}},
+        "dev-dependencies": {"dockwire" + "-host-mock": {"workspace": True}},
     },
     "crates/kernel/i18n": {"dependencies": {}},
 }
 CONTRACT_API_MANIFEST_PATH = "crates/host/api/Cargo.toml"
-HOST_API_POLICY_API_PACKAGE = "keeldock" + "-host-api"
+HOST_API_POLICY_API_PACKAGE = "dockwire" + "-host-api"
 HOST_API_POLICY_API_PATH = "../crates/host/api"
 HOST_API_POLICY_API_VERSION = "=0.2.0"
 HOST_API_POLICY_API_WORKSPACE_SPEC = {
@@ -578,9 +578,9 @@ def _check_contract_dependency_policy(documents):
         _manifest_refuse()
     expected_names = dict(CONTRACT_PACKAGE_NAMES)
     if members >= CONTRACT_WAVE_70A_MEMBERS:
-        expected_names[CONTRACT_XTASK_MEMBER] = "keeldock" + "-" + "xtask"
+        expected_names[CONTRACT_XTASK_MEMBER] = "dockwire" + "-" + "xtask"
     if members == CONTRACT_WAVE_70B_MEMBERS:
-        expected_names[CONTRACT_DEMO_MEMBER] = "keeldock" + "-" + "demo-tool"
+        expected_names[CONTRACT_DEMO_MEMBER] = "dockwire" + "-" + "demo-tool"
     if set(documents) != {"Cargo.toml"} | {member + "/Cargo.toml" for member in members}:
         _manifest_refuse()
     for member, expected_name in expected_names.items():

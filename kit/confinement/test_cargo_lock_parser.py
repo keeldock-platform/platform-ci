@@ -5,7 +5,7 @@ import cargo_lock_parser as subject
 
 
 CHECKSUM = "a" * 64
-INTERNAL_PREFIX = "keeldock" + "-"
+INTERNAL_PREFIX = "dockwire" + "-"
 LOCK_BYTES = (
     'version = 4\n\n'
     '[[package]]\n'
@@ -73,7 +73,7 @@ class CargoLockParserTests(unittest.TestCase):
         internal_name = LOCK_BYTES.replace(
             b'name = "serde"', ('name = "' + INTERNAL_PREFIX + 'private"').encode("ascii"),
         )
-        internal_underscore = LOCK_BYTES.replace(b'name = "serde"', b'name = "KeelDock_private"')
+        internal_underscore = LOCK_BYTES.replace(b'name = "serde"', b'name = "Dockwire_private"')
         duplicate = LOCK_BYTES + LOCK_BYTES[LOCK_BYTES.index(b"[[package]]"):]
         bad_checksum = LOCK_BYTES.replace(CHECKSUM.encode(), b"z" * 64)
         for lock_bytes in (
@@ -176,5 +176,5 @@ class CargoLockParserTests(unittest.TestCase):
 
     def test_registry_dependency_underscore_internal_name_refused(self):
         for source in (subject.REGISTRY_SOURCE, subject.SPARSE_REGISTRY_SOURCE):
-            edge = "KeelDock_private 1.0.1 (" + source + ")"
+            edge = "Dockwire_private 1.0.1 (" + source + ")"
             _assert_refused(self, lambda: subject._dependency_record(edge), "cargo_lock_invalid")

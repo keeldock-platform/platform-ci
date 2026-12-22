@@ -67,7 +67,7 @@ CONTRACT_EXCLUDE = (
     "crates/host/mcp", "crates/host/mcp-host", "crates/host/mcp-shim", "crates/host/settings-schema",
     "crates/services", "crates/apps", "apps",
 )
-PRIVATE_PREFIX = "keeldock" + "-"
+PRIVATE_PREFIX = "dockwire" + "-"
 
 
 def _contract_root(exclude=CONTRACT_EXCLUDE):
@@ -118,19 +118,19 @@ def _contract_manifests(root=None):
     return {
         "Cargo.toml": (_contract_root() if root is None else root).encode("utf-8"),
         "crates/host/api/Cargo.toml": _contract_member(
-            "host-api", "KeelDock L1 host API: the stable contract between the host and its tools.",
+            "host-api", "Dockwire L1 host API: the stable contract between the host and its tools.",
             first_batch,
         ).encode("utf-8"),
         "crates/host/mock/Cargo.toml": _contract_member(
-            "host-mock", "KeelDock mock host: an honest in-memory host for tool contract tests.", host_api,
+            "host-mock", "Dockwire mock host: an honest in-memory host for tool contract tests.", host_api,
         ).encode("utf-8"),
         "crates/host/conformance/Cargo.toml": _contract_member(
-            "host-conformance", "KeelDock conformance suite written against the host API traits.",
+            "host-conformance", "Dockwire conformance suite written against the host API traits.",
             host_api, host_mock,
         ).encode("utf-8"),
         "crates/kernel/i18n/Cargo.toml": _contract_member(
             "kernel-i18n",
-            "KeelDock shared kernel contract for localized message keys, patterns and catalogues.",
+            "Dockwire shared kernel contract for localized message keys, patterns and catalogues.",
         ).encode("utf-8"),
     }
 
@@ -1107,7 +1107,7 @@ class ContractWorkspaceUnchangedTests(BootstrapTestCase):
         members = subject.CONTRACT_WAVE_70B_MEMBERS
         manifests = _contract_manifests(root)
         manifests[subject.CONTRACT_XTASK_MEMBER + "/Cargo.toml"] = _contract_member(
-            "xtask", "KeelDock workspace task runner.",
+            "xtask", "Dockwire workspace task runner.",
             PRIVATE_PREFIX + 'host-api = { path = "../../crates/host/api" }\n',
         ).encode("utf-8")
         manifests[subject.CONTRACT_DEMO_MEMBER + "/Cargo.toml"] = _contract_member(
@@ -1117,19 +1117,19 @@ class ContractWorkspaceUnchangedTests(BootstrapTestCase):
         names = subject.check_manifests(manifests, members)
         identities = subject.manifest_package_identities(manifests)
         rules = subject.manifest_dependency_rules(manifests)
-        self.assertIn("keeldock" + "-xtask", names)
-        self.assertIn("keeldock" + "-demo-tool", names)
-        self.assertIn(("keeldock" + "-host-api", "0.2.0"), identities)
+        self.assertIn("dockwire" + "-xtask", names)
+        self.assertIn("dockwire" + "-demo-tool", names)
+        self.assertIn(("dockwire" + "-host-api", "0.2.0"), identities)
 
         registry_source = cargo.REGISTRY_SOURCE
         local_dependencies = {
-            "keeldock" + "-host-mock": ("keeldock" + "-host-api 0.2.0",),
-            "keeldock" + "-host-conformance": (
-                "keeldock" + "-host-api 0.2.0", "keeldock" + "-host-mock 0.2.0",
+            "dockwire" + "-host-mock": ("dockwire" + "-host-api 0.2.0",),
+            "dockwire" + "-host-conformance": (
+                "dockwire" + "-host-api 0.2.0", "dockwire" + "-host-mock 0.2.0",
             ),
-            "keeldock" + "-xtask": ("keeldock" + "-host-api 0.2.0",),
-            "keeldock" + "-demo-tool": ("keeldock" + "-host-api 0.2.0",),
-            "keeldock" + "-host-api": (
+            "dockwire" + "-xtask": ("dockwire" + "-host-api 0.2.0",),
+            "dockwire" + "-demo-tool": ("dockwire" + "-host-api 0.2.0",),
+            "dockwire" + "-host-api": (
                 "schemars 1.2.3 (" + registry_source + ")",
                 "serde 1.0.229 (" + registry_source + ")",
                 "serde_json 1.0.154 (" + registry_source + ")",

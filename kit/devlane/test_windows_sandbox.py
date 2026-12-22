@@ -493,7 +493,7 @@ class WindowsSandboxValidationTests(unittest.TestCase):
         self.assertIn("if (!firstQuery && timer.ElapsedMilliseconds > timeoutMilliseconds) return false;", wait_empty)
         self.assertIn("if (Marshal.ReadInt32(buffer, 4) == 0) return true;", wait_empty)
         self.assertIn('result.Job += " terminated=confirmed empty=confirmed"', native)
-        self.assertIn('"Local\\\\KeelDock.DevLane."', native)
+        self.assertIn('"Local\\\\Dockwire.DevLane."', native)
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary) / "sandbox.json"
             state.write_text(json.dumps({
@@ -546,10 +546,10 @@ class WindowsSandboxValidationTests(unittest.TestCase):
         command = (
             "$ErrorActionPreference='Stop'; "
             "Add-Type -Path $env:DEVLANE_NATIVE_CS; "
-            "$process = [KeelDock.Platform.DevLaneWindows.Boundary]::RunCleanupProcessHandleFixture(); "
+            "$process = [Dockwire.Platform.DevLaneWindows.Boundary]::RunCleanupProcessHandleFixture(); "
             "if ($process -notmatch 'wait-failed=refused inaccessible=refused unreaped=refused terminated=reaped') { throw 'native-process-lifecycle-incomplete' }; "
             "$process; "
-            "[KeelDock.Platform.DevLaneWindows.Boundary]::RunNamedCleanupJobLifecycleFixture("
+            "[Dockwire.Platform.DevLaneWindows.Boundary]::RunNamedCleanupJobLifecycleFixture("
             "$env:DEVLANE_FIXTURE_NAME, $env:DEVLANE_FIXTURE_SID)"
         )
         environment = os.environ.copy()
@@ -575,7 +575,7 @@ class WindowsSandboxValidationTests(unittest.TestCase):
         command = (
             "$ErrorActionPreference='Stop'; "
             "Add-Type -Path $env:DEVLANE_NATIVE_CS; "
-            "[KeelDock.Platform.DevLaneWindows.Boundary]::RunCleanupProcessHandleFixture()"
+            "[Dockwire.Platform.DevLaneWindows.Boundary]::RunCleanupProcessHandleFixture()"
         )
         environment = os.environ.copy()
         environment["DEVLANE_NATIVE_CS"] = str(native)

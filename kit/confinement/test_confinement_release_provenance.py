@@ -84,7 +84,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
                 "digest": digest("comparison"),
             },
         }
-        self.release = {"product": "keeldock", "channel": "uat", "version": "4.7.0"}
+        self.release = {"product": "dockwire", "channel": "uat", "version": "4.7.0"}
         self.expected_context = copy.deepcopy({
             "release": self.release,
             "buildInputManifestSha256": digest("build-input-manifest"),
@@ -96,7 +96,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
         self.statement = self.make_statement()
         self.statement_bytes = encode_canonical_json(self.statement)
         self.expected_message = (
-            b"KeelDock/release/v1/provenance\x00"
+            b"Dockwire/release/v1/provenance\x00"
             + b'{"key_id":"release-key-test","payload":'
             + self.statement_bytes
             + b',"role":"provenance","schema":1}'
@@ -176,7 +176,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
 
     def test_refuses_signature_from_manifest_domain(self):
         manifest_message = (
-            b"KeelDock/release/v1/manifest\x00"
+            b"Dockwire/release/v1/manifest\x00"
             + b'{"key_id":"release-key-test","payload":'
             + self.statement_bytes
             + b',"role":"manifest","schema":1}'

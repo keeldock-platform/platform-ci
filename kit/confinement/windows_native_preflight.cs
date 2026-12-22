@@ -4,7 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace KeelDock.Platform.WindowsNativePreflight
+namespace Dockwire.Platform.WindowsNativePreflight
 {
     public static class Probe
     {

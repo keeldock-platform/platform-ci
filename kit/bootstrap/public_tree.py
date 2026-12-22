@@ -928,7 +928,7 @@ PINNED_RUST_TEST_ATTRIBUTE_FILES = frozenset((
 _RUST_HASH = chr(35)
 _RUST_TEST_ATTRIBUTES = frozenset((_RUST_HASH + "[cfg(test)]", _RUST_HASH + "[test]"))
 PINNED_DEPENDENCY_CHECKS_PATH = ".github/workflows/core-dependency-checks.yml"
-PRIVATE_REPOSITORY_PREFIX = "keeldock" + "-"
+PRIVATE_REPOSITORY_PREFIX = "dockwire" + "-"
 PUBLIC_REPOSITORY_PREFIX = "keeldock" + "-" + "platform"
 PRIVATE_PATH_MARKERS = (
     "agents" + "-work",
@@ -1068,7 +1068,7 @@ def inspect_text(text, pool, relative_path=None):
         dependency_checks_repository_exception or fixture_registry_exception or rust_tooling_exception
     ):
         raise PublicTreeError("repository-url-present")
-    allowed_prefixes = ("keeldock" + "-" + pool, PUBLIC_REPOSITORY_PREFIX)
+    allowed_prefixes = ("dockwire" + "-" + pool, PUBLIC_REPOSITORY_PREFIX)
     without_public_names = lowered
     for public_prefix in allowed_prefixes:
         without_public_names = without_public_names.replace(public_prefix, "")

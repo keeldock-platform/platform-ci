@@ -1,4 +1,4 @@
-"""Fixed, offline macOS validation for the reviewed KeelDock core contract."""
+"""Fixed, offline macOS validation for the reviewed Dockwire core contract."""
 
 import hashlib
 import importlib.util
