@@ -158,7 +158,7 @@ def repeat(program):
     return "cd %s && %s" % (folder, shlex.join(command))
 
 
-def page(records, jobs):
+def page(records, jobs, public_log=""):
     lines, grouped = [], {}
     for record in records:
         key = "%s part %s of %s" % (record.get("system"), record.get("part"), record.get("of"))
@@ -173,7 +173,9 @@ def page(records, jobs):
         errors = [(r, e) for r in parts for e in r["errors"]]
         ended = any(r["stage"] == "report" for r in parts)
         passed = sum(1 for r in results.values() if r["status"] == "passed")
-        state = "all passed" if ended and not errors else "%d problems" % len(errors) if errors else "not finished"
+        state = ("all passed" if ended and names and results and not errors and all(
+            r["status"] in ("passed", "excluded") for r in results.values()) else
+            "%d problems" % len(errors) if errors else "incomplete evidence" if ended else "not finished")
         lines.append("== %s: %s (%d programs passed)" % (key, state, passed))
         for record, error in errors:
             program = names.get(error["id"])
@@ -199,7 +201,12 @@ def page(records, jobs):
             if job["conclusion"] == "cancelled":
                 lines.append("== %s: cancelled without evidence" % job["name"])
             else:
-                lines.append("== %s: RUNNER-LOST or failed before anything was sealed [MACHINE]" % job["name"])
+                setup = any("kit/app/setup@" in step for step in bad)
+                text = "SETUP-TOOLCHAIN: preparation failed before source acquisition" if setup else "RUNNER-LOST or failed before anything was sealed"
+                relevant = [line for line in public_log.splitlines() if line.startswith(job["name"] + "\t")]
+                if setup and any("127.0.0.1" in line and "404" in line and "nonexistent rust version" in line for line in relevant):
+                    text += "; local mirror /dist manifest unavailable, followed by legacy archive fallback HTTP 404"
+                lines.append("== %s: %s [MACHINE]" % (job["name"], text))
         lines.append("== %s ended as %s; failed steps: %s; open log: %s" % (
             job["name"], job["conclusion"], ", ".join(bad) or "none", job.get("html_url", "")))
     return "\n".join(lines) or "nothing to show yet"
@@ -277,7 +284,13 @@ def main(argv=None):
         sealed = folder / "sealed"
         print("run %s" % run)
     records, broken = open_parts(sealed, folder / "opened", args.key)
-    print(page(records, jobs))
+    public_log = ""
+    if not args.local:
+        try:
+            public_log = gh("run", "view", run, "-R", args.repo, "--log")
+        except subprocess.CalledProcessError:
+            pass
+    print(page(records, jobs, public_log))
     for name in broken:
         print("could not open " + name)
     if not args.local:

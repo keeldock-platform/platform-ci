@@ -47,10 +47,12 @@ def install(system):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         local = "http://127.0.0.1:%d/" % server.server_port
+        distribution = root / "dist"
+        distribution.mkdir()
         try:
             for version, digest in PINS.items():
                 name = "channel-rust-" + version + ".toml"
-                manifest = root / name
+                manifest = distribution / name
                 checked(DIST + name, digest, manifest)
                 raw = manifest.read_text()
                 data = tomllib.loads(raw)
@@ -63,11 +65,11 @@ def install(system):
                     relative = url[len(DIST):]
                     if ".." in Path(relative).parts or urllib.parse.urlsplit(url).query:
                         raise ValueError("invalid component URL")
-                    checked(url, item["xz_hash"], root / relative)
+                    checked(url, item["xz_hash"], distribution / relative)
                 # Only verified bytes determine the rewritten local manifest and its checksum.
-                payload = raw.replace(DIST, local).encode()
+                payload = raw.replace(DIST, local + "dist/").encode()
                 manifest.write_bytes(payload)
-                (root / (name + ".sha256")).write_text(hashlib.sha256(payload).hexdigest() + "  " + name)
+                (distribution / (name + ".sha256")).write_text(hashlib.sha256(payload).hexdigest() + "  " + name)
                 env = dict(os.environ, RUSTUP_DIST_SERVER=local.rstrip("/"), RUSTUP_AUTO_INSTALL="0")
                 subprocess.run(["rustup", "toolchain", "install", version, "--profile", "minimal", "--no-self-update",
                                 "--target", ",".join(targets)], env=env, check=True)
