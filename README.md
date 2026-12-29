@@ -33,7 +33,9 @@ this repository does not resolve that decision or claim confidentiality against 
 
 ## Tools and recovery
 
-No apt, floating Java or automatic rustup downloads run here. Toolchains, targets, native packages,
+No apt or floating Java installer runs here. Rust toolchains and targets are installed by
+`install_rust.py` through a temporary local mirror: checked-in exact-version manifest hashes anchor
+every component archive hash, and each archive is verified before rustup can read it. Native packages,
 Java, Android NDK and Gradle must already exist on the hosted image; missing prerequisites fail.
 Age archives use checked-in SHA256 digests; nextest uses a commit-pinned installer with its reviewed
 hash manifest and no fallback. Cargo registry downloads are checked against the committed lockfile.

@@ -21,6 +21,7 @@ import public
 
 LOW_BYTES, STOP_BYTES = 5 * 1024 ** 3, 1024 ** 3
 MACHINE_SIGNS = (
+    ("SETUP-TOOLCHAIN", r"toolchain .{1,120} is not installed|can.t find crate for `std`|target may not be installed"),
     ("DISK-FULL", r"No space left on device|not enough space on the disk|os error (112|28)\b"),
     ("OUT-OF-MEMORY", r"SIGKILL|LLVM ERROR: out of memory|memory allocation of \d+ bytes failed|os error 1455\b"),
     ("MISSING-PACKAGE", r"[Cc]ould not find system library|system library .{0,80} required|linker `[^`]+` not found|"

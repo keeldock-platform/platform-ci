@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """ci-why: download the sealed results of a run, open them locally and say what failed and why."""
 import argparse
+import io
+import re
+import zipfile
 import json
 from pathlib import Path
 import shlex
@@ -38,8 +41,41 @@ def download(run, repository, folder):
         run = str(next(r["databaseId"] for r in listed if r["workflowName"].startswith("App ")))
     jobs = json.loads(gh("api", "--paginate", "--slurp", "repos/%s/actions/runs/%s/jobs?per_page=100" % (repository, run)))
     jobs = [job for page in jobs for job in page["jobs"]]
-    subprocess.run(["gh", "run", "download", run, "-R", repository, "-D", str(folder / "sealed")],
-                   capture_output=True, check=False)
+    def artifacts():
+        pages = json.loads(gh("api", "--paginate", "--slurp",
+            "repos/%s/actions/runs/%s/artifacts?per_page=100" % (repository, run)))
+        listed = [item for page in pages for item in page["artifacts"]]
+        if (not pages or any(page["total_count"] != len(listed) for page in pages)
+                or len({item["id"] for item in listed}) != len(listed)):
+            raise ValueError("artifact enumeration incomplete")
+        return listed
+    expected = artifacts()
+    if not expected:
+        raise ValueError("no diagnostic artifacts available")
+    sealed = folder / "sealed"
+    sealed.mkdir(parents=True, exist_ok=True)
+    if any(sealed.iterdir()):
+        raise ValueError("download directory must be empty")
+    for item in expected:
+        if item.get("expired") or not re.fullmatch(r"[A-Za-z0-9_.-]+", item["name"]):
+            raise ValueError("unavailable or invalid artifact")
+        payload = subprocess.run(["gh", "api", "repos/%s/actions/artifacts/%s/zip" %
+            (repository, item["id"])], capture_output=True, check=True).stdout
+        target = sealed / item["name"]
+        target.mkdir()
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            members = archive.infolist()
+            if not members or len({m.filename for m in members}) != len(members):
+                raise ValueError("empty or duplicate artifact entries")
+            for member in members:
+                if not re.fullmatch(r"part-[0-9]+\.age", member.filename):
+                    raise ValueError("unexpected public artifact entry")
+                data = archive.read(member)  # validates CRC, never trusts a partial extraction
+                if not data.startswith(b"age-encryption.org/v1\n"):
+                    raise ValueError("artifact is not an age envelope")
+                (target / member.filename).write_bytes(data)
+    if expected != artifacts():
+        raise ValueError("artifact inventory changed during download")
     return run, jobs
 
 
@@ -138,7 +174,7 @@ def private_names(records):
 
 def leak_alarm(records, public_text, canaries=()):
     names = private_names(records) | set(canaries)
-    found = sorted(n for n in names if n in public_text)
+    found = sorted(n for n in names if n.casefold() in public_text.casefold())
     if found:
         return "LEAK ALARM: %d private values in public surfaces: %s" % (len(found), ", ".join(found[:20]))
     return "public surfaces hold none of %d private values" % len(names)
@@ -160,7 +196,7 @@ def public_surfaces(run, repository, jobs):
         with urllib.request.urlopen(job["html_url"], timeout=60) as response:
             rendered = response.read().decode("utf-8")
             # A login page or deferred summary fragment is not an inspected rendered summary.
-            if job.get("conclusion") == "success" and "app-ci stage=report" not in rendered:
+            if "app-ci " not in rendered:
                 raise ValueError("rendered summary not available; inspect/export it independently")
             surfaces["summary-%s" % job["id"]] = rendered
     return surfaces
@@ -181,7 +217,11 @@ def main(argv=None):
     if args.local:
         sealed = args.local
     else:
-        run, jobs = download(args.run, args.repo, folder)
+        try:
+            run, jobs = download(args.run, args.repo, folder)
+        except Exception as error:
+            print("PUBLIC PROOF INCOMPLETE: " + type(error).__name__)
+            return 1
         sealed = folder / "sealed"
         print("run %s" % run)
     records, broken = open_parts(sealed, folder / "opened", args.key)
@@ -203,6 +243,7 @@ def main(argv=None):
             print("PUBLIC PROOF INCOMPLETE: " + type(error).__name__)
             return 1
     print("parts opened: %d in %s; took %.1f s" % (len(records), folder, time.time() - started))
+    return int(bool(broken) or not records)
 
 
 if __name__ == "__main__":
