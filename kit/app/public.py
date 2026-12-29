@@ -1,5 +1,7 @@
 """The only writer of public output, the result codes and the refusal rules."""
+import hashlib
 import os
+from pathlib import Path
 import re
 
 REPOSITORY = "keeldock-platform/platform-ci"
@@ -89,11 +91,24 @@ def say(**fields):
     os.write(_fd if _fd is not None else 1, (text + "\n").encode("ascii"))
 
 
-def summary(rows):
+def summary(rows, evidence):
+    payload = "".join("    %s\n" % line(row) for row in rows).encode("ascii")
+    directory = Path(evidence)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "summary-status.txt").write_text("pending\n", encoding="ascii")
+    (directory / "summary.txt").write_bytes(payload)
+    (directory / "summary.sha256").write_text(hashlib.sha256(payload).hexdigest() + "\n", encoding="ascii")
     target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if os.environ.get("GITHUB_ACTIONS") and not target:
+        raise RuntimeError("summary command file unavailable")
     if target:
-        with open(target, "a", encoding="ascii") as handle:
-            handle.write("".join("    %s\n" % line(row) for row in rows))
+        path = Path(target)
+        if path.exists() and path.read_bytes():
+            raise RuntimeError("unexpected pre-existing summary text")
+        path.write_bytes(payload)
+        if path.read_bytes() != payload:
+            raise RuntimeError("summary readback differs")
+    (directory / "summary-status.txt").write_text("written\n" if target else "local\n", encoding="ascii")
 
 
 def refuse(rule, found, mend):

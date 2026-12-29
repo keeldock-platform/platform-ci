@@ -63,3 +63,10 @@ Desktop defaults select the official fast profile and its query feature where de
 root and UI workspaces when present. An absent required query feature refuses private execution;
 older revisions are not silently treated as current feature coverage. Standalone fuzz/probe
 workspaces require an explicit source-local workspace selection.
+
+Report stages keep the exact ASCII summary payload, its SHA256 and write/readback status in the
+sealed diagnostic part. The local reader verifies the bytes and closed vocabulary; a missing,
+altered or unfinished receipt refuses that part. Older parts without receipts stay explicitly
+older evidence. This checks trusted writer output without a browser, not GitHub's rendered page
+or a hostile administrator's later edits; unavailable rendered summaries remain missing public
+proof rather than silently passing.

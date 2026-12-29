@@ -2,6 +2,7 @@
 """ci-why: download the sealed results of a run, open them locally and say what failed and why."""
 from html.parser import HTMLParser
 import argparse
+import hashlib
 import io
 import re
 import zipfile
@@ -150,6 +151,27 @@ def require_summary(rendered, job):
                          (job.get("name", "unnamed"), job["id"]))
 
 
+def verify_summary(record, target):
+    if "summary_sha256" not in record:
+        return
+    status = (target / "summary-status.txt").read_text().strip()
+    if status not in ("written", "local"):
+        raise ValueError("summary write/readback incomplete")
+    record["summary_delivery"] = status
+    text = (target / "summary.txt").read_bytes()
+    digest = hashlib.sha256(text).hexdigest()
+    if digest != record["summary_sha256"] or (target / "summary.sha256").read_text().strip() != digest:
+        raise ValueError("sealed summary digest differs")
+    for line in text.decode("ascii").splitlines():
+        if not line.startswith("    app-ci "):
+            raise ValueError("sealed summary layout")
+        fields = dict(word.split("=", 1) for word in line[len("    app-ci "):].split())
+        typed = {k: int(v) if re.fullmatch(r"-?[0-9]+", v) else v for k,v in fields.items()}
+        if "    " + public.line(typed) != line:
+            raise ValueError("sealed summary vocabulary")
+    record["summary_verified"] = True
+
+
 def open_parts(sealed, opened, key):
     records, broken = [], []
     for number, envelope in enumerate(sorted(sealed.rglob("*.age"))):
@@ -165,6 +187,7 @@ def open_parts(sealed, opened, key):
             with tarfile.open(archive, "r:*") as bundle:
                 bundle.extractall(target, filter="data")
             record = json.loads((target / "record.json").read_text(encoding="utf-8"))
+            verify_summary(record, target)
         except (OSError, ValueError, tarfile.TarError):
             broken.append(envelope.name)
             continue
@@ -206,6 +229,8 @@ def page(records, jobs, public_log=""):
         if key.startswith("source acquisition ") and ended and not errors:
             state = "completed; no project program executed here"
         lines.append("== %s: %s (%d programs passed)" % (key, state, passed))
+        for receipt in (r for r in parts if r.get("summary_verified")):
+            lines.append("  sealed summary verified (" + receipt["summary_delivery"] + "): SHA256 " + receipt["summary_sha256"] + "; exact text: " + receipt["folder"] + "/summary.txt")
         for record, error in errors:
             program = names.get(error["id"])
             title = "%s / %s / %s" % (program["package"] or program["alias"], program["kind"],

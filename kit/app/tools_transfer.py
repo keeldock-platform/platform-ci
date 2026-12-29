@@ -310,7 +310,7 @@ def main(operation):
             if name.startswith("SOURCE_"):os.environ.pop(name)
         if operation == "producer":
             job.record["stage"] = "report"
-            public.summary([dict(stage="report", programs=0, failed=int(bool(job.record["codes"])))])
+            public.summary([dict(stage="report", programs=0, failed=int(bool(job.record["codes"])))], job.capture.directory)
             job.seal()
 
 

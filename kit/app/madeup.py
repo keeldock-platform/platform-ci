@@ -8,7 +8,7 @@ import capture as capture_module
 HERE = Path(__file__).resolve().parent / "made-up"
 FAULTS = {
     "compile": ("zzmarker_broken", '#[test]\nfn zzmarker_broken() {\n    let zzmarker_value: u32 = "zzmarker text";\n}\n'),
-    "failing-test": ("zzmarker_failing", '#[test]\nfn zzmarker_sum() {\n    assert_eq!(1 + 1, 3, "zzmarker secret sum");\n}\n'),
+    "failing-test": ("zzmarker_failing", '#[test]\nfn zzmarker_sum() {\n    assert_eq!(1 + 1, 3, "zzmarker secret sum in zzmarker_private_note.txt");\n}\n'),
     "crash": ("zzmarker_crashing", '#[test]\nfn zzmarker_abort() {\n    std::process::abort();\n}\n'),
     "endless-test": ("zzmarker_endless", '#[test]\nfn zzmarker_forever() {\n    loop {\n        '
                      'std::thread::sleep(std::time::Duration::from_secs(1));\n    }\n}\n'),

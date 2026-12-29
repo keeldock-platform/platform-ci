@@ -88,6 +88,9 @@ class Job:
                 with log.open("rb") as handle:
                     handle.seek(max(0, log.stat().st_size - capture_module.OUTPUT_LIMIT))
                     (self.capture.directory / "driver.log").write_bytes(handle.read())
+            summary = self.capture.directory / "summary.txt"
+            if summary.exists():
+                self.record["summary_sha256"] = hashlib.sha256(summary.read_bytes()).hexdigest()
             capture_module.seal(self.state, self.capture.directory, self.record, self.seq)
         except public.Refused:
             raise
@@ -507,7 +510,7 @@ def stage_report(job):
         rows = [dict(code=c, **{"class": public.CODES[c]}) for c in sorted(set(codes)) or ["CI-FAULT"]]
         for row in rows + [dict(stage="report", programs=0, failed=1)]:
             public.say(**row)
-        public.summary(rows)
+        public.summary(rows + [dict(stage="report", programs=0, failed=1)], job.capture.directory)
         return 1
     missing = [p for p in share if p["id"] not in results]
     for program in missing:
@@ -525,7 +528,7 @@ def stage_report(job):
                      failed=len(share) - count["passed"] - count["excluded"], left=len(missing)))
     for row in rows:
         public.say(**row)
-    public.summary(rows)
+    public.summary(rows, job.capture.directory)
     return 1 if codes or count["passed"] + count["excluded"] != len(share) else 0
 
 
