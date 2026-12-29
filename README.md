@@ -4,7 +4,7 @@ The `app-*` manual workflows use standard public runners and default to the made
 Ordinary captured output is sealed for the coordinator and retained for one day. Public output
 contains fixed codes, counts, ordinal program ids, whole batch seconds and ciphertext sizes.
 That metadata reveals workload shape and approximate performance; it is part of the review.
-`kit/app/why.py RUN` opens results locally; `kit/app/dry_run.py FOLDER` checks the made-up driver.
+`kit/app/why.py RUN` opens sealed results locally and checks public surfaces for leaks.
 
 ## Owner gates before real source
 
@@ -41,9 +41,8 @@ this repository does not resolve that decision or claim confidentiality against 
 
 ## Tools and recovery
 
-No apt or floating Java installer runs here. Rust toolchains and targets are installed by
-`install_rust.py` through a temporary local mirror: checked-in exact-version manifest hashes anchor
-every component archive hash, and each archive is verified before rustup can read it. Native packages,
+No apt or floating Java installer runs here. Rust toolchains come from `rustup` matching each
+repository's `rust-toolchain.toml`. Native packages,
 Java, Android NDK and Gradle must already exist on the hosted image; missing prerequisites fail.
 Age archives use checked-in SHA256 digests; nextest uses a commit-pinned installer with its reviewed
 hash manifest and no fallback. Cargo registry downloads are checked against the committed lockfile.
@@ -84,14 +83,10 @@ programs are explicitly excluded; the full census stays intact and separate case
 reported. Selected doctest/custom-harness programs are refused before any build until an exact
 case/receipt contract for that runner is reviewed. macOS keeps the full set.
 
-Before dispatching a made-up trial, run `python3 -B kit/app/check_pins.py --made-up`
-locally. This Git-only preflight checks every input set without compiling or contacting a
-network. Fixture overlays preserve the original dependency commit in source history.
-Before a private dispatch, the closure/census preparation must call `check_pins.verify`
-on clean closed source checkouts, their registered URLs and exact tips, in both directions.
-Every registered cross-source lockfile pin must exist and be an ancestor of its supplied
-tip, so the prerequisite-free bundle actually contains it. A local loose object is not enough.
-This is separate from confirming that the closed tips are published and the stored readers
+Private area/case/failed selection comes from `.ci-areas.json` inside each source commit (neutral
+IDs `a01`, `a02`, ...; package/label names stay private). Before a private dispatch, verify that
+every registered cross-source lockfile pin is an ancestor of its supplied tip so the Git bundle
+contains it. This is separate from confirming that closed tips are published and stored readers
 can access them; local object checks cannot establish either remote fact. Receiving jobs
 also check all registered lockfile pins before any project preparation or build.
 

@@ -12,6 +12,7 @@ import sys
 import tarfile
 import time
 import traceback
+import unicodedata
 import urllib.error
 import urllib.request
 import zipfile
@@ -24,8 +25,11 @@ import seal
 
 TOOLS_ID = 1464398253  # Opaque registered Tools repo ID; no private repo name in public code.
 LIMIT = 256 * 1024 * 1024
+WAIT_SECONDS = 1200  # Strictly below 30m acquire timeout and 60m run timeout.
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")
+ALIAS = re.compile(r"[a-z][a-z0-9._-]{0,95}\Z")
+SLOT = re.compile(r"SOURCE_READ_(0[1-9]|[12][0-9]|3[0-2])\Z")
 URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")
 HELPER = '!f() { test "$1" = get && printf "username=x-access-token\\npassword=%s\\n" "$KD_TOKEN"; }; f'
 
@@ -55,15 +59,19 @@ def api(path, token, method="GET", body=None):
 
 
 def git(state, cwd, *args, token="", local=False):
+    empty = Path(state) / "empty"
+    empty.mkdir(parents=True, exist_ok=True)
     cmd = [
         "git", "-c", "credential.helper=", "-c", "credential.helper=" + HELPER,
         "-c", "credential.useHttpPath=true", "-c", "http.extraHeader=", "-c", "http.followRedirects=false",
-        "-c", "http.proxy=", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
-        "-c", "protocol.https.allow=always", "-c", "filter.lfs.smudge=",
+        "-c", "http.proxy=", "-c", "core.hooksPath=" + str(empty), "-c", "core.fsmonitor=false",
+        "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "filter.lfs.smudge=",
         "-c", "filter.lfs.required=false", "-c", "core.autocrlf=false", "-c", "core.longpaths=true",
     ]
     if local:
         cmd += ["-c", "protocol.file.allow=always"]
+    if args and args[0] == "init":
+        args = ("init", "--template=" + str(empty)) + args[1:]
     res = subprocess.run(cmd + list(args), cwd=cwd, env=seal.env(state, {"KD_TOKEN": token} if token else None),
                          capture_output=True, timeout=900)
     if res.returncode:
@@ -72,7 +80,6 @@ def git(state, cwd, *args, token="", local=False):
 
 
 def artifacts(state):
-    # Live paginated GitHub artifact listings can disagree mid-upload; retry whole listing up to 5 times.
     for attempt in range(5):
         res = subprocess.run(
             ["gh", "api", "--paginate", "--slurp",
@@ -91,8 +98,8 @@ def artifacts(state):
     raise ValueError("incomplete artifact inventory")
 
 
-def wait_art(state, name, member):
-    deadline = time.monotonic() + 3300
+def wait_art(state, name, member, timeout=WAIT_SECONDS):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         hits = [a for a in artifacts(state) if a["name"] == name]
         if hits:
@@ -112,18 +119,51 @@ def wait_art(state, name, member):
     raise TimeoutError("handoff timeout")
 
 
+def _valid_branch(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 200:
+        return False
+    if any(unicodedata.category(c) == "Cc" for c in value) or any(c in value for c in " ~^:?*[\\"):
+        return False
+    if any(x in value for x in ("..", "@{", "//")) or value.startswith(("-", "/")) or value.endswith(("/", ".", ".lock")):
+        return False
+    return not any(part.startswith(".") or part.endswith(".lock") for part in value.split("/"))
+
+
 def read_map(text):
-    data = json.loads(text)
-    if len(text.encode()) > 16384 or data.get("schema_version") != 1 or data.get("concern") != "core":
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate field")
+            result[key] = value
+        return result
+
+    if len(text.encode("utf-8")) > 16384:
+        raise ValueError("map too large")
+    data = json.loads(text, object_pairs_hook=unique)
+    if (set(data) != {"schema_version", "concern", "root", "sources"} or type(data["schema_version"]) is not int
+            or data["schema_version"] != 1 or data["concern"] != "core"
+            or not isinstance(data["sources"], list) or not 1 <= len(data["sources"]) <= 32):
         raise ValueError("map schema")
-    items = {item["alias"]: item for item in data["sources"]}
-    if len(items) != len(data["sources"]) or len({x["secret_slot"] for x in data["sources"]}) != len(data["sources"]):
-        raise ValueError("duplicate map entry")
-    root = items[data["root"]]
-    if root["secret_slot"] != "SOURCE_READ_01" or not NAME.fullmatch(root["owner"]) or not NAME.fullmatch(root["repository"]) or type(root["repository_id"]) is not int:
+    sources, ids, slots = {}, set(), set()
+    for item in data["sources"]:
+        if set(item) != {"alias", "owner", "repository", "repository_id", "branch", "secret_slot"}:
+            raise ValueError("source schema")
+        alias, owner, name = item["alias"], item["owner"], item["repository"]
+        ident, slot, branch = item["repository_id"], item["secret_slot"], item["branch"]
+        if (not ALIAS.fullmatch(alias) or not NAME.fullmatch(owner) or not NAME.fullmatch(name)
+                or not SLOT.fullmatch(slot) or type(ident) is not int or not 0 < ident < 2 ** 63
+                or alias in sources or ident in ids or slot in slots or not _valid_branch(branch)):
+            raise ValueError("source identity")
+        full = f"{owner}/{name}"
+        sources[alias] = dict(url="https://github.com/" + full, full_name=full, id=ident, slot=slot, branch=branch)
+        ids.add(ident)
+        slots.add(slot)
+    root = data["root"]
+    if root not in sources or sources[root]["slot"] != "SOURCE_READ_01" or any(
+            v["slot"] == "SOURCE_READ_01" for k, v in sources.items() if k != root):
         raise ValueError("root binding")
-    full = f"{root['owner']}/{root['repository']}"
-    return dict(url="https://github.com/" + full, full_name=full, id=root["repository_id"])
+    return sources[root]
 
 
 def mint():
@@ -142,19 +182,25 @@ def mint():
         os.write(fd, key.encode())
         os.lseek(fd, 0, 0)
         sig = subprocess.run(["/usr/bin/openssl", "dgst", "-sha256", "-sign", f"/proc/self/fd/{fd}"],
-                             pass_fds=(fd,), input=msg, capture_output=True, check=True, env={"PATH": "/usr/bin:/bin"}).stdout
+                             pass_fds=(fd,), input=msg, capture_output=True, check=True,
+                             env={"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"}).stdout
     finally:
         os.close(fd)
     jwt = (msg + b"." + b64(sig)).decode()
     inst = api(f"/app/installations/{iid}", jwt)
     if inst.get("id") != int(iid) or inst.get("account", {}).get("login", "").lower() != os.environ["SOURCE_REPOSITORY_OWNER"].lower():
         raise ValueError("installation identity")
-    token = api(f"/app/installations/{iid}/access_tokens", jwt, "POST", {"repository_ids": [TOOLS_ID], "permissions": {"contents": "read"}})["token"]
+    issued = api(f"/app/installations/{iid}/access_tokens", jwt, "POST", {"repository_ids": [TOOLS_ID], "permissions": {"contents": "read"}})
+    token = issued["token"]
     try:
+        perms = issued.get("permissions", {})
         listing = api("/installation/repositories?per_page=100", token)
         repos = listing.get("repositories", [])
-        if listing.get("total_count") != 1 or len(repos) != 1 or repos[0]["id"] != TOOLS_ID or repos[0].get("fork") is not False:
-            raise ValueError("repository scope")
+        if (perms.get("contents") != "read" or set(perms) - {"contents", "metadata"}
+                or any(p != "read" for p in perms.values())
+                or listing.get("total_count") != 1 or len(repos) != 1
+                or repos[0]["id"] != TOOLS_ID or repos[0].get("fork") is not False):
+            raise ValueError("token scope or permissions")
         repo = repos[0]
         return token, dict(url="https://github.com/" + repo["full_name"], full_name=repo["full_name"], id=TOOLS_ID)
     except BaseException:
@@ -173,22 +219,33 @@ def revoke(token):
     raise ValueError("token revocation unconfirmed")
 
 
+def _parse_slots(text):
+    slots = json.loads(text)
+    if not isinstance(slots, list) or not slots or len(set(slots)) != len(slots) or any(type(s) is not str or not re.fullmatch(r"[1-5]", s) for s in slots):
+        raise ValueError("invalid APP_SLOTS")
+    return slots
+
+
 def peer(state, system, slot):
+    if not re.fullmatch(r"[1-5]", str(slot)):
+        raise ValueError("invalid slot")
     state.mkdir(parents=True, exist_ok=True)
     keygen = seal.install_age(state, "age-keygen")
     key = state / "receiver.key"
     subprocess.run([str(keygen), "-o", str(key)], env=seal.env(state), capture_output=True, check=True)
     key.chmod(0o600)
     pub = subprocess.run([str(keygen), "-y", str(key)], env=seal.env(state), capture_output=True, check=True).stdout.decode().strip()
-    (state / "public.json").write_text(json.dumps(dict(binding(), system=system, slot=slot, recipient=pub)), encoding="utf-8", newline="\n")
+    (state / "public.json").write_text(json.dumps(dict(binding(), system=system, slot=str(slot), recipient=pub)), encoding="utf-8", newline="\n")
 
 
 def produce(state, alias, system, slots, source, sha, faults):
+    expected_keys = set(binding()) | {"system", "slot", "recipient"}
     recipients = []
     for slot in slots:
         record = json.loads(wait_art(state, peer_name(system, slot), "public.json"))
-        if (any(record.get(k) != v for k, v in binding().items()) or record.get("system") != system
-                or record.get("slot") != slot or not re.fullmatch(r"age1[023456789acdefghjklmnpqrstuvwxyz]{58}", record.get("recipient", ""))):
+        if (set(record) != expected_keys or any(record.get(k) != v for k, v in binding().items())
+                or record.get("system") != system or record.get("slot") != slot
+                or not re.fullmatch(r"age1[023456789acdefghjklmnpqrstuvwxyz]{58}", record.get("recipient", ""))):
             raise ValueError("receiver identity")
         recipients.append(record["recipient"])
     if len(set(recipients)) != len(slots):
@@ -246,15 +303,16 @@ def receive(state, sha, source, alias):
                        env=seal.env(state), capture_output=True, check=True)
         with tarfile.open(archive, "r:") as tar:
             members = tar.getmembers()
-            if {m.name for m in members} != {"source.bundle", "manifest.json"} or len(members) != 2:
+            if {m.name for m in members} != {"source.bundle", "manifest.json"} or len(members) != 2 or any(not m.isfile() or m.size > LIMIT for m in members):
                 raise ValueError("source archive")
             manifest = json.loads(tar.extractfile("manifest.json").read(32769))
             exp_id = (1 if alias == "core" else 2) if source == "made-up" else (TOOLS_ID if alias == "tools" else None)
-            if (manifest.get("alias") != alias or any(manifest.get(k) != v for k, v in binding().items())
-                    or manifest.get("sha") != sha or not (type(manifest.get("id")) is int and (exp_id is None or manifest["id"] == exp_id))):
+            valid_id = type(manifest.get("id")) is int and manifest["id"] > 0 and (exp_id is None or manifest["id"] == exp_id)
+            if manifest.get("alias") != alias or any(manifest.get(k) != v for k, v in binding().items()) or manifest.get("sha") != sha or not valid_id:
                 raise ValueError("source binding")
             bundle = state / f"{alias}.bundle"
-            bundle.write_bytes(tar.extractfile("source.bundle").read())
+            with bundle.open("wb") as out_fh:
+                shutil.copyfileobj(tar.extractfile("source.bundle"), out_fh)
         archive.unlink()
         envelope.unlink()
         if hashlib.sha256(bundle.read_bytes()).hexdigest() != manifest["bundle_sha256"]:
@@ -280,20 +338,24 @@ def receive(state, sha, source, alias):
 
 
 def main(op):
+    seal.install_sigterm()
     alias = os.environ.get("APP_ACQUIRE_ALIAS", "tools")
     src = os.environ.get("KD_SOURCE", "made-up")
     system = os.environ["KD_SYSTEM"]
     faults = os.environ.get("KD_FAULTS", "").split() if src == "made-up" else []
     state = Path(os.environ["RUNNER_TEMP"]) / ("app-peer" if op == "peer" else f"app-{alias}")
-    state.mkdir(parents=True, exist_ok=True)
-    seal.redirect(state / "driver.log")
+    diag = state / "diag"
+    diag.mkdir(parents=True, exist_ok=True)
+    seal.redirect(diag / "driver.log")
     code, errors = 0, []
     try:
+        if op == "producer":
+            seal.reserve(state)
         guard.guard(src, system, faults)
         if op == "peer":
             peer(state, system, os.environ["KD_SLOT"])
         elif op == "producer":
-            slots = json.loads(os.environ["APP_SLOTS"])
+            slots = _parse_slots(os.environ["APP_SLOTS"])
             sha = os.environ.get("CORE_SHA" if alias == "core" else "TOOLS_SHA", "")
             if src == "private" and not SHA.fullmatch(sha):
                 guard.refuse(5, "invalid sha")
@@ -302,6 +364,8 @@ def main(op):
             raise ValueError("op")
     except guard.Refused as error:
         code, errors = 1, [dict(code="POLICY-REFUSED", rule=error.rule)]
+    except seal.Terminated:
+        code, errors = 1, [dict(code="TIMEOUT")]
     except Exception:
         traceback.print_exc(file=sys.stderr)
         code, errors = 1, [dict(code="SOURCE-FETCH")]
@@ -309,10 +373,17 @@ def main(op):
         for key in [n for n in os.environ if n.startswith("SOURCE_")]:
             os.environ.pop(key, None)
         if op == "producer":
-            extra = {} if not errors else dict(code=errors[0]["code"], **{"class": guard.CODES[errors[0]["code"]]})
-            line = seal.say(stage="acquire", failed=int(bool(errors)), **extra)
-            seal.summary([line.strip()], state / "diag")
-            seal.seal(state, state / "diag", dict(stage="acquire", alias=alias, errors=errors))
+            fields = dict(stage="acquire", failed=int(bool(errors)))
+            if errors:
+                ec = errors[0]["code"]
+                fields.update(code=ec, **{"class": guard.CODES[ec]})
+                if "rule" in errors[0]:
+                    fields["rule"] = errors[0]["rule"]
+            seal.say(**fields)
+            digest = seal.summary([fields], diag)
+            sealed = seal.seal_safe(state, diag, dict(stage="acquire", alias=alias, errors=errors, summary_sha256=digest))
+            if sealed is None:
+                code = 1
     return code
 
 

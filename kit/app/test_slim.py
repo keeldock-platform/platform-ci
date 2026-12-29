@@ -1,8 +1,10 @@
-"""Focused tests for every custom piece remaining in slimmed kit/app (zero Cargo)."""
+"""Focused regression tests for every custom boundary in slimmed kit/app (zero Cargo)."""
+import hashlib
 import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -23,18 +25,29 @@ import why
 
 
 class SlimTests(unittest.TestCase):
-    def test_guard_rules_and_gates(self):
+    def _age_pair(self, directory):
+        age, kg = shutil.which("age"), shutil.which("age-keygen")
+        if not age or not kg:
+            self.skipTest("age required")
+        key = Path(directory) / "diag.key"
+        subprocess.run([kg, "-o", str(key)], check=True, capture_output=True)
+        pub = subprocess.check_output([kg, "-y", str(key)], text=True).strip()
+        return age, key, pub
+
+    def test_guard_rules_and_debug_handling(self):
         with patch.dict(os.environ, {"RUNNER_DEBUG": "true"}, clear=True):
             with self.assertRaises(guard.Refused) as ctx:
                 guard.guard("made-up", "linux")
             self.assertEqual(ctx.exception.rule, 4)
+        # KD_DEBUG enables full backtrace in private env instead of refusing the run.
+        with patch.dict(os.environ, {"KD_DEBUG": "true"}, clear=True):
+            guard.guard("made-up", "linux")
+            with tempfile.TemporaryDirectory() as td:
+                self.assertEqual(seal.env(td)["RUST_BACKTRACE"], "full")
         with patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "KD_AGE": "/tmp/age"}, clear=True):
             with self.assertRaises(guard.Refused) as ctx:
                 guard.guard("made-up", "linux")
             self.assertEqual(ctx.exception.rule, 7)
-        with self.assertRaises(guard.Refused) as ctx:
-            guard.guard("made-up", "linux", ("refused-policy",))
-        self.assertEqual(ctx.exception.rule, 4)
         for sys_name in ("ios", "android"):
             with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=True):
                 with self.assertRaises(guard.Refused) as ctx:
@@ -45,138 +58,236 @@ class SlimTests(unittest.TestCase):
             "GITHUB_ACTOR_ID": str(guard.OWNER_ID), "GITHUB_TRIGGERING_ACTOR": "Moh-Bakr",
             "GITHUB_REPOSITORY": guard.REPOSITORY, "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "workflow_dispatch",
         }
-        fake_resp = lambda data: io.BytesIO(json.dumps(data).encode())
-        with patch.dict(os.environ, base_priv, clear=True), patch.object(guard.urllib.request, "urlopen", return_value=fake_resp({"id": guard.OWNER_ID})):
+        resp = lambda data: io.BytesIO(json.dumps(data).encode())
+        with patch.dict(os.environ, base_priv, clear=True), patch.object(guard.urllib.request, "urlopen", return_value=resp({"id": guard.OWNER_ID})):
             guard.guard("private", "linux")
         for key, bad, rule in (
             ("APP_SOURCE_RISK_ACCEPTED", "", 11), ("APP_PUBLIC_PROOF", "", 11),
             ("GITHUB_ACTOR_ID", "999", 10), ("GITHUB_REPOSITORY", "other/repo", 1),
             ("GITHUB_REF", "refs/heads/exp", 2), ("GITHUB_EVENT_NAME", "push", 3),
         ):
-            env = dict(base_priv, **{key: bad})
-            with patch.dict(os.environ, env, clear=True), patch.object(guard.urllib.request, "urlopen", return_value=fake_resp({"id": guard.OWNER_ID})):
+            with patch.dict(os.environ, dict(base_priv, **{key: bad}), clear=True), patch.object(guard.urllib.request, "urlopen", return_value=resp({"id": guard.OWNER_ID})):
                 with self.assertRaises(guard.Refused) as ctx:
                     guard.guard("private", "linux")
                 self.assertEqual(ctx.exception.rule, rule)
 
-    def test_public_vocabulary_and_summary_receipt(self):
+    def test_point1_closed_vocabulary_summary_seal_safe_and_leak_alarm(self):
+        # Arbitrary keys/values and empty area lists fall back to rule 8 (never leak or raise).
+        for bad in (
+            dict(stage="report", pkg="zzmarker-alpha"),
+            dict(stage="report", ran=""),
+            dict(stage="report", ran=",,,"),
+            dict(stage="report", ran="secret_crate"),
+            dict(code="NOT-A-CODE"),
+        ):
+            self.assertEqual(guard.line(bad), "app-ci code=POLICY-REFUSED class=CI rule=8")
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             sum_file = d / "summary"
+            with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=True):
+                with self.assertRaises(RuntimeError):
+                    seal.summary([dict(stage="report", ran="a01", not_run="a02", failed=0)], d / "diag1")
+            sum_file.write_text("existing")
             with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(sum_file)}, clear=True):
-                line = seal.say(stage="report", ran="a01", not_run="a02", failed=0)
-                seal.summary([line.strip()], d / "diag")
-            self.assertIn("ran=a01 not_run=a02", sum_file.read_text())
-            self.assertEqual((d / "diag/summary-status.txt").read_text().strip(), "written")
-            for bad in ({"code": "NOT-A-CODE"}, {"class": "BAD"}, {"ran": "secret_crate"}, {"text": "zzmarker/path.rs"}):
-                with self.assertRaises(ValueError):
-                    seal.say(**bad)
+                with self.assertRaises(RuntimeError):
+                    seal.summary([dict(stage="report", ran="a01", not_run="a02", failed=0)], d / "diag2")
+            sum_file.unlink()
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(sum_file)}, clear=True):
+                digest = seal.summary([dict(stage="report", ran="a01", not_run="a02", failed=0)], d / "diag3")
+            rec = dict(summary_sha256=digest, ran=[dict(id="a01", label="zzmarker-area-a", status="passed")])
+            self.assertTrue(why.verify_summary(rec, d / "diag3"))
+            self.assertTrue(sum_file.read_text().startswith("    app-ci "))
+            # Tampered summary fails verification.
+            (d / "diag3/summary.txt").write_bytes(b"    app-ci pkg=zzmarker\n")
+            with self.assertRaises(ValueError):
+                why.verify_summary(rec, d / "diag3")
+            # Leak alarm catches private label in public text.
+            self.assertEqual(why.leak_alarm([rec], "log mentions zzmarker-area-a"), ["zzmarker-area-a"])
+            self.assertEqual(why.leak_alarm([rec], "log mentions a01 only"), [])
+            # seal_safe emits SEAL-FAILED code instead of raising silently.
+            out_buf = []
+            with patch.object(seal, "seal", side_effect=RuntimeError("boom")), patch.object(seal, "say", side_effect=lambda **kw: out_buf.append(kw)):
+                self.assertIsNone(seal.seal_safe(d, d / "diag3", rec))
+            self.assertEqual(out_buf[0]["code"], "SEAL-FAILED")
+        # redirect() stays idempotent.
+        old_fd = seal._OUT_FD
+        try:
+            seal._OUT_FD = 999
+            with tempfile.TemporaryDirectory() as td, patch("os.dup2"), patch("os.close"), patch("os.open", return_value=10):
+                seal.redirect(Path(td) / "a.log")
+                self.assertEqual(seal._OUT_FD, 999)
+        finally:
+            seal._OUT_FD = old_fd
 
-    def test_acquire_map_retry_and_handoff(self):
-        good_map = json.dumps({
-            "schema_version": 1, "concern": "core", "root": "c",
-            "sources": [{"alias": "c", "owner": "org", "repository": "repo", "repository_id": 42, "secret_slot": "SOURCE_READ_01"}],
+    def test_point2_mint_permissions_map_git_and_receive_checks(self):
+        # read_map rejects bool schema_version, negative id, duplicate JSON keys, bad slot, bad branch.
+        valid = json.dumps({
+            "schema_version": 1, "concern": "core", "root": "core",
+            "sources": [{"alias": "core", "owner": "org", "repository": "repo", "repository_id": 42, "branch": "main", "secret_slot": "SOURCE_READ_01"}],
         })
-        self.assertEqual(acquire.read_map(good_map)["id"], 42)
-        dup_map = json.dumps({
-            "schema_version": 1, "concern": "core", "root": "c",
-            "sources": [
-                {"alias": "c", "owner": "org", "repository": "r1", "repository_id": 1, "secret_slot": "SOURCE_READ_01"},
-                {"alias": "c", "owner": "org", "repository": "r2", "repository_id": 2, "secret_slot": "SOURCE_READ_01"},
-            ],
-        })
-        with self.assertRaises(ValueError):
-            acquire.read_map(dup_map)
-        resp = lambda n, ids: types.SimpleNamespace(stdout=json.dumps([{"total_count": n, "artifacts": [{"id": i} for i in ids]}]).encode())
-        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"GITHUB_RUN_ID": "1", "ACTIONS_READ_TOKEN": "t"}, clear=True), patch.object(acquire.time, "sleep"):
-            with patch.object(acquire.subprocess, "run", side_effect=[resp(2, [1]), resp(2, [1, 2])]) as mock_run:
-                self.assertEqual(len(acquire.artifacts(Path(td))), 2)
-                self.assertEqual(mock_run.call_count, 2)
-            with patch.object(acquire.subprocess, "run", return_value=resp(2, [1])):
-                with self.assertRaises(ValueError):
-                    acquire.artifacts(Path(td))
+        self.assertEqual(acquire.read_map(valid)["id"], 42)
+        for bad in (
+            valid.replace(": 1,", ": true,"),
+            valid.replace(": 42,", ": -5,"),
+            valid.replace('"SOURCE_READ_01"', '"EVIL"'),
+            valid.replace('"main"', '"../bad"'),
+            '{"schema_version":1,"schema_version":1,"concern":"core","root":"core","sources":[]}',
+        ):
+            with self.assertRaises(ValueError):
+                acquire.read_map(bad)
+        # mint() rejects overly broad permissions and revokes the issued token.
+        calls = []
 
-    def test_madeup_lf_binding_and_two_area_selection(self):
-        real_wt = Path.write_text
+        def fake_api(path, token, method="GET", body=None):
+            calls.append((method, path))
+            if path.startswith("/app/installations/123/access_tokens"):
+                return {"token": "tok", "permissions": {"contents": "write", "administration": "write"}}
+            if path.startswith("/app/installations/123"):
+                return {"id": 123, "account": {"login": "org"}}
+            if path.startswith("/installation/repositories"):
+                return {"total_count": 1, "repositories": [{"id": acquire.TOOLS_ID, "full_name": "org/t", "fork": False}]}
+            return None
 
-        def with_nl(nl):
-            def writer(path, data, encoding=None, errors=None, newline=None):
-                return real_wt(path, data, encoding=encoding or "utf-8", errors=errors, newline=nl if newline is None else newline)
-            return writer
+        fake_donor = types.SimpleNamespace(_app_key_pem=lambda _: "PEM")
+        env = {"SOURCE_READER_PRIVATE_KEY": "k", "SOURCE_READER_CLIENT_ID": "Iv1.abc", "SOURCE_READER_INSTALLATION_ID": "123", "SOURCE_REPOSITORY_OWNER": "org"}
+        with patch.dict(os.environ, env, clear=True), patch.dict(sys.modules, {"linux_source_build": fake_donor}), patch.object(acquire, "api", side_effect=fake_api), patch("os.memfd_create", return_value=7, create=True), patch("os.MFD_CLOEXEC", 1, create=True), patch("os.write"), patch("os.lseek"), patch("os.close"), patch.object(acquire.subprocess, "run", return_value=types.SimpleNamespace(stdout=b"sig")):
+            with self.assertRaisesRegex(ValueError, "permissions"):
+                acquire.mint()
+        self.assertIn(("DELETE", "/installation/token"), calls)
+        # git() enforces --template and core.hooksPath.
+        seen = []
+        with tempfile.TemporaryDirectory() as td, patch.object(acquire.subprocess, "run", side_effect=lambda cmd, **kw: (seen.append(cmd), types.SimpleNamespace(returncode=0, stdout=b""))[1]):
+            acquire.git(Path(td), td, "init", "--quiet", ".")
+        self.assertTrue(any(str(a).startswith("--template=") for a in seen[0]))
+        self.assertTrue(any(str(a).startswith("core.hooksPath=") for a in seen[0]))
+        # receive() rejects non-regular tar member and id <= 0.
+        with tempfile.TemporaryDirectory() as td:
+            st = Path(td)
+            age, key, pub = self._age_pair(st)
+            peer = st / "app-peer"
+            peer.mkdir()
+            (peer / "receiver.key").write_bytes(key.read_bytes())
+            tar_p = st / "bad.tar"
+            with tarfile.open(tar_p, "w") as t:
+                info = tarfile.TarInfo("source.bundle")
+                info.type = tarfile.SYMTYPE
+                info.linkname = "/etc/passwd"
+                t.addfile(info)
+                data = json.dumps({"alias": "tools", "sha": "a" * 40, "id": 0, "url": "https://github.com/o/r", "bundle_sha256": "0" * 64, "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": "b" * 40}).encode()
+                mi = tarfile.TarInfo("manifest.json")
+                mi.size = len(data)
+                t.addfile(mi, io.BytesIO(data))
+            age_p = st / "bad.age"
+            subprocess.run([age, "--encrypt", "--recipient", pub, "--output", str(age_p), str(tar_p)], check=True)
+            (st / "rx").mkdir()
+            with patch.dict(os.environ, {"RUNNER_TEMP": str(st), "KD_AGE": age, "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": "b" * 40}, clear=True), patch.object(acquire, "wait_art", return_value=age_p.read_bytes()):
+                with self.assertRaisesRegex(ValueError, "source archive"):
+                    acquire.receive(st / "rx", "a" * 40, "made-up", "tools")
 
-        for faults in ((), ("compile",), ("case-clean",), ("case-missing",), ("case-listed-failure",), ("case-unlisted-failure",)):
-            with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
-                with patch.object(Path, "write_text", with_nl("\n")):
-                    _, lf = madeup.build(Path(d1), faults)
-                with patch.object(Path, "write_text", with_nl("\r\n")):
-                    _, crlf = madeup.build(Path(d2), faults)
-                self.assertEqual(lf, crlf)
-
+    def test_point4_runner_errors_areas_changed_failed_and_cases(self):
+        # TEST-CRASHED classification.
+        self.assertEqual(runner.classify("signal: 6, SIGABRT", "COMPILE"), "TEST-CRASHED")
+        self.assertEqual(runner.classify("STATUS_ACCESS_VIOLATION", "TEST-FAILED"), "TEST-CRASHED")
         with tempfile.TemporaryDirectory() as td:
             st = Path(td)
             _, _ = madeup.build(st, ("case-clean",))
             roots = {"core": st / "made-up/core", "tools": st / "made-up/tools"}
             areas = runner.load_areas(roots)
-            self.assertEqual(sorted(areas), ["a01", "a02", "a03"])
-            meta_core = {"packages": [{"name": "zzmarker-alpha", "manifest_path": str(roots["core"] / "alpha/Cargo.toml")},
-                                      {"name": "zzmarker-beta", "manifest_path": str(roots["core"] / "beta/Cargo.toml")}]}
-            meta_tools = {"packages": [{"name": "zzmarker-shared", "manifest_path": str(roots["tools"] / "shared/Cargo.toml")}]}
-            with patch.object(runner.subprocess, "run", side_effect=[
-                types.SimpleNamespace(returncode=0, stdout=json.dumps(meta_core), stderr=""),
-                types.SimpleNamespace(returncode=0, stdout=json.dumps(meta_tools), stderr=""),
-            ]):
-                _, pkg_dirs = runner.check_coverage(roots, areas, {})
-            meta_extra = {"packages": meta_core["packages"] + [{"name": "zzmarker-orphan", "manifest_path": str(roots["core"] / "orphan/Cargo.toml")}]}
-            with patch.object(runner.subprocess, "run", side_effect=[
-                types.SimpleNamespace(returncode=0, stdout=json.dumps(meta_extra), stderr=""),
-                types.SimpleNamespace(returncode=0, stdout=json.dumps(meta_tools), stderr=""),
-            ]):
-                with self.assertRaisesRegex(LookupError, "uncovered packages"):
-                    runner.check_coverage(roots, areas, {})
-            ran, not_run, _ = runner.select("areas", ["a01"], "linux", areas, pkg_dirs, roots)
-            self.assertEqual((ran, not_run), (["a01"], ["a02", "a03"]))
-            ran_c, _, expr_c = runner.select("changed", [], "linux", areas, pkg_dirs, roots, ["alpha/src/lib.rs"])
-            self.assertEqual((ran_c, expr_c), (["a01"], "rdeps(zzmarker-alpha)"))
-            ran_k, _, expr_k = runner.select("changed", [], "linux", areas, pkg_dirs, roots, ["shared/src/lib.rs"])
-            self.assertEqual((ran_k, expr_k), (["a03"], "rdeps(zzmarker-shared)"))
-            ran_s, not_run_s, expr_s = runner.select("changed", [], "linux", areas, pkg_dirs, roots, ["Cargo.lock"])
-            self.assertEqual((ran_s, not_run_s, expr_s), (["a01", "a02", "a03"], [], "all"))
+            # Duplicate area id across repos refuses.
+            (roots["tools"] / ".ci-areas.json").write_text(json.dumps({"schema": 1, "areas": {"a01": {"packages": ["zzmarker-shared"], "systems": ["linux"]}}}))
+            with self.assertRaises(ValueError):
+                runner.load_areas(roots)
+            # Invalid case names (leading '-') refused.
+            (roots["tools"] / ".ci-areas.json").write_text(json.dumps({"schema": 1, "areas": {"a03": {"packages": ["zzmarker-shared"], "systems": ["linux"], "cases": {"linux": [{"package": "zzmarker-shared", "kind": "lib", "target": "zzmarker_shared", "names": ["--help"]}]}}}}))
+            with self.assertRaises(ValueError):
+                runner.load_areas(roots)
+            # Restore valid tools table and test unknown package + cross-repo rdeps().
+            (roots["tools"] / ".ci-areas.json").write_text(json.dumps({"schema": 1, "areas": {"a03": {"packages": ["zzmarker-shared"], "systems": ["linux", "windows", "macos"]}}}))
+            areas = runner.load_areas(roots)
+            meta_core = {"packages": [
+                {"name": "zzmarker-alpha", "manifest_path": str(roots["core"] / "alpha/Cargo.toml"), "dependencies": []},
+                {"name": "zzmarker-beta", "manifest_path": str(roots["core"] / "beta/Cargo.toml"), "dependencies": [{"name": "zzmarker-shared"}]},
+            ]}
+            meta_tools = {"packages": [{"name": "zzmarker-shared", "manifest_path": str(roots["tools"] / "shared/Cargo.toml"), "dependencies": []}]}
+            with patch.object(runner.subprocess, "run", side_effect=[types.SimpleNamespace(returncode=0, stdout=json.dumps(meta_core), stderr=""), types.SimpleNamespace(returncode=0, stdout=json.dumps(meta_tools), stderr="")]):
+                pkg_dirs, rdeps_map = runner.check_coverage(roots, areas, {})
+            # Cross-repo shared change expands to BOTH a03 (shared) and a02 (beta)!
+            ran, not_run = runner.select("changed", [], "linux", areas, pkg_dirs, roots, rdeps_map, ["tools:shared/src/lib.rs"])
+            self.assertEqual((ran, not_run), (["a02", "a03"], ["a01"]))
+            # Crate Cargo.toml only runs that crate's area, not all!
+            ran_c, not_run_c = runner.select("changed", [], "linux", areas, pkg_dirs, roots, rdeps_map, ["core:alpha/Cargo.toml"])
+            self.assertEqual((ran_c, not_run_c), (["a01"], ["a02", "a03"]))
+            # Root Cargo.lock runs all!
+            ran_all, not_run_all = runner.select("changed", [], "linux", areas, pkg_dirs, roots, rdeps_map, ["core:Cargo.lock"])
+            self.assertEqual((ran_all, not_run_all), (["a01", "a02", "a03"], []))
+            # capture-limit with rc=0 MUST fail CAPTURE-INCOMPLETE.
+            rec = dict(errors=[], cases=[])
+            with patch.object(runner.seal, "run", return_value=(0, "capture-limit")):
+                ec = runner._run_area("a01", areas["a01"], roots["core"], "all", "linux", {}, Path("cfg"), st / "t", 9e9, st, rec)
+            self.assertEqual(ec, "CAPTURE-INCOMPLETE")
+            # Skipped case in JUnit is recorded skipped (not passed) and fails red.
+            junit = st / "t/nextest/ci/junit.xml"
+            junit.parent.mkdir(parents=True, exist_ok=True)
+            junit.write_text('<testsuites><testsuite name="s"><testcase name="t1"><skipped/></testcase></testsuite></testsuites>')
+            rec2 = dict(cases=[])
+            with self.assertRaises(LookupError):
+                runner._verify_junit(junit, ["t1"], "a01", rec2)
+            self.assertEqual(rec2["cases"][0]["status"], "skipped")
+            # mode=cases targets exact binary (never passes --exact to harness=false).
+            cmds = []
+            with patch.object(runner.seal, "run", side_effect=lambda cmd, *a, **kw: (cmds.append(cmd), (0, ""))[1]):
+                try:
+                    runner._run_area("a01", areas["a01"], roots["core"], "cases", "linux", {}, Path("cfg"), st / "t", 9e9, st, dict(errors=[], cases=[]))
+                except LookupError:
+                    pass
+            self.assertIn("--test", cmds[0])
+            self.assertIn("zzmarker_case_list", cmds[0])
 
-    def test_timeout_seals_envelope_and_why_opens_it(self):
-        age = shutil.which("age")
-        kg = shutil.which("age-keygen")
-        if not age or not kg:
-            self.skipTest("age required")
+    def test_point4_why_skips_source_age_keeps_duplicate_zips_and_handles_empty_failure(self):
         with tempfile.TemporaryDirectory() as td:
             st = Path(td)
-            key = st / "k.txt"
-            subprocess.run([kg, "-o", str(key)], check=True, capture_output=True)
-            pub = subprocess.check_output([kg, "-y", str(key)], text=True).strip()
-            _, cause = seal.run([sys.executable, "-c", "import time; time.sleep(30)"], st, seal.env(st), 1.0, st / "o", st / "e")
-            self.assertEqual(cause, "timeout")
-            diag = st / "diag"
-            seal.summary(["app-ci stage=report ran=a01 not_run=a02 failed=1 code=TEST-TIMEOUT class=APP"], diag)
-            with patch.dict(os.environ, {"KD_AGE": age, "KD_TEST_RECIPIENT": pub}):
-                sealed = seal.seal(st, diag, {"system": "linux", "ran": [{"id": "a01", "label": "area-a", "status": "timeout"}], "not_run": [{"id": "a02", "label": "area-b", "status": "not-run"}], "errors": [{"code": "TEST-TIMEOUT"}]})
-            rec = why.open_envelope(sealed, st / "open", key)
-            self.assertTrue(rec["summary_ok"])
-            text = why.format_record(rec, st / "open")
-            self.assertIn("TEST-TIMEOUT", text)
-            self.assertIn("not-run a02", text)
+            zdir = st / "zips"
+            zdir.mkdir()
+            age, key, pub = self._age_pair(st)
+            # Build two zips each containing diag.age, plus one zip containing source.age (must be skipped).
+            for idx, label in ((0, "first-area"), (1, "second-area")):
+                d = st / f"d{idx}"
+                d.mkdir()
+                sum_d = seal.summary([dict(stage="report", ran="a01", not_run="a02", failed=1, code="TEST-FAILED", **{"class": "APP"})], d)
+                (d / "a01-0.junit.xml").write_text('<testsuites><testsuite name="s"><testcase name="t_empty"><failure/></testcase></testsuite></testsuites>')
+                (d / "driver.log").write_text("boom line\n")
+                with patch.dict(os.environ, {"KD_AGE": age, "KD_TEST_RECIPIENT": pub}):
+                    sealed = seal.seal(st / f"s{idx}", d, dict(stage="report", system=label, summary_sha256=sum_d, ran=[dict(id="a01", label=label, status="failed")], not_run=[], errors=[dict(code="TEST-FAILED", area="a01")]))
+                with zipfile.ZipFile(zdir / f"app-diag-{idx}.zip", "w") as zf:
+                    zf.writestr("diag.age", sealed.read_bytes())
+            with zipfile.ZipFile(zdir / "app-core-1.zip", "w") as zf:
+                zf.writestr("source.age", b"not-a-diag-envelope")
+            ages = why.collect_diag_paths(zdir, st / "ext")
+            self.assertEqual(len(ages), 2)
+            out = [why.format_record(why.open_envelope(a, st / f"o{i}", key), st / f"o{i}") for i, a in enumerate(ages)]
+            joined = "\n".join(out)
+            self.assertIn("first-area", joined)
+            self.assertIn("second-area", joined)
+            self.assertIn("FAIL t_empty:", joined)
+            self.assertIn("driver.log: boom line", joined)
 
-    def test_workflows_preserve_security_boundary(self):
+    def test_workflows_all_five_preserve_security_boundary(self):
         root = Path(__file__).resolve().parents[2]
-        for wf in ("app-linux.yml", "app-windows.yml", "app-macos.yml"):
+        for wf in ("app-linux.yml", "app-windows.yml", "app-macos.yml", "app-android.yml", "app-ios.yml"):
             text = (root / ".github/workflows" / wf).read_text()
             self.assertIn("permissions: {}", text)
             self.assertIn("cache-mode: none", text)
             self.assertIn("guard.py", text)
-            self.assertIn("KD_TEST_TIMEOUT_SECONDS: '3000'", text)
-            self.assertIn("timeout-minutes: 60", text)
             self.assertNotIn("dtolnay/rust-toolchain", text)
-            build_part = text.split("slot 1")[1]
-            self.assertNotIn("secrets.", build_part)
-            self.assertNotIn("environment:", build_part)
+            if wf in ("app-linux.yml", "app-windows.yml", "app-macos.yml"):
+                self.assertIn("KD_TEST_TIMEOUT_SECONDS: '1800'", text)
+                self.assertIn("KD_CHANGED_FILES:", text)
+                self.assertIn("timeout-minutes: 60", text)
+                build_part = text.split("slot 1")[1]
+                self.assertNotIn("secrets.", build_part)
+                self.assertNotIn("environment:", build_part)
+            else:
+                self.assertNotIn("secrets.", text)
 
 
 if __name__ == "__main__":

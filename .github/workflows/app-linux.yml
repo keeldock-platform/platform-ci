@@ -14,6 +14,7 @@ on:
         options: [all, areas, cases, failed, changed]
         default: all
       areas: {type: string, default: ''}
+      changed_files: {type: string, default: ''}
       faults: {type: string, default: ''}
       debug: {type: boolean, default: false}
 permissions: {}
@@ -119,9 +120,10 @@ jobs:
           KD_SYSTEM: linux
           KD_MODE: ${{ inputs.mode }}
           KD_AREAS: ${{ inputs.areas }}
+          KD_CHANGED_FILES: ${{ inputs.changed_files }}
           KD_FAULTS: ${{ inputs.faults }}
           KD_DEBUG: ${{ inputs.debug }}
-          KD_TEST_TIMEOUT_SECONDS: '3000'
+          KD_TEST_TIMEOUT_SECONDS: '1800'
           CORE_SHA: ${{ inputs.core_sha }}
           TOOLS_SHA: ${{ inputs.tools_sha }}
           ACTIONS_READ_TOKEN: ${{ github.token }}

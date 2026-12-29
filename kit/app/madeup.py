@@ -60,7 +60,8 @@ def build(state, faults=()):
                     f'#[test] fn zzmarker_unlisted_fail() {{ assert!({str(sc != "case-unlisted-failure").lower()}, "zzmarker unlisted failure"); }}\n'
                 )
                 (folder / "alpha/tests/zzmarker_case_list.rs").write_text(text, encoding="utf-8", newline="\n")
-                cases_a = {s: [sel] for s in ("linux", "windows")}
+                target = [dict(package="zzmarker-alpha", kind="test", target="zzmarker_case_list", names=[sel])]
+                cases_a = {s: target for s in ("linux", "windows")}
             areas = dict(
                 a01=dict(label="zzmarker-area-a", packages=["zzmarker-alpha"], features=[], systems=sys_all, cases=cases_a),
                 a02=dict(label="zzmarker-area-b", packages=["zzmarker-beta"], features=[], systems=sys_all, cases={}),

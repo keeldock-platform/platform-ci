@@ -9,11 +9,11 @@ import urllib.request
 REPOSITORY = "keeldock-platform/platform-ci"
 OWNER_ID = 36836206
 CODES = {
+    "OK": "APP",
     "COMPILE": "APP",
     "TEST-FAILED": "APP",
     "TEST-CRASHED": "APP",
     "TEST-TIMEOUT": "APP",
-    "STEP-FAILED": "APP",
     "SETUP-TOOLCHAIN": "MACHINE",
     "DEPENDENCY-FETCH": "MACHINE",
     "MISSING-PACKAGE": "MACHINE",
@@ -28,6 +28,11 @@ CODES = {
     "CI-FAULT": "CI",
     "UNCOVERED-PACKAGE": "CI",
 }
+STAGES = ("acquire", "report")
+SYSTEMS = ("linux", "windows", "macos", "ios", "android")
+_WORDS = set(CODES) | set(CODES.values()) | set(STAGES) | set(SYSTEMS) | {"none", "made-up", "private"}
+_FIELDS = ("code", "class", "rule", "stage", "system", "ran", "not_run", "failed", "source")
+_AREA_ID = re.compile(r"a[0-9]{2}\Z")
 
 
 class Refused(Exception):
@@ -40,13 +45,38 @@ def refuse(rule, text):
     raise Refused(rule, text)
 
 
+def _valid_areas(value):
+    if value == "none":
+        return True
+    parts = value.split(",") if isinstance(value, str) else []
+    return bool(parts) and all(_AREA_ID.fullmatch(p) for p in parts)
+
+
+def line(fields):
+    if set(fields) - set(_FIELDS):
+        return "app-ci code=POLICY-REFUSED class=CI rule=8"
+    words = []
+    for key in _FIELDS:
+        if key not in fields:
+            continue
+        value = fields[key]
+        if key in ("ran", "not_run"):
+            allowed = isinstance(value, str) and _valid_areas(value)
+        else:
+            allowed = type(value) is int or (type(value) is str and value in _WORDS)
+        if not allowed:
+            return "app-ci code=POLICY-REFUSED class=CI rule=8"
+        words.append(f"{key}={value}")
+    return "app-ci " + " ".join(words)
+
+
 def guard(source, system, faults=()):
     hosted = bool(os.environ.get("GITHUB_ACTIONS"))
     if hosted and any(os.environ.get(k) for k in ("KD_AGE", "KD_TEST_RECIPIENT")):
         refuse(7, "test override on hosted runner")
     if "refused-policy" in faults:
         refuse(4, "planted refusal")
-    for key in ("ACTIONS_RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "RUNNER_DEBUG", "KD_DEBUG"):
+    for key in ("ACTIONS_RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "RUNNER_DEBUG"):
         if os.environ.get(key, "").lower() in ("1", "true"):
             refuse(4, "debug logging is on")
     if source not in ("made-up", "private"):
@@ -82,5 +112,5 @@ if __name__ == "__main__":
         faults = os.environ.get("KD_FAULTS", "").split() if src == "made-up" else ()
         guard(src, os.environ["KD_SYSTEM"], faults)
     except Refused as error:
-        print(f"app-ci code=POLICY-REFUSED class=CI rule={error.rule}", flush=True)
+        print("::error::" + line(dict(code="POLICY-REFUSED", rule=error.rule, **{"class": "CI"})), flush=True)
         sys.exit(1)
