@@ -60,6 +60,20 @@ def build(state, capture, faults):
                         ("compile", "missing-package") else "test", minutes=0.03 if fault == "endless-test" else 2,
                         argv=["cargo", "test", "--locked", "--offline", "--test", name]))
             (folder / "ci-app.json").write_text(json.dumps(config))
+        scenarios = [f for f in faults if f.startswith("case-")]
+        if scenarios:
+            if len(scenarios) != 1 or scenarios[0] not in ("case-clean", "case-missing", "case-listed-failure", "case-unlisted-failure"):
+                raise ValueError("unknown case fixture")
+            scenario = scenarios[0]
+            rows = []
+            if alias == "core":
+                selected = "zzmarker_selected_fail" if scenario == "case-listed-failure" else "zzmarker_absent" if scenario == "case-missing" else "zzmarker_selected_pass"
+                text = '#[test] fn zzmarker_selected_pass() { assert!(true); }\n'
+                text += '#[test] fn zzmarker_selected_fail() { assert!(%s, "zzmarker selected failure in zzmarker_private_note.txt"); }\n' % ("false" if scenario == "case-listed-failure" else "true")
+                text += '#[test] fn zzmarker_unlisted_fail() { assert!(%s, "zzmarker unlisted failure"); }\n' % ("false" if scenario == "case-unlisted-failure" else "true")
+                (folder / "alpha/tests/zzmarker_case_list.rs").write_text(text)
+                rows = [dict(folder=".", package="zzmarker-alpha", kind="test", target="zzmarker_case_list", cases=[dict(name=selected, reason="new")])]
+            (folder / ".ci-app-cases.json").write_text(json.dumps(dict(schema=1, systems=dict(linux=rows, windows=rows))))
         shas[alias] = commit(capture, state, folder, "zzmarker made-up " + alias)
         if alias == "tools":
             shas[alias] = commit(capture, state, folder, "zzmarker made-up later", allow_empty=True)

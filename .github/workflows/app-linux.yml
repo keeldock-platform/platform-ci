@@ -186,6 +186,7 @@ jobs:
           KD_SYSTEM: linux
           KD_PART: ${{ matrix.part }}
           KD_OF: '5'
+          KD_PARTS: ${{ inputs.parts }}
           KD_IDS: ${{ inputs.ids }}
           KD_FAULTS: ${{ inputs.faults }}
           KD_DEBUG: ${{ inputs.debug }}

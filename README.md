@@ -70,3 +70,16 @@ altered or unfinished receipt refuses that part. Older parts without receipts st
 older evidence. This checks trusted writer output without a browser, not GitHub's rendered page
 or a hostile administrator's later edits; unavailable rendered summaries remain missing public
 proof rather than silently passing.
+
+Private Linux/Windows case selection comes only from .ci-app-cases.json read with git show at
+each fetched source SHA, before project execution. Schema 1 contains systems.linux/windows arrays
+of folder/package/kind/target and cases arrays of name/reason (new, changed, earlier-failed).
+Both source files are mandatory, even for a source with an explicitly empty list; the combined
+selection must be nonempty. Names remain in source and sealed diagnostics, never public inputs,
+variables or names. Full partitions are mandatory; ordinal narrowing is refused. Nextest programs
+use native -- --exact filters, include explicitly selected ignored cases, and reconcile JUnit
+names/counts with the list; missing, extra, duplicate or skipped cases fail. Long lists are split
+into bounded native-filter calls and a later pass cannot erase an earlier failure. Unselected
+programs are explicitly excluded; the full census stays intact and separate case counts are
+reported. Selected doctest/custom-harness programs are refused before any build until an exact
+case/receipt contract for that runner is reviewed. macOS keeps the full set.

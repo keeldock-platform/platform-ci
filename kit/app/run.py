@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import capture as capture_module
 import fetch as fetch_module
 import madeup
+import cases as case_module
 import plan as plan_module
 import public
 
@@ -70,7 +71,7 @@ class Job:
         codes.append(code)
         self.save("codes", codes)
         fields = dict(code=code, **{"class": public.CODES[code]})
-        if program:
+        if program and not self.load("config", {}).get("case_specs"):
             fields["id"] = program
         if rule:
             fields["rule"] = rule
@@ -206,6 +207,10 @@ def stage_fetch(job):
     finally:
         for name in [n for n in os.environ if n.startswith("SOURCE_")]:
             del os.environ[name]
+    limited = case_module.enabled(source, system, config["faults"])
+    if limited:
+        case_module.complete_parts(os.environ.get("KD_PARTS", "" if os.environ.get("GITHUB_ACTIONS") else json.dumps(list(range(1,config["of"]+1)))) , config["of"])
+        config["case_specs"] = {alias: case_module.parse(fetcher.git(root, "show", shas[alias] + ":" + case_module.FILE)) for alias,root in roots.items()}
     config.update(shas={a: shas[a] for a in roots}, roots={a: str(p) for a, p in roots.items()},
                   cargo_env=fetch_module.cargo_settings(mirrors, sources))
     job.save("config", config)
@@ -257,8 +262,12 @@ def stage_prepare(job):
         job.record["census"] = dict(count=len(found), sha256=digest)
         if expected != dict(count=len(found), sha256=digest):
             public.refuse(12, "full census differs from the owner-reviewed set", "inspect and approve exact census")
-    job.save("plan", found)
     share = plan_module.selection(found, config["part"], config["of"], config["ids"])
+    if config.get("case_specs"):
+        if config["ids"]:public.refuse(12, "program narrowing would omit private selected cases", "use the complete pinned case list")
+        case_module.apply(found, config["case_specs"], system)
+        job.record["selected_cases"] = sum(len(p.get("cases", [])) for p in share)
+    job.save("plan", found)
     if len(plan_module.batches(share)) > plan_module.MAX_BATCHES:
         public.refuse(12, "too many batches for independent uploads", "increase the number of job parts")
     job.save("share", share)
@@ -318,7 +327,7 @@ class Batch:
         groups = {}
         for program in self.programs:
             key = (program["package"], tuple(program["features"]), program["runner"],
-                   program["id"] if program["runner"] != "nextest" else "")
+                   program["id"] if program["runner"] != "nextest" or "cases" in program else "")
             groups.setdefault(key, []).append(program)
         for group in groups.values():
             if self.left() < 120:
@@ -400,6 +409,19 @@ class Batch:
         self.set(program, "failed", classify(text, "TEST-FAILED"), excerpt(text))
 
     def nextest(self, group, common, cwd, env, target):
+        if "cases" in group[0]:
+            pieces = list(case_module.chunks(group[0]["cases"]))
+            if len(pieces) > 1:
+                outcomes = []
+                for names in pieces:
+                    program = dict(group[0], cases=names)
+                    self.done.pop(program["id"], None)
+                    self.nextest([program], common, cwd, env, target)
+                    outcomes.append(self.done[program["id"]])
+                # Preserve any failed chunk; later success cannot erase it.
+                worst = next((r for r in outcomes if r["status"] != "passed"), outcomes[0])
+                self.done[group[0]["id"]] = dict(worst, tests=[n for r in outcomes for n in r["tests"]], case_results=[c for r in outcomes for c in r.get("case_results", [])], chunks=len(pieces))
+                return
         profile = self.job.state / "nextest.toml"
         minutes = group[0]["minutes"]
         period = minutes * 30
@@ -411,18 +433,36 @@ class Batch:
         report.unlink(missing_ok=True)
         command = ["cargo", "nextest", "run", "--no-fail-fast", "--no-tests=pass", "--config-file", str(profile),
                    "--profile", "kd"] + common + selectors(group)
+        if "cases" in group[0]:
+            command[command.index("--no-tests=pass")] = "--no-tests=fail"
+            command += case_module.native_args(group[0]["cases"])
         result = self.job.capture.run(display(command), cwd, env, min(self.left(), 5400))
         suites = None
         if report.is_file():
             shutil.copyfile(report, self.job.capture.directory / ("junit-%03d.xml" % result.record["index"]))
             suites = {s.get("name"): s for s in ElementTree.parse(report).getroot().iter("testsuite")}
+        if "cases" in group[0]:
+            try:
+                actual_cases = case_module.verify(group[0]["cases"], suites)
+                if result.record["exit"] == 100 and not any(c.find("failure") is not None or c.find("error") is not None for c in actual_cases):raise ValueError("runner exit disagrees with case results")
+                if not result.ok and result.record["exit"] != 100:raise ValueError("runner did not complete selected cases")
+            except ValueError as error:
+                self.set(group[0], "failed", "CI-FAULT", str(error) + "\n" + excerpt(result.text()))
+                observed = [c for suite in (suites or {}).values() for c in suite.iter("testcase")]
+                self.done[group[0]["id"]]["case_results"] = [dict(name=c.get("name"), status="skipped" if c.find("skipped") is not None else "failed" if c.find("failure") is not None or c.find("error") is not None else "passed") for c in observed]
+                return
         for program in group:
             name = program["package"]
             if program["kind"] == "test":
                 name += "::" + program["target"]
             elif program["kind"] in ("bin", "example"):
                 name += "::%s/%s" % (program["kind"], program["target"])
+            if "cases" in program and name not in (suites or {}):
+                self.set(program, "failed", "CI-FAULT", "selected binary suite missing")
+                continue
             self.judge(program, name, suites, result)
+            if "cases" in program:
+                self.done[program["id"]]["case_results"] = [dict(name=c.get("name"), status="failed" if c.find("failure") is not None or c.find("error") is not None else "passed") for c in actual_cases]
 
     def judge(self, program, name, suites, result):
         suite = (suites or {}).get(name)
@@ -452,9 +492,9 @@ class Batch:
             names.append(case.get("name"))
             texts.append("%s\n%s" % (case.get("name"), excerpt(said, 25)))
         if not worst:
-            return self.set(program, "passed")
+            return self.set(program, "passed", tests=program.get("cases", []))
         code = {"failed": "TEST-FAILED", "timeout": "TEST-TIMEOUT", "crashed": "TEST-CRASHED"}[worst]
-        self.set(program, worst, code, "\n\n".join(texts), names)
+        self.set(program, worst, code, "\n\n".join(texts), program.get("cases", names))
 
 
 def one_batch(job):
@@ -503,6 +543,7 @@ def one_batch(job):
 
 
 def stage_report(job):
+    config = job.load("config", {})
     share, results = job.load("share"), job.load("results", {})
     codes = job.load("codes", [])
     if share is None:
@@ -526,6 +567,18 @@ def stage_report(job):
     count = {state: sum(1 for v in results.values() if v["status"] == state) for state in ("passed", "excluded")}
     rows.append(dict(stage="report", programs=len(share), passed=count["passed"], skipped=count["excluded"],
                      failed=len(share) - count["passed"] - count["excluded"], left=len(missing)))
+    if config.get("case_specs"):
+        expected = sum(len(p.get("cases", [])) for p in share)
+        actual = [c for r in results.values() for c in r.get("case_results", [])]
+        executed = [c for c in actual if c["status"] != "skipped"]
+        passed = sum(c["status"] == "passed" for c in executed)
+        failed = len(executed) - passed
+        job.record["case_census"] = dict(expected=expected, observed=len(actual), executed=len(executed), passed=passed, failed=failed)
+        if len(executed) != expected and "CI-FAULT" not in codes:
+            job.problem("CI-FAULT", "selected case execution count differs")
+            codes.append("CI-FAULT")
+            rows.append(dict(code="CI-FAULT", count=1, **{"class":"CI"}))
+        rows.append(dict(stage="report", count=expected, total=len(executed), passed=passed, failed=failed, skipped=len(actual)-len(executed), left=max(0,expected-len(executed))))
     for row in rows:
         public.say(**row)
     public.summary(rows, job.capture.directory)

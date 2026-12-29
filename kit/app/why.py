@@ -201,6 +201,12 @@ def open_parts(sealed, opened, key):
 def repeat(program):
     if program["kind"] == "step":
         return "cd %s && %s" % (program["folder"], shlex.join(program["argv"]))
+    if "cases" in program:
+        import cases
+        import run
+        command = ["cargo", "nextest", "run", "--locked", "--offline", "--no-tests=fail", "-p", program["package"]] + program["features"] + run.selectors([program]) + cases.native_args(program["cases"])
+        folder = program["alias"] if program["folder"] == "." else program["alias"] + "/" + program["folder"]
+        return "cd %s && %s" % (folder, shlex.join(command))
     command = ["cargo", "test", "--locked", "-p", program["package"]] + program["features"]
     command += {"lib": ["--lib"], "doc": ["--doc"]}.get(program["kind"], ["--" + program["kind"], program["target"]])
     folder = program["alias"] if program["folder"] == "." else program["alias"] + "/" + program["folder"]
@@ -228,7 +234,12 @@ def page(records, jobs, public_log=""):
             "%d problems" % len(errors) if errors else "incomplete evidence" if ended else "not finished")
         if key.startswith("source acquisition ") and ended and not errors:
             state = "completed; no project program executed here"
+        case_census = next((r["case_census"] for r in reversed(parts) if "case_census" in r), None)
+        if case_census and case_census["expected"] == 0 and not errors:
+            state = "no listed cases assigned; programs intentionally excluded"
         lines.append("== %s: %s (%d programs passed)" % (key, state, passed))
+        if case_census:
+            lines.append("  selected cases: " + json.dumps(case_census, sort_keys=True))
         for receipt in (r for r in parts if r.get("summary_verified")):
             lines.append("  sealed summary verified (" + receipt["summary_delivery"] + "): SHA256 " + receipt["summary_sha256"] + "; exact text: " + receipt["folder"] + "/summary.txt")
         for record, error in errors:
@@ -241,7 +252,7 @@ def page(records, jobs, public_log=""):
             lines += ["    | " + text for text in error["text"].strip().splitlines()[:12]]
             if program:
                 lines.append("    repeat here: " + repeat(program))
-                lines.append("    repeat in CI: ids=%s" % error["id"])
+                lines.append("    repeat in CI: full pinned case list; program narrowing refused" if "cases" in program else "    repeat in CI: ids=%s" % error["id"])
             lines.append("    full output: " + record["folder"])
         if not ended:
             lines.append("  no final part yet: the job still runs, or ended without one")
