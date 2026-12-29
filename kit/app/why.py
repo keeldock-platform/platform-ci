@@ -52,10 +52,15 @@ def open_parts(sealed, opened, key):
         if done.returncode:
             broken.append(envelope.name)
             continue
-        with tarfile.open(archive, "r:gz") as bundle:
-            bundle.extractall(target, filter="data")
-        archive.unlink()
-        record = json.loads((target / "record.json").read_text(encoding="utf-8"))
+        try:
+            with tarfile.open(archive, "r:*") as bundle:
+                bundle.extractall(target, filter="data")
+            record = json.loads((target / "record.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError, tarfile.TarError):
+            broken.append(envelope.name)
+            continue
+        finally:
+            archive.unlink(missing_ok=True)
         record["folder"] = str(target)
         records.append(record)
     return records, broken
