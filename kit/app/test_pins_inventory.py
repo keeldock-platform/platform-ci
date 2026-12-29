@@ -12,12 +12,34 @@ import zipfile
 
 import capture
 import check_pins
+import madeup
 import tools_transfer as transfer
 
 
 class PinsAndInventory(unittest.TestCase):
     def test_all_made_up_input_sets_keep_every_registered_pin(self):
         self.assertEqual(check_pins.fixtures(), 8)
+
+    def test_made_up_writes_lf_for_cross_os_binding(self):
+        # On Windows, Path.write_text translates "\n" to "\r\n" when newline is None.
+        # Simulate LF and CRLF defaults so every OS catches commit-SHA drift that
+        # breaks cross-OS tools_transfer.receive("source binding").
+        real_write_text = Path.write_text
+
+        def with_default_newline(default):
+            def writer(path, data, encoding=None, errors=None, newline=None):
+                return real_write_text(path, data, encoding=encoding or "utf-8", errors=errors,
+                                       newline=default if newline is None else newline)
+            return writer
+
+        for faults in check_pins.SCENARIOS:
+            with self.subTest(faults=faults), tempfile.TemporaryDirectory() as lf_dir, tempfile.TemporaryDirectory() as crlf_dir:
+                lf_state, crlf_state = Path(lf_dir), Path(crlf_dir)
+                with patch.object(Path, "write_text", with_default_newline("\n")):
+                    _, lf_shas = madeup.build(lf_state, capture.Capture(lf_state / "cap"), list(faults))
+                with patch.object(Path, "write_text", with_default_newline("\r\n")):
+                    _, win_shas = madeup.build(crlf_state, capture.Capture(crlf_state / "cap"), list(faults))
+                self.assertEqual(win_shas, lf_shas)
 
     def test_missing_and_unreachable_reverse_pin_refuse(self):
         # Both directions matter. An object outside the handed-off tip's history
