@@ -64,6 +64,10 @@ def build(state, capture, faults):
         if scenarios:
             if len(scenarios) != 1 or scenarios[0] not in ("case-clean", "case-missing", "case-listed-failure", "case-unlisted-failure"):
                 raise ValueError("unknown case fixture")
+            if alias == "tools":
+                # Core's lockfile pins this original tree. Keep it in the bundle's
+                # history before adding the case-selection manifest to the tip.
+                commit(capture, state, folder, "zzmarker made-up " + alias)
             scenario = scenarios[0]
             rows = []
             if alias == "core":

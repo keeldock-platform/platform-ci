@@ -83,3 +83,19 @@ into bounded native-filter calls and a later pass cannot erase an earlier failur
 programs are explicitly excluded; the full census stays intact and separate case counts are
 reported. Selected doctest/custom-harness programs are refused before any build until an exact
 case/receipt contract for that runner is reviewed. macOS keeps the full set.
+
+Before dispatching a made-up trial, run `python3 -B kit/app/check_pins.py --made-up`
+locally. This Git-only preflight checks every input set without compiling or contacting a
+network. Fixture overlays preserve the original dependency commit in source history.
+Before a private dispatch, the closure/census preparation must call `check_pins.verify`
+on clean closed source checkouts, their registered URLs and exact tips, in both directions.
+Every registered cross-source lockfile pin must exist and be an ancestor of its supplied
+tip, so the prerequisite-free bundle actually contains it. A local loose object is not enough.
+This is separate from confirming that the closed tips are published and the stored readers
+can access them; local object checks cannot establish either remote fact. Receiving jobs
+also check all registered lockfile pins before any project preparation or build.
+
+Live artifact listings can change while other jobs upload. The handoff retries an incomplete
+whole listing at most five times and never consumes partial results; a persistent mismatch
+or missing expected artifact still fails. Private diagnostic logs keep count observations.
+Exact artifact run binding and single-entry ZIP checks continue to reject unexpected files.

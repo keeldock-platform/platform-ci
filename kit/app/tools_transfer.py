@@ -49,13 +49,24 @@ def env(state):
 
 
 def artifacts(state):
-    result = subprocess.run(["gh", "api", "--paginate", "--slurp", "repos/%s/actions/runs/%s/artifacts?per_page=100" %
-        (public.REPOSITORY, os.environ["GITHUB_RUN_ID"])], env=env(state), capture_output=True, check=True)
-    pages = json.loads(result.stdout)
-    entries = [a for page in pages for a in page["artifacts"]]
-    if any(p["total_count"] != len(entries) for p in pages) or len({a["id"] for a in entries}) != len(entries):
-        raise ValueError("incomplete artifact inventory")
-    return entries
+    # Uploads continue while receivers wait. This paginated endpoint is not a
+    # snapshot: counts/pages can disagree during an upload. Never use a partial
+    # list; retry the whole listing briefly, then fail closed. Keep private count
+    # observations so a future failure can distinguish page churn from absence.
+    for attempt in range(5):
+        result = subprocess.run(["gh", "api", "--paginate", "--slurp", "repos/%s/actions/runs/%s/artifacts?per_page=100" %
+            (public.REPOSITORY, os.environ["GITHUB_RUN_ID"])], env=env(state), capture_output=True, check=True)
+        pages = json.loads(result.stdout)
+        entries = [a for page in pages for a in page["artifacts"]]
+        unique = len({a["id"] for a in entries})
+        complete = bool(pages) and all(type(p["total_count"]) is int and p["total_count"] == len(entries) for p in pages) and unique == len(entries)
+        print("artifact inventory " + json.dumps(dict(attempt=attempt+1, counts=[p["total_count"] for p in pages],
+            entries=len(entries), unique=unique, complete=complete)), file=sys.stderr)
+        if complete:
+            return entries
+        if attempt < 4:
+            time.sleep(1)
+    raise ValueError("incomplete artifact inventory after bounded retries")
 
 
 def download(state, name, member):
