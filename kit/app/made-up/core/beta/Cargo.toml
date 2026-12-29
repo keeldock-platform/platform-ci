@@ -1,0 +1,7 @@
+[package]
+name = "zzmarker-beta"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+zzmarker-shared = { git = "https://github.com/example-org/made-up-tools", rev = "3e76160c70481493dd7139af1bd9e48348ab29ea" }

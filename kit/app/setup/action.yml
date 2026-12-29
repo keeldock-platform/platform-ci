@@ -1,0 +1,44 @@
+name: app-setup
+description: Public tools and system packages; nothing here has seen private source
+inputs:
+  system:
+    description: Target system
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Free disk space
+      if: runner.os == 'Linux' && inputs.system == 'linux'
+      shell: bash
+      run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+    # Retry loop from zed-industries/gpui .github/actions/linux-deps at 65540dc32469966a7504550f8c730b05b355ec56, Apache-2.0.
+    - name: System packages
+      if: runner.os == 'Linux' && inputs.system == 'linux'
+      shell: bash
+      run: |
+        for attempt in 1 2 3; do
+          if sudo apt-get update; then
+            break
+          fi
+          if [ "$attempt" -eq 3 ]; then
+            echo "apt-get update failed after $attempt attempts" >&2
+            exit 1
+          fi
+          echo "apt-get update failed (attempt $attempt), retrying in 30s..."
+          sleep 30
+        done
+        sudo apt-get install -y --no-install-recommends \
+          build-essential pkg-config ca-certificates python3 curl \
+          libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev \
+          libwayland-dev libxcb1-dev libxcb-xkb-dev libvulkan1 mesa-vulkan-drivers \
+          libssl-dev libsqlite3-dev libzstd-dev clang libclang-dev cmake perl \
+          libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev patchelf \
+          dbus dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk \
+          xvfb xauth openbox picom weston xdotool x11-utils imagemagick \
+          dpkg-dev desktop-file-utils hicolor-icon-theme fonts-dejavu-core fonts-liberation
+    - name: Test runner
+      if: inputs.system != 'ios' && inputs.system != 'android'
+      uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+      with:
+        tool: nextest@0.9.154
+        fallback: none

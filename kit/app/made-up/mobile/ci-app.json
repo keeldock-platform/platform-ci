@@ -1,0 +1,12 @@
+{
+  "steps": {
+    "ios": [
+      {"name": "zzmarker rust library", "kind": "build", "cwd": "core", "argv": ["cargo", "build", "--locked", "--target", "aarch64-apple-ios-sim"]},
+      {"name": "zzmarker simulator tests", "kind": "test", "cwd": "ios", "argv": ["sh", "test.sh"]}
+    ],
+    "android": [
+      {"name": "zzmarker rust library", "kind": "build", "cwd": "core", "argv": ["cargo", "build", "--locked", "--target", "aarch64-linux-android"]},
+      {"name": "zzmarker jvm check", "kind": "test", "cwd": "android", "argv": ["sh", "test.sh"]}
+    ]
+  }
+}

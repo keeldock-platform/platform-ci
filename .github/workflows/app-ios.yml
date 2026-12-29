@@ -1,0 +1,66 @@
+name: App iOS
+run-name: app ios ${{ inputs.source }}
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Which source to build
+        type: choice
+        options:
+          - made-up
+          - private
+        default: made-up
+      mobile_sha:
+        description: Revision id
+        type: string
+        default: ''
+      ids:
+        description: Anonymous program ids, empty for all
+        type: string
+        default: ''
+      faults:
+        description: Faults planted in the made-up project
+        type: string
+        default: ''
+      debug:
+        description: More detail in the sealed result
+        type: boolean
+        default: false
+permissions: {}
+cache-mode: none
+jobs:
+  part:
+    name: ios part 1 of 1
+    runs-on: macos-26
+    timeout-minutes: 240
+    environment: ${{ inputs.source == 'private' && 'app-source-read' || '' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/kit/app/setup
+        with:
+          system: ios
+      - name: Fetch source
+        shell: bash
+        env:
+          KD_SOURCE: ${{ inputs.source }}
+          KD_SYSTEM: ios
+          KD_PART: 1
+          KD_OF: '1'
+          KD_IDS: ${{ inputs.ids }}
+          KD_FAULTS: ${{ inputs.faults }}
+          KD_DEBUG: ${{ inputs.debug }}
+          KD_BUDGET_MINUTES: '210'
+          KD_JOB: ios
+          MOBILE_SHA: ${{ inputs.mobile_sha }}
+          SOURCE_MAP: ${{ inputs.source == 'private' && secrets.SOURCE_MAP || '' }}
+          SOURCE_READ_01: ${{ inputs.source == 'private' && secrets.SOURCE_READ_01 || '' }}
+          SOURCE_READ_03: ${{ inputs.source == 'private' && secrets.SOURCE_READ_03 || '' }}
+        run: python3 -I -B kit/app/run.py fetch
+      - uses: $/kit/app/all
+        if: always()
+        with:
+          name: app-ios

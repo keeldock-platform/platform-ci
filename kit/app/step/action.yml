@@ -1,0 +1,32 @@
+name: app-step
+description: One stage of the job, then upload of what it sealed
+inputs:
+  stage:
+    description: Stage name
+    required: true
+  seq:
+    description: Part number
+    required: true
+  name:
+    description: Artifact name stem
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Stage
+      shell: bash
+      env:
+        KD_STAGE: ${{ inputs.stage }}
+        KD_SEQ: ${{ inputs.seq }}
+      run: |
+        python=python3
+        if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+        "$python" -I -B kit/app/run.py "$KD_STAGE"
+    - name: Upload sealed part
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}-${{ inputs.seq }}
+        path: ${{ runner.temp }}/app/upload/*/*.age
+        if-no-files-found: ignore
+        retention-days: 1

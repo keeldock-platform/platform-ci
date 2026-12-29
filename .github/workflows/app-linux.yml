@@ -1,0 +1,79 @@
+name: App Linux
+run-name: app linux ${{ inputs.source }}
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Which source to build
+        type: choice
+        options:
+          - made-up
+          - private
+        default: made-up
+      core_sha:
+        description: Revision id
+        type: string
+        default: ''
+      tools_sha:
+        description: Revision id
+        type: string
+        default: ''
+      parts:
+        description: Part numbers to run
+        type: string
+        default: '[1,2,3,4,5]'
+      ids:
+        description: Anonymous program ids, empty for all
+        type: string
+        default: ''
+      faults:
+        description: Faults planted in the made-up project
+        type: string
+        default: ''
+      debug:
+        description: More detail in the sealed result
+        type: boolean
+        default: false
+permissions: {}
+cache-mode: none
+jobs:
+  part:
+    name: linux part ${{ matrix.part }} of 5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    environment: ${{ inputs.source == 'private' && 'app-source-read' || '' }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/kit/app/setup
+        with:
+          system: linux
+      - name: Fetch source
+        shell: bash
+        env:
+          KD_SOURCE: ${{ inputs.source }}
+          KD_SYSTEM: linux
+          KD_PART: ${{ matrix.part }}
+          KD_OF: '5'
+          KD_IDS: ${{ inputs.ids }}
+          KD_FAULTS: ${{ inputs.faults }}
+          KD_DEBUG: ${{ inputs.debug }}
+          KD_BUDGET_MINUTES: '210'
+          KD_JOB: linux-${{ matrix.part }}
+          CORE_SHA: ${{ inputs.core_sha }}
+          TOOLS_SHA: ${{ inputs.tools_sha }}
+          SOURCE_MAP: ${{ inputs.source == 'private' && secrets.SOURCE_MAP || '' }}
+          SOURCE_READ_01: ${{ inputs.source == 'private' && secrets.SOURCE_READ_01 || '' }}
+          SOURCE_READ_02: ${{ inputs.source == 'private' && secrets.SOURCE_READ_02 || '' }}
+        run: python3 -I -B kit/app/run.py fetch
+      - uses: $/kit/app/all
+        if: always()
+        with:
+          name: app-linux-${{ matrix.part }}

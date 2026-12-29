@@ -1,0 +1,19 @@
+[package]
+name = "zzmarker-alpha"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+extra = []
+
+[[bin]]
+name = "zzmarker-tool"
+path = "src/tool.rs"
+
+[[test]]
+name = "zzmarker_plain"
+harness = false
+
+[[test]]
+name = "zzmarker_needs_feature"
+required-features = ["extra"]
