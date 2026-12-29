@@ -4,51 +4,30 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: Which source to build
         type: choice
-        options:
-          - made-up
-          - private
+        options: [made-up, private]
         default: made-up
-      core_sha:
-        description: Revision id
-        type: string
-        default: ''
-      tools_sha:
-        description: Revision id
-        type: string
-        default: ''
-      parts:
-        description: Part numbers to run
-        type: string
-        default: '[1,2,3,4,5]'
-      ids:
-        description: Anonymous program ids, empty for all
-        type: string
-        default: ''
-      faults:
-        description: Faults planted in the made-up project
-        type: string
-        default: ''
-      debug:
-        description: More detail in the sealed result
-        type: boolean
-        default: false
+      core_sha: {type: string, default: ''}
+      tools_sha: {type: string, default: ''}
+      mode:
+        type: choice
+        options: [all, areas, cases, failed, changed]
+        default: all
+      areas: {type: string, default: ''}
+      faults: {type: string, default: ''}
+      debug: {type: boolean, default: false}
 permissions: {}
 cache-mode: none
 jobs:
   tools:
     name: tools-acquire
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     environment: ${{ inputs.source == 'private' && 'source-read' || '' }}
-    permissions:
-      contents: read
-      actions: read
+    permissions: {contents: read, actions: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        with: {persist-credentials: false}
       - name: Admit before loading a source credential
         env:
           KD_SOURCE: ${{ inputs.source }}
@@ -56,13 +35,13 @@ jobs:
           KD_FAULTS: ${{ inputs.faults }}
           APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
           APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
-        run: python3 -I -B kit/app/transfer_guard.py
+        run: python3 -I -B kit/app/guard.py
       - name: Acquire and encrypt registered source
         env:
           KD_SOURCE: ${{ inputs.source }}
           KD_SYSTEM: windows
           KD_FAULTS: ${{ inputs.faults }}
-          APP_PARTS: ${{ inputs.parts }}
+          APP_SLOTS: '["1"]'
           TOOLS_SHA: ${{ inputs.tools_sha }}
           ACTIONS_READ_TOKEN: ${{ github.token }}
           APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
@@ -71,34 +50,21 @@ jobs:
           SOURCE_REPOSITORY_OWNER: ${{ inputs.source == 'private' && secrets.SOURCE_REPOSITORY_OWNER || '' }}
           SOURCE_READER_CLIENT_ID: ${{ vars.SOURCE_READER_CLIENT_ID }}
           SOURCE_READER_INSTALLATION_ID: ${{ vars.SOURCE_READER_INSTALLATION_ID }}
-        run: python3 -I -B kit/app/tools_transfer.py producer
-      - name: Upload encrypted source only
+        run: python3 -I -B kit/app/acquire.py producer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: 'app-tools-${{ github.run_attempt }}', path: '${{ runner.temp }}/app-tools/cipher/source.age', if-no-files-found: error, retention-days: 1}
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: app-tools-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/app-tools/cipher/source.age
-          if-no-files-found: error
-          retention-days: 1
-      - name: Upload sealed acquisition diagnostics
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: app-tools-diagnostics-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/app-tools/upload/*/*.age
-          if-no-files-found: ignore
-          retention-days: 1
+        with: {name: 'app-tools-diag-${{ github.run_attempt }}', path: '${{ runner.temp }}/app-tools/upload/*.age', if-no-files-found: ignore, retention-days: 1}
   core:
     name: core-acquire
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     environment: ${{ inputs.source == 'private' && 'source-read-core' || '' }}
-    permissions:
-      contents: read
-      actions: read
+    permissions: {contents: read, actions: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        with: {persist-credentials: false}
       - name: Admit before loading a source credential
         env:
           KD_SOURCE: ${{ inputs.source }}
@@ -106,13 +72,13 @@ jobs:
           KD_FAULTS: ${{ inputs.faults }}
           APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
           APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
-        run: python3 -I -B kit/app/transfer_guard.py
+        run: python3 -I -B kit/app/guard.py
       - name: Acquire and encrypt registered source
         env:
           KD_SOURCE: ${{ inputs.source }}
           KD_SYSTEM: windows
           KD_FAULTS: ${{ inputs.faults }}
-          APP_PARTS: ${{ inputs.parts }}
+          APP_SLOTS: '["1"]'
           APP_ACQUIRE_ALIAS: core
           CORE_SHA: ${{ inputs.core_sha }}
           SOURCE_MAP: ${{ inputs.source == 'private' && secrets.SOURCE_MAP || '' }}
@@ -120,82 +86,50 @@ jobs:
           ACTIONS_READ_TOKEN: ${{ github.token }}
           APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
           APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
-        run: python3 -I -B kit/app/tools_transfer.py producer
-      - name: Upload encrypted source only
+        run: python3 -I -B kit/app/acquire.py producer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: 'app-core-${{ github.run_attempt }}', path: '${{ runner.temp }}/app-core/cipher/source.age', if-no-files-found: error, retention-days: 1}
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: app-core-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/app-core/cipher/source.age
-          if-no-files-found: error
-          retention-days: 1
-      - name: Upload sealed acquisition diagnostics
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: app-core-diagnostics-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/app-core/upload/*/*.age
-          if-no-files-found: ignore
-          retention-days: 1
-  part:
-    name: windows part ${{ matrix.part }} of 5
+        with: {name: 'app-core-diag-${{ github.run_attempt }}', path: '${{ runner.temp }}/app-core/upload/*.age', if-no-files-found: ignore, retention-days: 1}
+  run:
+    name: windows slot 1
     runs-on: windows-2025
-    timeout-minutes: 240
-    permissions:
-      contents: read
-      actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ${{ fromJSON(inputs.parts) }}
+    timeout-minutes: 60
+    permissions: {contents: read, actions: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        with: {persist-credentials: false}
       - uses: $/kit/app/setup
-        with:
-          system: windows
-      - name: Prepare ephemeral source receiver
+        with: {system: windows}
+      - name: Prepare ephemeral receiver
         shell: bash
         env:
           KD_SOURCE: ${{ inputs.source }}
           KD_SYSTEM: windows
-          KD_PART: ${{ matrix.part }}
+          KD_SLOT: '1'
           KD_FAULTS: ${{ inputs.faults }}
           APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
           APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
-        run: |
-          python=python3
-          if [ "$RUNNER_OS" = Windows ]; then python=python; fi
-          "$python" -I -B kit/app/tools_transfer.py peer
-      - name: Publish public receiver identity only
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: app-peer-${{ github.run_attempt }}-windows-${{ matrix.part }}
-          path: ${{ runner.temp }}/app-peer/public.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Fetch source
+        run: python -I -B kit/app/acquire.py peer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: 'app-peer-${{ github.run_attempt }}-windows-1', path: '${{ runner.temp }}/app-peer/public.json', if-no-files-found: error, retention-days: 1}
+      - name: Run selected tests
         shell: bash
         env:
-          APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
-          APP_SOURCE_CENSUS: ${{ inputs.source == 'private' && vars.APP_SOURCE_CENSUS || '' }}
-          APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
-          APP_TOOLS_TRANSFER: 'true'
-          ACTIONS_READ_TOKEN: ${{ github.token }}
           KD_SOURCE: ${{ inputs.source }}
           KD_SYSTEM: windows
-          KD_PART: ${{ matrix.part }}
-          KD_OF: '5'
-          KD_PARTS: ${{ inputs.parts }}
-          KD_IDS: ${{ inputs.ids }}
+          KD_MODE: ${{ inputs.mode }}
+          KD_AREAS: ${{ inputs.areas }}
           KD_FAULTS: ${{ inputs.faults }}
           KD_DEBUG: ${{ inputs.debug }}
-          KD_BUDGET_MINUTES: '210'
-          KD_JOB: windows-${{ matrix.part }}
+          KD_TEST_TIMEOUT_SECONDS: '3000'
           CORE_SHA: ${{ inputs.core_sha }}
           TOOLS_SHA: ${{ inputs.tools_sha }}
-        run: python -I -B kit/app/run.py fetch
-      - uses: $/kit/app/all
-        if: always()
-        with:
-          name: app-windows-${{ matrix.part }}
+          ACTIONS_READ_TOKEN: ${{ github.token }}
+          APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
+          APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
+        run: python -I -B kit/app/runner.py
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: 'app-windows-diag-${{ github.run_attempt }}', path: '${{ runner.temp }}/app/upload/*.age', if-no-files-found: ignore, retention-days: 1}

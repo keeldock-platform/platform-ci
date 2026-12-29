@@ -4,70 +4,24 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: Which source to build
         type: choice
-        options:
-          - made-up
-          - private
+        options: [made-up, private]
         default: made-up
-      mobile_sha:
-        description: Revision id
-        type: string
-        default: ''
-      ids:
-        description: Anonymous program ids, empty for all
-        type: string
-        default: ''
-      faults:
-        description: Faults planted in the made-up project
-        type: string
-        default: ''
-      debug:
-        description: More detail in the sealed result
-        type: boolean
-        default: false
 permissions: {}
 cache-mode: none
 jobs:
-  part:
-    name: android part 1 of 1
+  guard:
+    name: android deferred guard
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    permissions:
-      contents: read
+    timeout-minutes: 10
+    permissions: {contents: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: $/kit/app/setup
-        with:
-          system: android
-      - name: Admit before loading a source credential
+        with: {persist-credentials: false}
+      - name: Refuse private mobile until enabled
         env:
           KD_SOURCE: ${{ inputs.source }}
           KD_SYSTEM: android
-          KD_FAULTS: ${{ inputs.faults }}
           APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
           APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
-        run: python3 -I -B kit/app/transfer_guard.py
-      - name: Fetch source
-        shell: bash
-        env:
-          APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
-          APP_SOURCE_CENSUS: ${{ inputs.source == 'private' && vars.APP_SOURCE_CENSUS || '' }}
-          APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
-          KD_SOURCE: ${{ inputs.source }}
-          KD_SYSTEM: android
-          KD_PART: 1
-          KD_OF: '1'
-          KD_IDS: ${{ inputs.ids }}
-          KD_FAULTS: ${{ inputs.faults }}
-          KD_DEBUG: ${{ inputs.debug }}
-          KD_BUDGET_MINUTES: '210'
-          KD_JOB: android
-          MOBILE_SHA: ${{ inputs.mobile_sha }}
-        run: python3 -I -B kit/app/run.py fetch
-      - uses: $/kit/app/all
-        if: always()
-        with:
-          name: app-android
+        run: python3 -I -B kit/app/guard.py

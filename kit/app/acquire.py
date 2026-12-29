@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Cross-job encrypted source acquisition: numeric-ID Tools App JWT, git bundle, multi-recipient age."""
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import traceback
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import guard
+import madeup
+import seal
+
+TOOLS_ID = 1464398253  # Opaque registered Tools repo ID; no private repo name in public code.
+LIMIT = 256 * 1024 * 1024
+SHA = re.compile(r"[0-9a-f]{40}\Z")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")
+URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")
+HELPER = '!f() { test "$1" = get && printf "username=x-access-token\\npassword=%s\\n" "$KD_TOKEN"; }; f'
+
+
+def binding():
+    return {k: os.environ[k] for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SHA")}
+
+
+def peer_name(system, slot):
+    return f"app-peer-{os.environ['GITHUB_RUN_ATTEMPT']}-{system}-{slot}"
+
+
+def gh_env(state):
+    return dict(seal.env(state), GH_TOKEN=os.environ["ACTIONS_READ_TOKEN"])
+
+
+def api(path, token, method="GET", body=None):
+    req = urllib.request.Request(
+        "https://api.github.com" + path,
+        method=method,
+        headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "User-Agent": "app-ci"},
+        data=None if body is None else json.dumps(body).encode(),
+    )
+    with urllib.request.urlopen(req, timeout=30) as response:
+        raw = response.read(1 << 20)
+        return json.loads(raw) if raw else None
+
+
+def git(state, cwd, *args, token="", local=False):
+    cmd = [
+        "git", "-c", "credential.helper=", "-c", "credential.helper=" + HELPER,
+        "-c", "credential.useHttpPath=true", "-c", "http.extraHeader=", "-c", "http.followRedirects=false",
+        "-c", "http.proxy=", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
+        "-c", "protocol.https.allow=always", "-c", "filter.lfs.smudge=",
+        "-c", "filter.lfs.required=false", "-c", "core.autocrlf=false", "-c", "core.longpaths=true",
+    ]
+    if local:
+        cmd += ["-c", "protocol.file.allow=always"]
+    res = subprocess.run(cmd + list(args), cwd=cwd, env=seal.env(state, {"KD_TOKEN": token} if token else None),
+                         capture_output=True, timeout=900)
+    if res.returncode:
+        raise RuntimeError(f"git {args[0]} failed")
+    return res.stdout.decode("utf-8", "replace").strip()
+
+
+def artifacts(state):
+    # Live paginated GitHub artifact listings can disagree mid-upload; retry whole listing up to 5 times.
+    for attempt in range(5):
+        res = subprocess.run(
+            ["gh", "api", "--paginate", "--slurp",
+             f"repos/{guard.REPOSITORY}/actions/runs/{os.environ['GITHUB_RUN_ID']}/artifacts?per_page=100"],
+            env=gh_env(state), capture_output=True, check=True,
+        )
+        pages = json.loads(res.stdout)
+        entries = [a for page in pages for a in page["artifacts"]]
+        unique = len({a["id"] for a in entries})
+        complete = bool(pages) and all(type(p["total_count"]) is int and p["total_count"] == len(entries) for p in pages) and unique == len(entries)
+        print("artifact inventory", json.dumps(dict(attempt=attempt + 1, counts=[p["total_count"] for p in pages], entries=len(entries), unique=unique, complete=complete)), file=sys.stderr)
+        if complete:
+            return entries
+        if attempt < 4:
+            time.sleep(1)
+    raise ValueError("incomplete artifact inventory")
+
+
+def wait_art(state, name, member):
+    deadline = time.monotonic() + 3300
+    while time.monotonic() < deadline:
+        hits = [a for a in artifacts(state) if a["name"] == name]
+        if hits:
+            art = hits[0]
+            run = art.get("workflow_run", {})
+            if len(hits) != 1 or art["expired"] or str(run.get("id")) != os.environ["GITHUB_RUN_ID"] or run.get("head_sha") != os.environ["GITHUB_SHA"]:
+                raise ValueError("artifact binding")
+            raw = subprocess.run(["gh", "api", f"repos/{guard.REPOSITORY}/actions/artifacts/{art['id']}/zip"],
+                                 env=gh_env(state), capture_output=True, check=True).stdout
+            if len(raw) > LIMIT:
+                raise ValueError("artifact too large")
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                if archive.namelist() != [member] or archive.getinfo(member).file_size > LIMIT:
+                    raise ValueError("artifact layout")
+                return archive.read(member)
+        time.sleep(5)
+    raise TimeoutError("handoff timeout")
+
+
+def read_map(text):
+    data = json.loads(text)
+    if len(text.encode()) > 16384 or data.get("schema_version") != 1 or data.get("concern") != "core":
+        raise ValueError("map schema")
+    items = {item["alias"]: item for item in data["sources"]}
+    if len(items) != len(data["sources"]) or len({x["secret_slot"] for x in data["sources"]}) != len(data["sources"]):
+        raise ValueError("duplicate map entry")
+    root = items[data["root"]]
+    if root["secret_slot"] != "SOURCE_READ_01" or not NAME.fullmatch(root["owner"]) or not NAME.fullmatch(root["repository"]) or type(root["repository_id"]) is not int:
+        raise ValueError("root binding")
+    full = f"{root['owner']}/{root['repository']}"
+    return dict(url="https://github.com/" + full, full_name=full, id=root["repository_id"])
+
+
+def mint():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "confinement"))
+    import linux_source_build as donor
+
+    key = donor._app_key_pem(os.environ["SOURCE_READER_PRIVATE_KEY"])
+    cid, iid = os.environ["SOURCE_READER_CLIENT_ID"], os.environ["SOURCE_READER_INSTALLATION_ID"]
+    if not key or not re.fullmatch(r"[A-Za-z0-9_.-]{3,100}", cid) or not re.fullmatch(r"[1-9][0-9]{0,18}", iid):
+        raise ValueError("reader config")
+    b64 = lambda v: base64.urlsafe_b64encode(v).rstrip(b"=")
+    now = int(time.time())
+    msg = b64(b'{"alg":"RS256","typ":"JWT"}') + b"." + b64(json.dumps(dict(iat=now - 60, exp=now + 540, iss=cid), separators=(",", ":")).encode())
+    fd = os.memfd_create("app-reader", os.MFD_CLOEXEC)
+    try:
+        os.write(fd, key.encode())
+        os.lseek(fd, 0, 0)
+        sig = subprocess.run(["/usr/bin/openssl", "dgst", "-sha256", "-sign", f"/proc/self/fd/{fd}"],
+                             pass_fds=(fd,), input=msg, capture_output=True, check=True, env={"PATH": "/usr/bin:/bin"}).stdout
+    finally:
+        os.close(fd)
+    jwt = (msg + b"." + b64(sig)).decode()
+    inst = api(f"/app/installations/{iid}", jwt)
+    if inst.get("id") != int(iid) or inst.get("account", {}).get("login", "").lower() != os.environ["SOURCE_REPOSITORY_OWNER"].lower():
+        raise ValueError("installation identity")
+    token = api(f"/app/installations/{iid}/access_tokens", jwt, "POST", {"repository_ids": [TOOLS_ID], "permissions": {"contents": "read"}})["token"]
+    try:
+        listing = api("/installation/repositories?per_page=100", token)
+        repos = listing.get("repositories", [])
+        if listing.get("total_count") != 1 or len(repos) != 1 or repos[0]["id"] != TOOLS_ID or repos[0].get("fork") is not False:
+            raise ValueError("repository scope")
+        repo = repos[0]
+        return token, dict(url="https://github.com/" + repo["full_name"], full_name=repo["full_name"], id=TOOLS_ID)
+    except BaseException:
+        api("/installation/token", token, "DELETE")
+        raise
+
+
+def revoke(token):
+    api("/installation/token", token, "DELETE")
+    try:
+        api("/installation/repositories?per_page=100", token)
+    except urllib.error.HTTPError as error:
+        if error.code == 401:
+            return
+        raise
+    raise ValueError("token revocation unconfirmed")
+
+
+def peer(state, system, slot):
+    state.mkdir(parents=True, exist_ok=True)
+    keygen = seal.install_age(state, "age-keygen")
+    key = state / "receiver.key"
+    subprocess.run([str(keygen), "-o", str(key)], env=seal.env(state), capture_output=True, check=True)
+    key.chmod(0o600)
+    pub = subprocess.run([str(keygen), "-y", str(key)], env=seal.env(state), capture_output=True, check=True).stdout.decode().strip()
+    (state / "public.json").write_text(json.dumps(dict(binding(), system=system, slot=slot, recipient=pub)), encoding="utf-8", newline="\n")
+
+
+def produce(state, alias, system, slots, source, sha, faults):
+    recipients = []
+    for slot in slots:
+        record = json.loads(wait_art(state, peer_name(system, slot), "public.json"))
+        if (any(record.get(k) != v for k, v in binding().items()) or record.get("system") != system
+                or record.get("slot") != slot or not re.fullmatch(r"age1[023456789acdefghjklmnpqrstuvwxyz]{58}", record.get("recipient", ""))):
+            raise ValueError("receiver identity")
+        recipients.append(record["recipient"])
+    if len(set(recipients)) != len(slots):
+        raise ValueError("duplicate receiver")
+    token = None
+    try:
+        if source == "made-up":
+            sources, shas = madeup.build(state, faults)
+            info, sha = dict(sources[alias], id=1 if alias == "core" else 2), shas[alias]
+        elif alias == "core":
+            info, token = read_map(os.environ["SOURCE_MAP"]), os.environ["SOURCE_READ_01"]
+        else:
+            token, info = mint()
+        mirror = state / "mirror.git"
+        mirror.mkdir()
+        local = source == "made-up"
+        git(state, mirror, "init", "--quiet", "--bare", ".", local=local)
+        if not local:
+            meta = api("/repos/" + info["full_name"], token)
+            if meta.get("id") != info["id"] or meta.get("full_name") != info["full_name"] or meta.get("fork") is not False:
+                guard.refuse(6, "repo identity mismatch")
+        git(state, mirror, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", info.get("remote", info["url"]), sha + ":refs/heads/source", token=token or "", local=local)
+        bundle = state / "source.bundle"
+        git(state, mirror, "bundle", "create", str(bundle), "refs/heads/source")
+        if bundle.stat().st_size > LIMIT // 2:
+            raise ValueError("bundle too large")
+    finally:
+        for key in [n for n in os.environ if n.startswith("SOURCE_")]:
+            os.environ.pop(key, None)
+        if token and alias == "tools":
+            revoke(token)
+    manifest = dict(binding(), alias=alias, sha=sha, id=info["id"], url=info["url"], bundle_sha256=hashlib.sha256(bundle.read_bytes()).hexdigest())
+    (state / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
+    archive, output = state / "source.tar", state / "cipher/source.age"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive, "w") as tar:
+        tar.add(bundle, arcname="source.bundle")
+        tar.add(state / "manifest.json", arcname="manifest.json")
+    cmd = [str(seal.install_age(state)), "--encrypt"]
+    for recipient in recipients:
+        cmd += ["--recipient", recipient]
+    cmd += ["--output", str(output), str(archive)]
+    subprocess.run(cmd, env=seal.env(state), capture_output=True, check=True)
+    archive.unlink()
+    bundle.unlink()
+    shutil.rmtree(mirror)
+
+
+def receive(state, sha, source, alias):
+    key = Path(os.environ["RUNNER_TEMP"]) / "app-peer/receiver.key"
+    try:
+        envelope, archive = state / f"{alias}.age", state / f"{alias}.tar"
+        envelope.write_bytes(wait_art(state, f"app-{alias}-{os.environ['GITHUB_RUN_ATTEMPT']}", "source.age"))
+        subprocess.run([str(seal.install_age(state)), "--decrypt", "--identity", str(key), "--output", str(archive), str(envelope)],
+                       env=seal.env(state), capture_output=True, check=True)
+        with tarfile.open(archive, "r:") as tar:
+            members = tar.getmembers()
+            if {m.name for m in members} != {"source.bundle", "manifest.json"} or len(members) != 2:
+                raise ValueError("source archive")
+            manifest = json.loads(tar.extractfile("manifest.json").read(32769))
+            exp_id = (1 if alias == "core" else 2) if source == "made-up" else (TOOLS_ID if alias == "tools" else None)
+            if (manifest.get("alias") != alias or any(manifest.get(k) != v for k, v in binding().items())
+                    or manifest.get("sha") != sha or not (type(manifest.get("id")) is int and (exp_id is None or manifest["id"] == exp_id))):
+                raise ValueError("source binding")
+            bundle = state / f"{alias}.bundle"
+            bundle.write_bytes(tar.extractfile("source.bundle").read())
+        archive.unlink()
+        envelope.unlink()
+        if hashlib.sha256(bundle.read_bytes()).hexdigest() != manifest["bundle_sha256"]:
+            raise ValueError("source digest")
+        if not URL_RE.fullmatch(manifest["url"]):
+            raise ValueError("source url")
+        mirror, root = state / "m" / f"{alias}.git", state / "s" / alias
+        mirror.mkdir(parents=True)
+        root.mkdir(parents=True)
+        git(state, mirror, "init", "--quiet", "--bare", ".", local=True)
+        git(state, mirror, "bundle", "verify", str(bundle), local=True)
+        git(state, mirror, "fetch", "--quiet", str(bundle), "refs/heads/source:refs/heads/source", local=True)
+        if git(state, mirror, "rev-parse", "refs/heads/source", local=True) != sha:
+            raise ValueError("source revision")
+        git(state, root, "init", "--quiet", ".", local=True)
+        git(state, root, "fetch", "--quiet", mirror.as_uri(), sha, local=True)
+        git(state, root, "checkout", "--quiet", "--detach", sha, local=True)
+        bundle.unlink()
+        return root, mirror, manifest["url"]
+    finally:
+        if alias == "tools" or sys.exc_info()[0] is not None:
+            key.unlink(missing_ok=True)
+
+
+def main(op):
+    alias = os.environ.get("APP_ACQUIRE_ALIAS", "tools")
+    src = os.environ.get("KD_SOURCE", "made-up")
+    system = os.environ["KD_SYSTEM"]
+    faults = os.environ.get("KD_FAULTS", "").split() if src == "made-up" else []
+    state = Path(os.environ["RUNNER_TEMP"]) / ("app-peer" if op == "peer" else f"app-{alias}")
+    state.mkdir(parents=True, exist_ok=True)
+    seal.redirect(state / "driver.log")
+    code, errors = 0, []
+    try:
+        guard.guard(src, system, faults)
+        if op == "peer":
+            peer(state, system, os.environ["KD_SLOT"])
+        elif op == "producer":
+            slots = json.loads(os.environ["APP_SLOTS"])
+            sha = os.environ.get("CORE_SHA" if alias == "core" else "TOOLS_SHA", "")
+            if src == "private" and not SHA.fullmatch(sha):
+                guard.refuse(5, "invalid sha")
+            produce(state, alias, system, slots, src, sha, faults)
+        else:
+            raise ValueError("op")
+    except guard.Refused as error:
+        code, errors = 1, [dict(code="POLICY-REFUSED", rule=error.rule)]
+    except Exception:
+        traceback.print_exc(file=sys.stderr)
+        code, errors = 1, [dict(code="SOURCE-FETCH")]
+    finally:
+        for key in [n for n in os.environ if n.startswith("SOURCE_")]:
+            os.environ.pop(key, None)
+        if op == "producer":
+            extra = {} if not errors else dict(code=errors[0]["code"], **{"class": guard.CODES[errors[0]["code"]]})
+            line = seal.say(stage="acquire", failed=int(bool(errors)), **extra)
+            seal.summary([line.strip()], state / "diag")
+            seal.seal(state, state / "diag", dict(stage="acquire", alias=alias, errors=errors))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1]))
