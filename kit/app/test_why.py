@@ -14,6 +14,47 @@ import install_rust
 
 
 class Completeness(unittest.TestCase):
+    def test_kept_hosted_zip_entry_lists(self):
+        rows = json.loads((Path(__file__).parent / "fixtures/hosted-zip-entries.json").read_text())
+        self.assertEqual(len(rows), 43)
+        for row in rows:
+            with self.subTest(entries=row["entries"]), tempfile.TemporaryDirectory() as temp:
+                payload = io.BytesIO()
+                with why.zipfile.ZipFile(payload, "w") as archive:
+                    for name in row["entries"]:
+                        archive.writestr(name, b"age-encryption.org/v1\nfixture")
+                why.extract_artifact(payload.getvalue(), Path(temp))
+                self.assertTrue((Path(temp) / row["entries"][0]).is_file())
+
+    def test_unexpected_zip_entries_rejected(self):
+        for names in (["part-00.age"], ["../00/part-00.age"], ["/00/part-00.age"],
+                      ["00/part-01.age"], ["000/part-000.age"], ["00/part-00.age", "extra.txt"],
+                      ["00/part-00.age", "00/part-00.age"], ["00\\part-00.age"]):
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as temp:
+                payload = io.BytesIO()
+                with why.zipfile.ZipFile(payload, "w") as archive:
+                    for name in names:
+                        archive.writestr(name, b"age-encryption.org/v1\nfixture")
+                with self.assertRaises(ValueError):
+                    why.extract_artifact(payload.getvalue(), Path(temp))
+
+    def test_annotations_are_not_report_summary(self):
+        job = dict(id=1, name="ios part 1 of 1")
+        with self.assertRaisesRegex(ValueError, "ios part 1 of 1"):
+            why.require_summary((Path(__file__).parent / "fixtures/ios-annotations-only.html").read_text(), job)
+        for html in ('<div class="annotation-message">app-ci code=COMPILE</div>',
+                     '<div class="annotation-message">app-ci stage=report programs=2</div>',
+                     '<section id="job-summary"><include-fragment>app-ci stage=report</include-fragment></section>',
+                     '<html><title>Sign in</title></html>'):
+            with self.subTest(html=html), self.assertRaisesRegex(ValueError, "ios part 1 of 1"):
+                why.require_summary(html, job)
+        why.require_summary('<section id="job-summary"><pre>app-ci stage=report programs=2</pre></section>', job)
+
+    def test_cancelled_job_is_not_clean(self):
+        text = why.page([], [dict(name="macos part 2 of 5", conclusion="cancelled", steps=[])])
+        self.assertIn("cancelled without evidence", text)
+        self.assertNotIn("all passed", text)
+
     def test_missing_artifact_page_refused(self):
         replies = [json.dumps([{"jobs": []}]), json.dumps([{"total_count": 2, "artifacts": [{"id": 1}]}])]
         with tempfile.TemporaryDirectory() as temp, patch.object(why, "gh", side_effect=replies):

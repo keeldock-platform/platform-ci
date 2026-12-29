@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """ci-why: download the sealed results of a run, open them locally and say what failed and why."""
+from html.parser import HTMLParser
 import argparse
 import io
 import re
@@ -63,20 +64,64 @@ def download(run, repository, folder):
             (repository, item["id"])], capture_output=True, check=True).stdout
         target = sealed / item["name"]
         target.mkdir()
-        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-            members = archive.infolist()
-            if not members or len({m.filename for m in members}) != len(members):
-                raise ValueError("empty or duplicate artifact entries")
-            for member in members:
-                if not re.fullmatch(r"part-[0-9]+\.age", member.filename):
-                    raise ValueError("unexpected public artifact entry")
-                data = archive.read(member)  # validates CRC, never trusts a partial extraction
-                if not data.startswith(b"age-encryption.org/v1\n"):
-                    raise ValueError("artifact is not an age envelope")
-                (target / member.filename).write_bytes(data)
+        extract_artifact(payload, target)
     if expected != artifacts():
         raise ValueError("artifact inventory changed during download")
     return run, jobs
+
+
+def extract_artifact(payload, target):
+    """Only the single sequence-directory envelope emitted by app-step is accepted."""
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        members = archive.infolist()
+        if len(members) != 1:
+            raise ValueError("expected exactly one envelope per artifact")
+        member = members[0]
+        if not re.fullmatch(r"(?P<seq>0[0-9]|[1-9][0-9]+)/part-(?P=seq)\.age", member.filename):
+            raise ValueError("unexpected public artifact entry")
+        if (member.external_attr >> 16) & 0o170000 not in (0, 0o100000):
+            raise ValueError("artifact entry is not a regular file")
+        data = archive.read(member)
+        if not data.startswith(b"age-encryption.org/v1\n"):
+            raise ValueError("artifact is not an age envelope")
+        output = target / member.filename
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(data)
+
+
+class SummaryText(HTMLParser):
+    """Fail closed unless a distinct summary section contains the report-stage result."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack, self.text = [], []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = attrs.get("class", "").split()
+        summary = attrs.get("id") == "job-summary" or attrs.get("data-testid") == "job-summary" or bool(
+            {"job-summary", "step-summary"} & set(classes))
+        blocked = tag in ("script", "style", "include-fragment", "template", "annotation-message") or any("annotation" in c for c in classes)
+        parent = self.stack[-1] if self.stack else (False, False)
+        if tag not in ("br", "hr", "img", "meta", "link", "input", "wbr", "source", "area", "base", "embed", "param", "track", "col"):
+            self.stack.append((tag, parent[-2] or summary, parent[-1] or blocked))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                break
+
+    def handle_data(self, text):
+        if self.stack and self.stack[-1][-2:] == (True, False):
+            self.text.append(text)
+
+
+def require_summary(rendered, job):
+    parser = SummaryText()
+    parser.feed(rendered)
+    if not re.search(r"app-ci\s+stage=report(?:\s|$)", " ".join(parser.text)):
+        raise ValueError("job %s (%s): stage=report summary unavailable; annotations/login/deferred HTML are not evidence" %
+                         (job.get("name", "unnamed"), job["id"]))
 
 
 def open_parts(sealed, opened, key):
@@ -151,7 +196,10 @@ def page(records, jobs):
         have = any(all(word in job["name"] for word in (str(r.get("system")), "part %s " % r.get("part")))
                    for r in records)
         if not have:
-            lines.append("== %s: RUNNER-LOST or failed before anything was sealed [MACHINE]" % job["name"])
+            if job["conclusion"] == "cancelled":
+                lines.append("== %s: cancelled without evidence" % job["name"])
+            else:
+                lines.append("== %s: RUNNER-LOST or failed before anything was sealed [MACHINE]" % job["name"])
         lines.append("== %s ended as %s; failed steps: %s; open log: %s" % (
             job["name"], job["conclusion"], ", ".join(bad) or "none", job.get("html_url", "")))
     return "\n".join(lines) or "nothing to show yet"
@@ -192,13 +240,17 @@ def public_surfaces(run, repository, jobs):
     for check in [check for page in checks for check in page["check_runs"]]:
         surfaces["annotations-%s" % check["id"]] = gh("api", "--paginate",
             "repos/%s/check-runs/%s/annotations?per_page=100" % (repository, check["id"]))
+    missing = []
     for job in jobs:
-        with urllib.request.urlopen(job["html_url"], timeout=60) as response:
-            rendered = response.read().decode("utf-8")
-            # A login page or deferred summary fragment is not an inspected rendered summary.
-            if "app-ci " not in rendered:
-                raise ValueError("rendered summary not available; inspect/export it independently")
+        try:
+            with urllib.request.urlopen(job["html_url"], timeout=60) as response:
+                rendered = response.read().decode("utf-8")
             surfaces["summary-%s" % job["id"]] = rendered
+            require_summary(rendered, job)
+        except Exception as error:
+            missing.append("job %s (%s): %s" % (job.get("name", "unnamed"), job["id"], str(error)))
+    if missing:
+        raise ValueError("; ".join(missing))
     return surfaces
 
 
@@ -220,7 +272,7 @@ def main(argv=None):
         try:
             run, jobs = download(args.run, args.repo, folder)
         except Exception as error:
-            print("PUBLIC PROOF INCOMPLETE: " + type(error).__name__)
+            print("PUBLIC PROOF INCOMPLETE: %s: %s" % (type(error).__name__, error))
             return 1
         sealed = folder / "sealed"
         print("run %s" % run)
@@ -240,7 +292,7 @@ def main(argv=None):
                 return 1
             print("public surfaces inspected: " + ", ".join(sorted(surfaces)))
         except Exception as error:
-            print("PUBLIC PROOF INCOMPLETE: " + type(error).__name__)
+            print("PUBLIC PROOF INCOMPLETE: %s: %s" % (type(error).__name__, error))
             return 1
     print("parts opened: %d in %s; took %.1f s" % (len(records), folder, time.time() - started))
     return int(bool(broken) or not records)
