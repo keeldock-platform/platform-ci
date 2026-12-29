@@ -169,17 +169,19 @@ def stage_fetch(job):
         if source == "made-up":
             sources, shas = madeup.build(job.state, job.capture, config["faults"])
         else:
-            sources = fetch_module.read_map(os.environ.get("SOURCE_MAP", ""))
+            sources = {} if os.environ.get("APP_TOOLS_TRANSFER") == "true" else fetch_module.read_map(os.environ.get("SOURCE_MAP", ""))
             shas = {a: os.environ.get(a.upper() + "_SHA", "") for a in aliases}
         fetcher = fetch_module.Fetcher(job.state, job.capture, sources, source == "made-up")
-        if any((a not in sources and not (a == "tools" and os.environ.get("APP_TOOLS_TRANSFER") == "true")) or not fetch_module.SHA.fullmatch(shas.get(a, "")) for a in aliases):
+        if any((a not in sources and not (a in ("core", "tools") and os.environ.get("APP_TOOLS_TRANSFER") == "true")) or not fetch_module.SHA.fullmatch(shas.get(a, "")) for a in aliases):
             public.refuse(5, "required source or revision absent", "supply all source revisions")
         broker = os.environ.get("APP_TOOLS_TRANSFER") == "true" and system not in ("ios", "android")
         if source == "private" and not broker:
             public.refuse(12, "separate source acquisition required", "use the reviewed desktop workflow")
         if broker:
             import tools_transfer
-            roots = {"core": fetcher.root("core", shas["core"])}
+            core_root, core_mirror, core_info = tools_transfer.receive(job, shas["core"], source, "core")
+            roots = {"core": core_root}
+            sources["core"] = core_info
             root, tools_mirror, info = tools_transfer.receive(job, shas["tools"], source)
             roots["tools"] = root
             sources["tools"] = info
@@ -188,11 +190,12 @@ def stage_fetch(job):
         if not roots:
             public.refuse(5, "no revision was given", "pass the commit ids")
         mirrors = {a: fetcher.mirror(a, revisions)
-                   for a, revisions in fetch_module.pinned(roots.values(), sources).items() if not (broker and a == "tools")}
+                   for a, revisions in fetch_module.pinned(roots.values(), sources).items() if not broker}
         if broker:
-            mirrors["tools"] = tools_mirror
-            for revision in fetch_module.pinned(roots.values(), sources).get("tools", []):
-                fetcher.git(tools_mirror, "cat-file", "-e", revision + "^{commit}")
+            mirrors.update(core=core_mirror, tools=tools_mirror)
+            for alias, revisions in fetch_module.pinned(roots.values(), sources).items():
+                for revision in revisions:
+                    fetcher.git(mirrors[alias], "cat-file", "-e", revision + "^{commit}")
     except (fetch_module.FetchFailed, KeyError, OSError) as error:
         traceback.print_exc()
         job.problem("SOURCE-FETCH", str(error))

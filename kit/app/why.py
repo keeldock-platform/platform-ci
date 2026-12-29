@@ -80,7 +80,7 @@ def download(run, repository, folder):
             (export / (str(item["id"])+"-public.json")).write_text(json.dumps(record))
             target.rmdir()
             continue
-        if re.fullmatch(r"app-tools-[1-9][0-9]*", item["name"]):
+        if re.fullmatch(r"app-(?:core|tools)-[1-9][0-9]*", item["name"]):
             with zipfile.ZipFile(io.BytesIO(payload)) as archive:
                 if archive.namelist() != ["source.age"] or archive.getinfo("source.age").file_size > 256 * 1024 * 1024 or not archive.read("source.age").startswith(b"age-encryption.org/v1\n"):
                     raise ValueError("source transfer artifact layout")
@@ -187,7 +187,7 @@ def repeat(program):
 def page(records, jobs, public_log=""):
     lines, grouped = [], {}
     for record in records:
-        key = ("source acquisition" if record.get("role") == "acquisition" else
+        key = ("source acquisition " + record.get("source_alias", "tools") if record.get("role") == "acquisition" else
                "%s part %s of %s" % (record.get("system"), record.get("part"), record.get("of")))
         grouped.setdefault(key, []).append(record)
     for key, parts in sorted(grouped.items()):
@@ -203,7 +203,7 @@ def page(records, jobs, public_log=""):
         state = ("all passed" if ended and names and results and not errors and all(
             r["status"] in ("passed", "excluded") for r in results.values()) else
             "%d problems" % len(errors) if errors else "incomplete evidence" if ended else "not finished")
-        if key == "source acquisition" and ended and not errors:
+        if key.startswith("source acquisition ") and ended and not errors:
             state = "completed; no project program executed here"
         lines.append("== %s: %s (%d programs passed)" % (key, state, passed))
         for record, error in errors:
@@ -224,7 +224,7 @@ def page(records, jobs, public_log=""):
         if job["conclusion"] in (None, "success", "skipped"):
             continue
         bad = [s["name"] for s in job.get("steps", []) if s["conclusion"] not in ("success", "skipped", None)]
-        have = any(all(word in job["name"] for word in (str(r.get("system")), "part %s " % r.get("part")))
+        have = any(r.get("role") == "acquisition" and job["name"] == r.get("source_alias", "tools") + "-acquire" for r in records) or any(all(word in job["name"] for word in (str(r.get("system")), "part %s " % r.get("part")))
                    for r in records)
         if not have:
             if job["conclusion"] == "cancelled":

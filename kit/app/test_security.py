@@ -20,6 +20,7 @@ import plan
 import public
 import run
 import why
+import tools_transfer
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -64,7 +65,7 @@ class Boundary(unittest.TestCase):
         job = run.Job(self.state, "fetch")
         env = dict(KD_SYSTEM="linux", KD_SOURCE="private", SOURCE_MAP="canary", SOURCE_READ_01="canary",
                    CORE_SHA="a" * 40, TOOLS_SHA="b" * 40, APP_TOOLS_TRANSFER="true")
-        with patch.dict(os.environ, env, clear=True), patch.object(run, "guard"), patch.object(capture, "reserve"), patch.object(fetch, "read_map", return_value={"core": {}, "tools": {}}), patch.object(fetch.Fetcher, "root", side_effect=fetch.FetchFailed("planted")), patch.object(job, "problem"), patch.object(run.traceback, "print_exc"):
+        with patch.dict(os.environ, env, clear=True), patch.object(run, "guard"), patch.object(capture, "reserve"), patch.object(fetch, "read_map", return_value={"core": {}, "tools": {}}), patch.object(tools_transfer, "receive", side_effect=fetch.FetchFailed("planted")), patch.object(job, "problem"), patch.object(run.traceback, "print_exc"):
             self.assertEqual(run.stage_fetch(job), 1)
             self.assertFalse(any(k.startswith("SOURCE_") for k in os.environ))
 
@@ -175,7 +176,8 @@ class Boundary(unittest.TestCase):
             self.assertIn("workflow_dispatch:", text)
             self.assertIn("persist-credentials: false", text)
             self.assertIn("cache-mode: none", text)
-            self.assertIn("app-source-read" if file.stem in ("app-ios", "app-android") else "source-read-core", text)
+            if file.stem not in ("app-ios", "app-android"):
+                self.assertIn("source-read-core", text)
             self.assertIn("vars.APP_SOURCE_RISK_ACCEPTED", text)
             self.assertNotIn("setup-java", text)
             for action in re.findall(r"uses: (\S+)", text):

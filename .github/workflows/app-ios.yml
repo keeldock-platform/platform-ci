@@ -33,7 +33,6 @@ jobs:
     name: ios part 1 of 1
     runs-on: macos-26
     timeout-minutes: 240
-    environment: ${{ inputs.source == 'private' && 'app-source-read' || '' }}
     permissions:
       contents: read
     steps:
@@ -43,11 +42,19 @@ jobs:
       - uses: $/kit/app/setup
         with:
           system: ios
+      - name: Admit before loading a source credential
+        env:
+          KD_SOURCE: ${{ inputs.source }}
+          KD_SYSTEM: ios
+          KD_FAULTS: ${{ inputs.faults }}
+          APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
+          APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
+        run: python3 -I -B kit/app/transfer_guard.py
       - name: Fetch source
         shell: bash
         env:
           APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
-          APP_SOURCE_CENSUS: ${{ inputs.source == 'private' && secrets.APP_SOURCE_CENSUS || '' }}
+          APP_SOURCE_CENSUS: ${{ inputs.source == 'private' && vars.APP_SOURCE_CENSUS || '' }}
           APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
           KD_SOURCE: ${{ inputs.source }}
           KD_SYSTEM: ios
@@ -59,9 +66,6 @@ jobs:
           KD_BUDGET_MINUTES: '210'
           KD_JOB: ios
           MOBILE_SHA: ${{ inputs.mobile_sha }}
-          SOURCE_MAP: ${{ inputs.source == 'private' && secrets.SOURCE_MAP || '' }}
-          SOURCE_READ_01: ${{ inputs.source == 'private' && secrets.SOURCE_READ_01 || '' }}
-          SOURCE_READ_03: ${{ inputs.source == 'private' && secrets.SOURCE_READ_03 || '' }}
         run: python3 -I -B kit/app/run.py fetch
       - uses: $/kit/app/all
         if: always()

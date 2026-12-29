@@ -9,11 +9,10 @@ That metadata reveals workload shape and approximate performance; it is part of 
 ## Owner gates before real source
 
 Private runs require both original and triggering actors to have the fixed numeric owner id,
-including reruns. Desktop build jobs reuse the existing main-only `source-read-core` environment
-and its registered Core map and root token. A separate trusted Linux acquisition job reuses
+including reruns. A separate trusted Core acquisition job reuses the existing main-only `source-read-core`
+environment and its registered Core map and root token; build jobs receive only encrypted source. A separate trusted Linux acquisition job reuses
 `source-read` and its App key to mint a short-lived, contents-read token for one registered
-repository only; it confirms revocation before uploading an age-encrypted Git bundle. The App key
-never enters a build job. Missing repository coverage stops with a fixed public-safe line. Existing
+repository only; it confirms revocation before uploading an age-encrypted Git bundle. Neither source credential enters a build job. Missing repository coverage stops with a fixed public-safe line. Existing
 credentials and environment settings are reused in place; no new secret entry is required.
 Each build job publishes only an ephemeral age recipient bound to the current run, attempt,
 control SHA, system and part before executing source. The immutable same-run source artifact is

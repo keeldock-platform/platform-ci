@@ -57,6 +57,10 @@ class Transfer(unittest.TestCase):
             producer=root/"producer";producer.mkdir()
             with patch.object(transfer,"wait",side_effect=lambda state,name,member: peers[int(name.rsplit("-",1)[1])]), patch.object(transfer,"mint",side_effect=AssertionError("live mint prohibited")):
                 transfer.produce(run.Job(producer,"fetch"),"macos",[1,2,3],"made-up","",[])
+            core_producer=root/"core-producer";core_producer.mkdir()
+            with patch.dict(os.environ,dict(APP_ACQUIRE_ALIAS="core")), patch.object(transfer,"wait",side_effect=lambda state,name,member: peers[int(name.rsplit("-",1)[1])]), patch.object(transfer,"mint",side_effect=AssertionError("live mint prohibited")):
+                transfer.produce(run.Job(core_producer,"fetch"),"macos",[1,2,3],"made-up","",[])
+            core_payload=(core_producer/"cipher/source.age").read_bytes()
             manifest=json.loads((producer/"manifest.json").read_text())
             payload=(producer/"cipher/source.age").read_bytes()
             self.assertTrue(payload.startswith(b"age-encryption.org/v1\n"))
@@ -65,7 +69,7 @@ class Transfer(unittest.TestCase):
             self.assertFalse((producer/"source.bundle").exists())
             for part in (1,2):
                 state=root/("receiver"+str(part));state.mkdir()
-                with patch.dict(os.environ,dict(RUNNER_TEMP=str(root/str(part)))), patch.object(transfer,"wait",return_value=payload):
+                with patch.dict(os.environ,dict(RUNNER_TEMP=str(root/str(part)))), patch.object(transfer,"wait",side_effect=lambda state,name,member: core_payload if name.startswith("app-core-") else payload):
                     if part == 1:
                         checkout,mirror,info=transfer.receive(run.Job(state,"fetch"),manifest["sha"],"made-up")
                     else:
@@ -157,7 +161,8 @@ class Transfer(unittest.TestCase):
             self.assertIn("'source-read'",acquire)
             self.assertEqual(acquire.count("secrets.SOURCE_READER_PRIVATE_KEY"),1)
             self.assertNotIn("SOURCE_READER_PRIVATE_KEY",build)
-            self.assertIn("'source-read-core'",build)
+            self.assertIn("'source-read-core'",acquire)
+            self.assertNotIn("secrets.SOURCE_",build)
             self.assertNotIn("SOURCE_READ_02",build)
             self.assertNotIn("KD_"+system+":",text)
 

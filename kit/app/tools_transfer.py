@@ -176,6 +176,8 @@ def revoke(token):
 
 def produce(job, system, parts, source, sha, faults):
     state = job.state
+    alias = os.environ.get("APP_ACQUIRE_ALIAS", "tools")
+    if alias not in ("core", "tools"):raise ValueError("source alias")
     recipients = []
     for part in parts:
         record = json.loads(wait(state, peer_name(system, part), "public.json"))
@@ -188,7 +190,10 @@ def produce(job, system, parts, source, sha, faults):
     try:
         if source == "made-up":
             sources, shas = madeup.build(state, job.capture, faults)
-            info, sha = dict(sources["tools"], id=2), shas["tools"]
+            info, sha = dict(sources[alias], id=1 if alias == "core" else 2), shas[alias]
+        elif alias == "core":
+            sources = fetch.read_map(os.environ["SOURCE_MAP"])
+            info = sources["core"];token = os.environ["SOURCE_READ_01"]
         else:
             token, info = mint();sources = {"tools": info}
             os.environ["APP_TOOLS_READ"] = token
@@ -206,8 +211,8 @@ def produce(job, system, parts, source, sha, faults):
         os.environ.pop("APP_TOOLS_READ", None)
         for name in list(os.environ):
             if name.startswith("SOURCE_"):os.environ.pop(name)
-        if token is not None:revoke(token)
-    manifest = dict(binding(), sha=sha, id=info["id"], url=info["url"], bundle_sha256=hashlib.sha256(bundle.read_bytes()).hexdigest())
+        if token is not None and alias == "tools":revoke(token)
+    manifest = dict(binding(), alias=alias, sha=sha, id=info["id"], url=info["url"], bundle_sha256=hashlib.sha256(bundle.read_bytes()).hexdigest())
     (state / "manifest.json").write_text(json.dumps(manifest))
     archive = state / "source.tar"
     with tarfile.open(archive, "w") as tar:
@@ -220,12 +225,12 @@ def produce(job, system, parts, source, sha, faults):
     archive.unlink();bundle.unlink();shutil.rmtree(mirror)
 
 
-def receive(job, sha, source):
+def receive(job, sha, source, alias="tools"):
     state = job.state
     peer = Path(os.environ["RUNNER_TEMP"]) / "app-peer"
     key = peer / "receiver.key"
     try:
-        data = wait(state, "app-tools-"+os.environ["GITHUB_RUN_ATTEMPT"], "source.age")
+        data = wait(state, "app-"+alias+"-"+os.environ["GITHUB_RUN_ATTEMPT"], "source.age")
         envelope = state / "received.age";envelope.write_bytes(data)
         archive = state / "received.tar"
         subprocess.run([str(capture.install_age(state)), "--decrypt", "--identity", str(key), "--output", str(archive), str(envelope)],
@@ -234,38 +239,42 @@ def receive(job, sha, source):
             members = tar.getmembers()
             if {m.name for m in members} != {"source.bundle", "manifest.json"} or len(members) != 2 or any(not m.isfile() or m.size > LIMIT for m in members):raise ValueError("source archive")
             manifest = json.loads(tar.extractfile("manifest.json").read(32769))
-            if any(manifest.get(k) != v for k,v in binding().items()) or manifest.get("sha") != sha or manifest.get("id") != (2 if source == "made-up" else TOOLS_ID):raise ValueError("source binding")
+            expected_id = (1 if alias == "core" else 2) if source == "made-up" else (TOOLS_ID if alias == "tools" else None)
+            valid_id = type(manifest.get("id")) is int and manifest["id"] > 0 and (expected_id is None or manifest["id"] == expected_id)
+            if (manifest.get("alias") != alias or any(manifest.get(k) != v for k,v in binding().items())
+                    or manifest.get("sha") != sha or not valid_id):raise ValueError("source binding")
             bundle = state / "received.bundle"
             with bundle.open("wb") as output:shutil.copyfileobj(tar.extractfile("source.bundle"),output)
         archive.unlink();envelope.unlink()
         if hashlib.sha256(bundle.read_bytes()).hexdigest() != manifest["bundle_sha256"]:raise ValueError("source digest")
         if not re.fullmatch(r"https://github.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}", manifest["url"]):raise ValueError("source URL")
         info = dict(url=manifest["url"], id=manifest["id"], full_name=manifest["url"].removeprefix("https://github.com/"))
-        fetcher = fetch.Fetcher(state, job.capture, {"tools":info}, True)
-        mirror = state / "m" / "tools.git";mirror.mkdir(parents=True)
+        fetcher = fetch.Fetcher(state, job.capture, {alias:info}, True)
+        mirror = state / "m" / (alias+".git");mirror.mkdir(parents=True)
         fetcher.git(mirror,"init","--quiet","--bare",".")
         fetcher.git(mirror,"bundle","verify",str(bundle))
         fetcher.git(mirror,"fetch","--quiet",str(bundle),"refs/heads/source:refs/heads/source")
         if fetcher.git(mirror,"rev-parse","refs/heads/source") != sha:raise ValueError("source revision")
-        root = state / "s" / "tools";root.mkdir(parents=True)
+        root = state / "s" / alias;root.mkdir(parents=True)
         fetcher.git(root,"init","--quiet",".")
         fetcher.git(root,"fetch","--quiet",mirror.as_uri(),sha)
         fetcher.git(root,"checkout","--quiet","--detach",sha)
         bundle.unlink()
         return root,mirror,info
     finally:
-        key.unlink(missing_ok=True)
+        if alias == "tools" or sys.exc_info()[0] is not None:key.unlink(missing_ok=True)
 
 
 def main(operation):
     import run
-    state = Path(os.environ["RUNNER_TEMP"]) / ("app-peer" if operation == "peer" else "app-tools")
+    state = Path(os.environ["RUNNER_TEMP"]) / ("app-peer" if operation == "peer" else "app-"+os.environ.get("APP_ACQUIRE_ALIAS", "tools"))
     state.mkdir(parents=True, exist_ok=True)
     public.redirect(state / "driver.log")
     source, system = os.environ.get("KD_SOURCE", "made-up"), os.environ["KD_SYSTEM"]
     faults = os.environ.get("KD_FAULTS", "").split() if source == "made-up" else []
     job = run.Job(state, "fetch")
     job.record["role"] = "acquisition"
+    job.record["source_alias"] = os.environ.get("APP_ACQUIRE_ALIAS", "tools")
     job.save("config", dict(system=system, source=source, part=0, of=0))
     try:
         run.guard(source, system, faults)
@@ -278,7 +287,7 @@ def main(operation):
         elif operation == "producer":
             parts = json.loads(os.environ["APP_PARTS"])
             if not isinstance(parts, list) or not parts or len(set(parts)) != len(parts) or any(type(p) is not int or not 1 <= p <= 5 for p in parts):raise ValueError("partitions")
-            sha = os.environ.get("TOOLS_SHA", "")
+            sha = os.environ.get("CORE_SHA" if os.environ.get("APP_ACQUIRE_ALIAS") == "core" else "TOOLS_SHA", "")
             if source == "private" and not fetch.SHA.fullmatch(sha):raise ValueError("revision")
             produce(job, system, parts, source, sha, faults)
         else:raise ValueError("operation")
