@@ -46,6 +46,9 @@ jobs:
       - name: Fetch source
         shell: bash
         env:
+          APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
+          APP_SOURCE_CENSUS: ${{ inputs.source == 'private' && secrets.APP_SOURCE_CENSUS || '' }}
+          APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
           KD_SOURCE: ${{ inputs.source }}
           KD_SYSTEM: ios
           KD_PART: 1

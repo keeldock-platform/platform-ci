@@ -5,11 +5,14 @@ from pathlib import Path
 import re
 import tomllib
 
+import public
+
 SKIPPED = {".git", "target", "node_modules", "vendor"}
 DEFAULTS = {"variant": "gpui-fast", "features": ["test-support", "headless"], "test_minutes": 10}
 LIBRARY_KINDS = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
 ORDER = {"lib": 0, "bin": 1, "test": 2, "example": 3, "doc": 4, "step": 5}
 BATCH = 10
+MAX_BATCHES = 32
 
 
 def settings(root):
@@ -84,7 +87,9 @@ def programs(metadata, alias, folder, chosen, system):
                 for rule in chosen.get("exclude", []):
                     if (rule.get("package") == program["package"] and rule.get("target") == program["target"]
                             and system in rule.get("systems", [system])):
-                        program["excluded"] = rule.get("reason") or "no reason given"
+                        if not str(rule.get("reason", "")).strip():
+                            public.refuse(12, "exclusion has no reason", "supply an exclusion reason")
+                        program["excluded"] = rule["reason"]
                 found.append(program)
     return found
 
@@ -110,9 +115,15 @@ def number(found):
 def selection(found, part, of, ids):
     """One contiguous share of the list, narrowed to the chosen ids."""
     total = len(found)
+    if of < 1 or part < 1 or part > of or not total:
+        public.refuse(12, "invalid part or empty census", "choose an existing part")
+    if set(ids) - {p["id"] for p in found}:
+        public.refuse(12, "unknown program id", "choose ids from the sealed census")
     share = found[(part - 1) * total // of:part * total // of]
     if ids:
         share = [p for p in share if p["id"] in ids]
+    if not share or all(p.get("excluded") for p in share):
+        public.refuse(12, "empty selection", "choose ids in this part")
     return share
 
 

@@ -1,4 +1,6 @@
 """Stages of one hosted job: fetch, prepare, batch, rest, report."""
+import errno
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,6 +9,7 @@ import shutil
 import sys
 import time
 import traceback
+import urllib.request
 import xml.etree.ElementTree as ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -58,6 +61,8 @@ class Job:
         (self.state / (name + ".json")).write_text(json.dumps(value), encoding="utf-8")
 
     def problem(self, code, text, program="", rule=0):
+        if code in ("DISK-FULL", "CAPTURE-INCOMPLETE"):
+            (self.state / "reserve").unlink(missing_ok=True)
         self.record["codes"].append(code)
         self.record["errors"].append(dict(code=code, id=program, text=text[:8000]))
         codes = self.load("codes", [])
@@ -75,15 +80,21 @@ class Job:
         self.record.update({k: config.get(k) for k in ("system", "part", "of", "shas", "source")})
         self.record["names"] = self.load("plan", [])
         self.record["commands"] = self.capture.commands
-        log = self.state / "driver.log"
-        if log.is_file():
-            shutil.copyfile(log, self.capture.directory / "driver.log")
         try:
+            (self.state / "reserve").unlink(missing_ok=True)
+            log = self.state / "driver.log"
+            if log.is_file():
+                with log.open("rb") as handle:
+                    handle.seek(max(0, log.stat().st_size - capture_module.OUTPUT_LIMIT))
+                    (self.capture.directory / "driver.log").write_bytes(handle.read())
             capture_module.seal(self.state, self.capture.directory, self.record, self.seq)
         except public.Refused:
             raise
-        except Exception:
-            traceback.print_exc()
+        except Exception as error:
+            if isinstance(error, OSError) and error.errno == errno.ENOSPC:
+                public.say(code="DISK-FULL", **{"class": "MACHINE"})
+            else:
+                traceback.print_exc()
             public.say(code="SEAL-FAILED", **{"class": "CI"})
             sys.exit(1)
 
@@ -110,7 +121,22 @@ def guard(source, system, faults):
             public.refuse(4, name + " is on", "switch debug logging off and start again")
     if source not in ("made-up", "private"):
         public.refuse(7, "an unknown kind of source", "choose made-up or private")
-    if source != "made-up" and hosted:
+    if source == "private":
+        if not hosted:
+            public.refuse(10, "private execution needs hosted custody", "use the approved environment")
+        if os.environ.get("APP_SOURCE_RISK_ACCEPTED") != "accepted-v1":
+            public.refuse(11, "owner risk acceptance is absent", "owner sets the environment variable")
+        if os.environ.get("APP_PUBLIC_PROOF") != "reviewed-v1":
+            public.refuse(11, "hosted public surface proof is absent", "owner records independent hosted review")
+        if os.environ.get("GITHUB_ACTOR_ID") != "36836206":
+            public.refuse(10, "actor id differs", "only the owner may dispatch")
+        actor = os.environ.get("GITHUB_TRIGGERING_ACTOR", "")
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", actor):
+            public.refuse(10, "triggering actor absent", "only the owner may rerun")
+        with urllib.request.urlopen("https://api.github.com/users/" + actor, timeout=30) as response:
+            triggering = json.load(response)
+        if triggering.get("id") != 36836206:
+            public.refuse(10, "triggering actor id differs", "only the owner may rerun")
         if os.environ.get("GITHUB_REPOSITORY") != public.REPOSITORY:
             public.refuse(1, "another repository", "start it in the CI repository")
         if os.environ.get("GITHUB_REF") != "refs/heads/main":
@@ -121,12 +147,15 @@ def guard(source, system, faults):
 
 def stage_fetch(job):
     source, system = os.environ.get("KD_SOURCE", "made-up"), os.environ["KD_SYSTEM"]
-    ids = [i for i in re.split(r"[\s,]+", os.environ.get("KD_IDS", "")) if re.match(r"u[0-9]{4}\Z", i)]
+    ids = [i for i in re.split(r"[\s,]+", os.environ.get("KD_IDS", "")) if i]
+    if any(not re.fullmatch(r"u[0-9]{4}", i) for i in ids):
+        public.refuse(12, "invalid selection", "use ordinal program ids")
     config = dict(source=source, system=system, part=int(os.environ.get("KD_PART") or 1),
                   of=int(os.environ.get("KD_OF") or 1), ids=ids, debug=os.environ.get("KD_DEBUG") == "true",
                   started=time.time(), budget=int(os.environ.get("KD_BUDGET_MINUTES") or 210),
                   faults=os.environ.get("KD_FAULTS", "").split() if source == "made-up" else [],
-                  shas={}, roots={}, cargo_env={})
+                  shas={}, roots={}, cargo_env={},
+                  expected_census=os.environ.get("APP_SOURCE_CENSUS", ""))
     job.save("config", config)
     public.say(stage="fetch", system=system, source=source if source == "made-up" else "private",
                part=config["part"], of=config["of"])
@@ -140,17 +169,20 @@ def stage_fetch(job):
             sources = fetch_module.read_map(os.environ.get("SOURCE_MAP", ""))
             shas = {a: os.environ.get(a.upper() + "_SHA", "") for a in aliases}
         fetcher = fetch_module.Fetcher(job.state, job.capture, sources, source == "made-up")
-        roots = {a: fetcher.root(a, shas[a]) for a in aliases if shas.get(a)}
+        if any(a not in sources or not fetch_module.SHA.fullmatch(shas.get(a, "")) for a in aliases):
+            public.refuse(5, "required source or revision absent", "supply all source revisions")
+        roots = {a: fetcher.root(a, shas[a]) for a in aliases}
         if not roots:
             public.refuse(5, "no revision was given", "pass the commit ids")
         mirrors = {a: fetcher.mirror(a, revisions)
                    for a, revisions in fetch_module.pinned(roots.values(), sources).items()}
-        for name in [n for n in os.environ if n.startswith("SOURCE_")]:
-            del os.environ[name]
     except (fetch_module.FetchFailed, KeyError, OSError) as error:
         traceback.print_exc()
         job.problem("SOURCE-FETCH", str(error))
         return 1
+    finally:
+        for name in [n for n in os.environ if n.startswith("SOURCE_")]:
+            del os.environ[name]
     config.update(shas={a: shas[a] for a in roots}, roots={a: str(p) for a, p in roots.items()},
                   cargo_env=fetch_module.cargo_settings(mirrors, sources))
     job.save("config", config)
@@ -161,7 +193,7 @@ def stage_prepare(job):
     config = job.load("config", {})
     if not config.get("roots"):
         return 0
-    system, found = config["system"], []
+    system, found, unresolved = config["system"], [], []
     for alias, root in sorted(config["roots"].items()):
         chosen = plan_module.settings(root)
         if system in ("ios", "android"):
@@ -178,6 +210,7 @@ def stage_prepare(job):
                                          cwd, job.env(), 600)
                 if not result.ok:
                     job.problem(classify(result.text(), "COMPILE"), excerpt(result.text()))
+                    unresolved.append(dict(alias=alias, folder=folder, status="unresolved"))
                     continue
                 metadata = json.loads(result.out.read_text(encoding="utf-8"))
                 found += plan_module.programs(metadata, alias, folder, chosen, system)
@@ -185,12 +218,24 @@ def stage_prepare(job):
                 if not result.ok:
                     job.problem(classify(result.text(), "DEPENDENCY-FETCH"), excerpt(result.text()))
         found += plan_module.steps(root, alias, system)
+    job.save("unresolved", unresolved)
+    if unresolved:
+        public.refuse(12, "workspace census unresolved", "repair metadata before assigning any ordinal ids")
     found = plan_module.number(found)
     for program in found:
         program["minutes"] = program.get("minutes") or plan_module.settings(config["roots"][program["alias"]])[
             "test_minutes"]
+    if config["source"] == "private":
+        expected = json.loads(config.get("expected_census") or "{}").get(system, {})
+        census = [{k: v for k, v in item.items() if k != "minutes"} for item in found]
+        digest = hashlib.sha256(json.dumps(census, sort_keys=True).encode()).hexdigest()
+        job.record["census"] = dict(count=len(found), sha256=digest)
+        if expected != dict(count=len(found), sha256=digest):
+            public.refuse(12, "full census differs from the owner-reviewed set", "inspect and approve exact census")
     job.save("plan", found)
     share = plan_module.selection(found, config["part"], config["of"], config["ids"])
+    if len(plan_module.batches(share)) > plan_module.MAX_BATCHES:
+        public.refuse(12, "too many batches for independent uploads", "increase the number of job parts")
     job.save("share", share)
     job.save("results", {p["id"]: dict(status="excluded", reason=p["excluded"]) for p in share if p["excluded"]})
     job.save("cursor", 0)
@@ -234,7 +279,10 @@ class Batch:
         return self.deadline - time.time()
 
     def set(self, program, status, code="", text="", tests=()):
-        self.done[program["id"]] = dict(status=status, code=code, tests=list(tests))
+        previous = self.done.get(program["id"])
+        attempts = [] if previous is None else previous.get("attempts", []) + [
+            {k: v for k, v in previous.items() if k != "attempts"}]
+        self.done[program["id"]] = dict(status=status, code=code, tests=list(tests), attempts=attempts)
         if code:
             self.job.problem(code, text, program["id"])
 
@@ -261,6 +309,8 @@ class Batch:
             return self.set(program, "passed")
         if result.record["cause"] == "timeout":
             return self.set(program, "timeout", "TEST-TIMEOUT", excerpt(result.text()))
+        if (result.record["exit"] or 0) < 0 or re.search(r"signal: |SIGABRT|process didn.t exit successfully.*signal", result.text()):
+            return self.set(program, "crashed", "TEST-CRASHED", excerpt(result.text()))
         fallback = {"build": "COMPILE", "test": "TEST-FAILED"}.get(program["step_kind"], "STEP-FAILED")
         self.set(program, "failed", classify(result.text(), fallback), excerpt(result.text()))
 
@@ -274,6 +324,12 @@ class Batch:
             return self.single(first, ["cargo", "test", "--doc"] + common, cwd, env)
         build = self.job.capture.run(["cargo", "test", "--no-run", "--message-format=json-render-diagnostics"]
                                      + common + selectors(group), cwd, env, min(self.left(), 5400))
+        if build.record["cause"] in ("capture-limit", "capture-io", "disk-full"):
+            shutil.rmtree(target, ignore_errors=True)
+            code = "DISK-FULL" if build.record["cause"] == "disk-full" else "CAPTURE-INCOMPLETE"
+            for program in group:
+                self.set(program, "compile", code, "build capture was incomplete; target removed")
+            return
         executables = self.executables(build)
         if not build.ok:
             if len(group) > 1:
@@ -296,7 +352,11 @@ class Batch:
         if build.out.is_file():
             for value in build.out.read_text(encoding="utf-8", errors="replace").splitlines():
                 if value.startswith("{"):
-                    item = json.loads(value)
+                    try:
+                        item = json.loads(value)
+                    except ValueError:
+                        self.job.problem("CAPTURE-INCOMPLETE", "compiler JSON was incomplete")
+                        continue
                     if item.get("reason") == "compiler-artifact" and item.get("executable"):
                         found.append(Path(item["executable"]))
         return found
@@ -385,6 +445,7 @@ def one_batch(job):
     started = time.time()
     if deadline - started < 600:
         return False
+    capture_module.reserve(job.state)
     keep = target_folder(job, programs[0])
     if (job.state / "t").is_dir():
         for other in (job.state / "t").iterdir():
@@ -405,8 +466,6 @@ def one_batch(job):
             shutil.rmtree(keep, ignore_errors=True)
             batch.programs = full
             job.record["notes"].append("disk filled; target removed and these programs tried again")
-            codes = [c for c in job.load("codes", []) if c != "DISK-FULL"]
-            job.save("codes", codes)
             batch.run()
     results = job.load("results", {})
     results.update(batch.done)
@@ -450,6 +509,7 @@ def stage_report(job):
 
 def main(stage):
     state = Path(os.environ.get("KD_STATE") or Path(os.environ["RUNNER_TEMP"]) / "app").resolve()
+    (state / "reserve").unlink(missing_ok=True)
     state.mkdir(parents=True, exist_ok=True)
     public.redirect(state / "driver.log")
     shutil.rmtree(state / "upload", ignore_errors=True)
@@ -457,6 +517,8 @@ def main(stage):
     job = Job(state, stage)
     code = 0
     try:
+        if stage in ("prepare", "report"):
+            capture_module.reserve(state)
         if stage == "fetch":
             code = stage_fetch(job)
         elif stage == "prepare":
@@ -465,24 +527,27 @@ def main(stage):
             ran = one_batch(job)
             if not ran:
                 return 0
-            seq = job.seq
-            while stage == "rest" and ran:
-                job.seal()
-                seq += 1
-                job = Job(state, stage)
-                job.seq = job.record["seq"] = seq
-                ran = one_batch(job)
-            if stage == "rest":
-                return 0
         else:
             code = stage_report(job)
     except public.Refused as refused:
         job.problem("POLICY-REFUSED", str(refused), rule=refused.rule)
         code = 1
-    except Exception:
-        traceback.print_exc()
-        job.problem("CI-FAULT", traceback.format_exc())
+    except Exception as error:
+        if isinstance(error, OSError) and error.errno == errno.ENOSPC:
+            job.problem("DISK-FULL", "driver storage exhausted")
+        else:
+            traceback.print_exc()
+            job.problem("CI-FAULT", traceback.format_exc())
         code = 1
+    for command in job.capture.commands:
+        if command["cause"] == "disk-full":
+            job.problem("DISK-FULL", "capture storage exhausted")
+            code = 1
+        if command["cause"] in ("capture-limit", "capture-io"):
+            job.problem("CAPTURE-INCOMPLETE", command["cause"])
+            code = 1
+    for name in [n for n in os.environ if n.startswith("SOURCE_")]:
+        del os.environ[name]
     job.seal()
     return code
 

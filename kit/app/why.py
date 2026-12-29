@@ -9,6 +9,8 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.request
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import public
@@ -20,7 +22,7 @@ MEND = {
     "SETUP-TOOLCHAIN": "check the toolchain file and the runner image", "DEPENDENCY-FETCH": "start the part again",
     "MISSING-PACKAGE": "add the package to the setup action", "DISK-FULL": "use more parts",
     "OUT-OF-MEMORY": "build fewer jobs at once", "RUNNER-LOST": "start the part again",
-    "SOURCE-FETCH": "check the revision, the source map and the token", "SEAL-FAILED": "read the open log of the step",
+    "SOURCE-FETCH": "check the revision, the source map and the token", "SEAL-FAILED": "inspect an earlier sealed part; detailed cause may be unavailable",
     "POLICY-REFUSED": "see the rule below", "TIMEOUT": "use more parts or a longer budget",
     "CI-FAULT": "mend the driver; the traceback is in the part",
 }
@@ -124,16 +126,44 @@ def private_names(records):
     for record in records:
         for program in record["names"]:
             names.update([program["package"], program["target"]])
+        for command in record.get("commands", []):
+            names.add(command.get("cwd", ""))
         for result in record["results"]:
             names.update(t.rsplit("::", 1)[-1] for t in result.get("tests", []))
-    return {n for n in names if len(n) > 7 and ("-" in n or "_" in n)}
+        for path in Path(record.get("folder", ".")).glob("junit-*.xml"):
+            for case in ET.parse(path).getroot().iter("testcase"):
+                names.add(case.get("name", ""))
+    return names - {"", "."}
 
 
-def leak_alarm(records, public_text):
-    found = sorted(n for n in private_names(records) if n in public_text)
+def leak_alarm(records, public_text, canaries=()):
+    names = private_names(records) | set(canaries)
+    found = sorted(n for n in names if n in public_text)
     if found:
-        return "LEAK ALARM: %d private names are in the public log: %s" % (len(found), ", ".join(found[:20]))
-    return "public log holds none of %d private names" % len(private_names(records))
+        return "LEAK ALARM: %d private values in public surfaces: %s" % (len(found), ", ".join(found[:20]))
+    return "public surfaces hold none of %d private values" % len(names)
+
+
+def public_surfaces(run, repository, jobs):
+    # Failures remain visible as incomplete proof; never silently skip a surface.
+    surfaces = {"log": gh("run", "view", run, "-R", repository, "--log")}
+    for name, suffix in (("artifacts", "actions/runs/%s/artifacts" % run),
+                         ("caches", "actions/caches"), ("checks", "commits/" +
+                          json.loads(gh("api", "repos/%s/actions/runs/%s" % (repository, run)))["head_sha"] + "/check-runs")):
+        surfaces[name] = gh("api", "--paginate", "repos/%s/%s?per_page=100" % (repository, suffix))
+    checks = json.loads(gh("api", "--paginate", "--slurp", "repos/%s/commits/%s/check-runs?per_page=100" % (repository,
+        json.loads(gh("api", "repos/%s/actions/runs/%s" % (repository, run)))["head_sha"])))
+    for check in [check for page in checks for check in page["check_runs"]]:
+        surfaces["annotations-%s" % check["id"]] = gh("api", "--paginate",
+            "repos/%s/check-runs/%s/annotations?per_page=100" % (repository, check["id"]))
+    for job in jobs:
+        with urllib.request.urlopen(job["html_url"], timeout=60) as response:
+            rendered = response.read().decode("utf-8")
+            # A login page or deferred summary fragment is not an inspected rendered summary.
+            if job.get("conclusion") == "success" and "app-ci stage=report" not in rendered:
+                raise ValueError("rendered summary not available; inspect/export it independently")
+            surfaces["summary-%s" % job["id"]] = rendered
+    return surfaces
 
 
 def main(argv=None):
@@ -143,6 +173,7 @@ def main(argv=None):
     parser.add_argument("--local", type=Path, help="folder of sealed parts instead of a run")
     parser.add_argument("--key", type=Path, default=KEY, help="identity file; used, never printed")
     parser.add_argument("--out", type=Path, help="where the opened parts go")
+    parser.add_argument("--canary", action="append", default=[], help="source-local canary, checked on every surface")
     args = parser.parse_args(argv)
     started = time.time()
     folder = args.out or Path(tempfile.mkdtemp(prefix="ci-why-"))
@@ -158,11 +189,21 @@ def main(argv=None):
     for name in broken:
         print("could not open " + name)
     if not args.local:
-        log = subprocess.run(["gh", "run", "view", run, "-R", args.repo, "--log"], capture_output=True, text=True,
-                             check=False)
-        print(leak_alarm(records, log.stdout) if log.stdout else "public log not available yet: leak check skipped")
+        try:
+            surfaces = public_surfaces(run, args.repo, jobs)
+            surfaces["artifact-paths"] = "\n".join(str(p.relative_to(sealed)) for p in sealed.rglob("*"))
+            for number, path in enumerate(p for p in sealed.rglob("*") if p.is_file()):
+                surfaces["artifact-bytes-%d" % number] = path.read_bytes().decode("utf-8", "replace")
+            alarm = leak_alarm(records, "\n".join(surfaces.values()), args.canary)
+            print(alarm)
+            if alarm.startswith("LEAK ALARM"):
+                return 1
+            print("public surfaces inspected: " + ", ".join(sorted(surfaces)))
+        except Exception as error:
+            print("PUBLIC PROOF INCOMPLETE: " + type(error).__name__)
+            return 1
     print("parts opened: %d in %s; took %.1f s" % (len(records), folder, time.time() - started))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

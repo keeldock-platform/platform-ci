@@ -1,5 +1,6 @@
 """Turn the made-up project into local Git repositories, with chosen faults planted in it."""
 from pathlib import Path
+import json
 import shutil
 
 import capture as capture_module
@@ -24,7 +25,7 @@ def commit(capture, state, folder, message, allow_empty=False):
         "GIT_AUTHOR_DATE": "2000-01-01T00:00:00+00:00", "GIT_COMMITTER_DATE": "2000-01-01T00:00:00+00:00"})
     git = ["git", "-c", "core.autocrlf=false", "-c", "core.filemode=false", "-c", "commit.gpgsign=false"]
     steps = [git + ["add", "--all"],
-             git + ["commit", "--quiet", "--no-verify", "-m", message] + (["--allow-empty"] if allow_empty else [])]
+             git + ["commit", "--quiet", "-m", message] + (["--allow-empty"] if allow_empty else [])]
     if not (folder / ".git").is_dir():
         steps.insert(0, git + ["init", "--quiet", "."])
     steps.append(git + ["rev-parse", "HEAD"])
@@ -45,6 +46,20 @@ def build(state, capture, faults):
                 if fault in FAULTS:
                     name, text = FAULTS[fault]
                     (folder / "alpha/tests" / (name + ".rs")).write_text(text, encoding="utf-8", newline="\n")
+        if alias == "mobile":
+            config = json.loads((folder / "ci-app.json").read_text())
+            for fault in faults:
+                if fault not in FAULTS:
+                    continue
+                name, text = FAULTS[fault]
+                tests = folder / "core/tests"
+                tests.mkdir(exist_ok=True)
+                (tests / (name + ".rs")).write_text(text)
+                for system in ("ios", "android"):
+                    config["steps"][system].append(dict(name=name, cwd="core", kind="build" if fault in
+                        ("compile", "missing-package") else "test", minutes=0.03 if fault == "endless-test" else 2,
+                        argv=["cargo", "test", "--locked", "--offline", "--test", name]))
+            (folder / "ci-app.json").write_text(json.dumps(config))
         shas[alias] = commit(capture, state, folder, "zzmarker made-up " + alias)
         if alias == "tools":
             shas[alias] = commit(capture, state, folder, "zzmarker made-up later", allow_empty=True)

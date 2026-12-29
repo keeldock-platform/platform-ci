@@ -1,4 +1,5 @@
 """Run commands with all output in private files, and seal those files for the coordinator."""
+import errno
 import hashlib
 import io
 import json
@@ -11,6 +12,7 @@ import sys
 import tarfile
 import threading
 import time
+import tomllib
 import urllib.request
 import zipfile
 
@@ -21,7 +23,7 @@ import public
 ROOT = Path(__file__).resolve().parents[2]
 RECIPIENT = (ROOT / "ci/diag-age-recipient.txt").read_text(encoding="ascii").strip()
 OUTPUT_LIMIT = 16 * 1024 * 1024
-RESERVE_BYTES = 1024 * 1024 * 1024
+RESERVE_BYTES = 64 * 1024 * 1024
 AGE = {
     ("Linux", "x86_64"): ("linux-amd64.tar.gz", "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"),
     ("Linux", "aarch64"): ("linux-arm64.tar.gz", "6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4"),
@@ -46,7 +48,7 @@ def environment(state, extra=None):
                CARGO_HOME=str(Path(state) / "cargo"), CARGO_TERM_COLOR="never", CARGO_INCREMENTAL="0",
                CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0", RUST_BACKTRACE="1",
                GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
-               GIT_LFS_SKIP_SMUDGE="1")
+               GIT_LFS_SKIP_SMUDGE="1", RUSTUP_AUTO_INSTALL="0")
     env.update(extra or {})
     return env
 
@@ -62,6 +64,14 @@ class Capture:
         index = len(self.commands)
         out = self.directory / ("%03d.stdout" % index)
         err = self.directory / ("%03d.stderr" % index)
+        env = dict(env)
+        if Path(str(argv[0])).name in ("cargo", "rustc", "rustdoc"):
+            # An explicit installed channel ignores rust-toolchain target auto-install requests.
+            for folder in (Path(cwd), *Path(cwd).parents):
+                spec = folder / "rust-toolchain.toml"
+                if spec.is_file():
+                    env["RUSTUP_TOOLCHAIN"] = tomllib.loads(spec.read_text())["toolchain"]["channel"]
+                    break
         started = time.monotonic()
         record = dict(index=index, argv=[str(a) for a in argv], cwd=str(cwd), exit=None, cause="launch",
                       seconds=0.0)
@@ -75,7 +85,12 @@ class Capture:
                 record["cause"] = _wait(owned, stdout, stderr, max(1.0, timeout))
                 record["exit"] = owned.process.poll()
         except Exception as error:
-            err.write_bytes(("could not run: %r\n" % error).encode("utf-8", "replace"))
+            record["cause"] = ("disk-full" if isinstance(error, OSError) and error.errno == errno.ENOSPC else
+                               "capture-io" if isinstance(error, OSError) else "launch")
+            try:
+                err.write_bytes(("could not run: %r\n" % error).encode("utf-8", "replace"))
+            except OSError:
+                pass
         record["seconds"] = round(time.monotonic() - started, 1)
         return Result(record, out, err)
 
@@ -91,17 +106,30 @@ class Result:
 
 
 def _wait(owned, stdout, stderr, timeout):
-    process, total, lock, stopped = owned.process, [0], threading.Lock(), []
+    process, issues = owned.process, []
 
     def drain(source, target):
-        while chunk := source.read1(65536):
-            with lock:
-                if stopped:
-                    return
-                chunk = chunk[:max(0, OUTPUT_LIMIT - total[0])]
-                total[0] += len(chunk)
+        total = 0
+        try:
+            while chunk := source.read1(65536):
+                total += len(chunk)
+                if total > OUTPUT_LIMIT:
+                    if "capture-limit" not in issues:
+                        issues.append("capture-limit")
+                    # Keep the useful tail; this is explicitly incomplete, never a successful capture.
+                    target.seek(0)
+                    target.truncate()
+                    total = len(chunk)
                 target.write(chunk)
                 target.flush()
+        except OSError as error:
+            issues.append("disk-full" if error.errno == errno.ENOSPC else "capture-io")
+            # Keep draining so the child cannot deadlock on a full pipe.
+            try:
+                while source.read1(65536):
+                    pass
+            except OSError:
+                pass
 
     threads = [threading.Thread(target=drain, args=pair, daemon=True)
                for pair in ((process.stdout, stdout), (process.stderr, stderr))]
@@ -119,9 +147,12 @@ def _wait(owned, stdout, stderr, timeout):
             owned.close()
         for thread in threads:
             thread.join(10)
-        with lock:
-            stopped.append(True)
-    return cause
+        if any(t.is_alive() for t in threads):
+            issues.append("capture-io")
+        else:
+            process.stdout.close()
+            process.stderr.close()
+    return "disk-full" if "disk-full" in issues else issues[0] if issues else cause
 
 
 def install_age(directory):
@@ -185,8 +216,12 @@ def seal(state, stage_directory, record, seq):
             if path.is_file() and not path.is_symlink():
                 bundle.add(path, arcname=str(path.relative_to(stage_directory)))
     done = subprocess.run([str(age), "--encrypt", "--recipient", recipient(), "--output", str(pending),
-                           str(archive)], stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
+                           str(archive)], stdin=subprocess.DEVNULL, capture_output=True, timeout=600,
+                          env=environment(state))
     archive.unlink()
+    if done.returncode and any(text in done.stderr.lower() for text in
+                               (b"no space left", b"not enough space", b"disk full", b"os error 28", b"os error 112")):
+        raise OSError(errno.ENOSPC, "sealing storage exhausted")
     if done.returncode or not pending.read_bytes()[:22] == b"age-encryption.org/v1\n":
         raise RuntimeError("sealing failed: %r" % done.stderr)
     output = target / ("part-%02d.age" % seq)

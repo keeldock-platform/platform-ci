@@ -190,17 +190,66 @@ runs:
         stage: batch
         seq: '25'
         name: ${{ inputs.name }}
-    - name: Remaining batches
+    - name: Batch 25
       if: always()
       uses: $/kit/app/step
       with:
-        stage: rest
+        stage: batch
         seq: '26'
+        name: ${{ inputs.name }}
+    - name: Batch 26
+      if: always()
+      uses: $/kit/app/step
+      with:
+        stage: batch
+        seq: '27'
+        name: ${{ inputs.name }}
+    - name: Batch 27
+      if: always()
+      uses: $/kit/app/step
+      with:
+        stage: batch
+        seq: '28'
+        name: ${{ inputs.name }}
+    - name: Batch 28
+      if: always()
+      uses: $/kit/app/step
+      with:
+        stage: batch
+        seq: '29'
+        name: ${{ inputs.name }}
+    - name: Batch 29
+      if: always()
+      uses: $/kit/app/step
+      with:
+        stage: batch
+        seq: '30'
+        name: ${{ inputs.name }}
+    - name: Batch 30
+      if: always()
+      uses: $/kit/app/step
+      with:
+        stage: batch
+        seq: '31'
+        name: ${{ inputs.name }}
+    - name: Batch 31
+      if: always()
+      uses: $/kit/app/step
+      with:
+        stage: batch
+        seq: '32'
+        name: ${{ inputs.name }}
+    - name: Batch 32
+      if: always()
+      uses: $/kit/app/step
+      with:
+        stage: batch
+        seq: '33'
         name: ${{ inputs.name }}
     - name: Report
       if: always()
       uses: $/kit/app/step
       with:
         stage: report
-        seq: '99'
+        seq: '999'
         name: ${{ inputs.name }}

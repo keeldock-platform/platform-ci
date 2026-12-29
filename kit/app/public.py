@@ -5,6 +5,7 @@ import re
 REPOSITORY = "keeldock-platform/platform-ci"
 
 CODES = {
+    "CAPTURE-INCOMPLETE": "CI",
     "OK": "APP",
     "COMPILE": "APP",
     "TEST-FAILED": "APP",
@@ -33,6 +34,9 @@ RULES = {
     6: "Each source repository has the pinned id and name and is not a fork",
     7: "Local test overrides are never set on a hosted runner",
     8: "Public output uses the fixed vocabulary only",
+    10: "Only the fixed numeric owner id may dispatch and rerun private jobs",
+    11: "The owner must accept the documented source execution risk in the protected environment",
+    12: "The complete census and selected programs must be valid and nonempty",
     9: "Phone steps are listed in the settings file of the source",
 }
 

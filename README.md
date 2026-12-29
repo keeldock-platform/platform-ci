@@ -1,17 +1,50 @@
 # App builds and tests
 
-The `app-*` workflows build and test the app on GitHub's standard public runners. Start one by hand.
-The default source is the made-up project in `kit/app/made-up`.
+The `app-*` manual workflows use standard public runners and default to the made-up source.
+Ordinary captured output is sealed for the coordinator and retained for one day. Public output
+contains fixed codes, counts, ordinal program ids, whole batch seconds and ciphertext sizes.
+That metadata reveals workload shape and approximate performance; it is part of the review.
+`kit/app/why.py RUN` opens results locally; `kit/app/dry_run.py FOLDER` checks the made-up driver.
 
-Nothing from a private source is printed. Output is sealed to the coordinator's key and kept one day.
-`kit/app/why.py RUN` (or `latest`) downloads the sealed parts, opens them locally and names the cause.
-`kit/app/dry_run.py FOLDER` runs the same stages on one computer with the made-up project.
+## Owner gates before real source
+
+Private runs require both original and triggering actors to have the fixed numeric owner id,
+including reruns. The owner must configure `app-source-read` for main only, restrict its management
+and approvals to the owner, and keep all `SOURCE_*` secrets in that environment, never repository
+or organisation scope. A workflow cannot verify these GitHub settings from inside its own job.
+The environment variable `APP_SOURCE_RISK_ACCEPTED` must remain unset until the owner sets it to
+`accepted-v1` after accepting the risk below. It is not a dispatch input. The owner also sets
+`APP_PUBLIC_PROOF` to `reviewed-v1` only after independently inspecting a source-free hosted round
+on all five systems, including logs, annotations, rendered summaries, upload failures, artifact and
+cache metadata. No hosted round has been qualified by the local dry run.
+The environment secret `APP_SOURCE_CENSUS` must contain each system's exact full program count and
+SHA256 census digest from a source-local metadata inspection; execution refuses absent or different
+censuses. An unresolved workspace aborts ordinal assignment so it cannot shift program identities.
 
 ## A risk that remains
 
-There is no confinement inside the job. A hostile third-party dependency (a build script, a macro or a
-test) runs with network access on a machine that holds the source, and could send that source out.
-Standard runners give a job administrator rights, so such code could also read the job's read tokens
-from the runner's own memory, although no later command gets them in its environment. A fresh machine
-per job does not stop either. Locked versions, dependency review, and read tokens that cover one
-repository each are the only limits.
+There is no confinement inside the job. A hostile dependency, build script, macro or test has
+network and administrator access, can send source out, recover tokens from runner memory/files,
+modify trusted scripts or encryption recipients, find original Actions command files, and publish
+plaintext through logs, summaries, annotations, artifacts or other network destinations.
+An environment allowlist and fresh runner do not stop this. Dependency review is not implemented
+by this driver. The owner must explicitly accept all these channels before real-source execution;
+this repository does not resolve that decision or claim confidentiality against hostile code.
+
+## Tools and recovery
+
+No apt, floating Java or automatic rustup downloads run here. Toolchains, targets, native packages,
+Java, Android NDK and Gradle must already exist on the hosted image; missing prerequisites fail.
+Age archives use checked-in SHA256 digests; nextest uses a commit-pinned installer with its reviewed
+hash manifest and no fallback. Cargo registry downloads are checked against the committed lockfile.
+Phone source settings supply their actual native build/test commands; no emulator qualification is
+claimed. Installed runner tools are part of the hosted image trust, not newly downloaded by the job.
+
+Every batch has its own seal/upload boundary, including batches after 24. More than 32 batches per
+part is refused before execution; increase job parts. Completed uploaded parts survive later
+cancel/crash; the active incomplete batch can be unavailable. Total machine loss before upload,
+GitHub upload outage, or a filesystem that cannot write even after releasing the reserve can lose
+the current part: `SEAL-FAILED` says so and cannot promise otherwise. Capture overflow and I/O errors
+fail closed as `CAPTURE-INCOMPLETE`, preserving a bounded tail rather than claiming full diagnostics.
+The source-free regression job replaces trust-boundary assertions tied to retired workflow names;
+legacy bootstrap tests remain available for their original entry points.
