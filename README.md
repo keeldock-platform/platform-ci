@@ -9,15 +9,24 @@ That metadata reveals workload shape and approximate performance; it is part of 
 ## Owner gates before real source
 
 Private runs require both original and triggering actors to have the fixed numeric owner id,
-including reruns. The owner must configure `app-source-read` for main only, restrict its management
-and approvals to the owner, and keep all `SOURCE_*` secrets in that environment, never repository
-or organisation scope. A workflow cannot verify these GitHub settings from inside its own job.
+including reruns. Desktop build jobs reuse the existing main-only `source-read-core` environment
+and its registered Core map and root token. A separate trusted Linux acquisition job reuses
+`source-read` and its App key to mint a short-lived, contents-read token for one registered
+repository only; it confirms revocation before uploading an age-encrypted Git bundle. The App key
+never enters a build job. Missing repository coverage stops with a fixed public-safe line. Existing
+credentials and environment settings are reused in place; no new secret entry is required.
+Each build job publishes only an ephemeral age recipient bound to the current run, attempt,
+control SHA, system and part before executing source. The immutable same-run source artifact is
+encrypted to those recipients. Its manifest and source names remain encrypted. This composition
+uses the existing Git-bundle/age acquisition primitives, not the separate attested Windows protocol.
+Mobile private source remains refused until a later reviewed change. A workflow cannot verify
+owner-only environment management from inside its own job.
 The environment variable `APP_SOURCE_RISK_ACCEPTED` must remain unset until the owner sets it to
 `accepted-v1` after accepting the risk below. It is not a dispatch input. The owner also sets
 `APP_PUBLIC_PROOF` to `reviewed-v1` only after independently inspecting a source-free hosted round
-on all five systems, including logs, annotations, rendered summaries, upload failures, artifact and
+on the selected desktop systems, including logs, annotations, rendered summaries, upload failures, artifact and
 cache metadata. No hosted round has been qualified by the local dry run.
-The environment secret `APP_SOURCE_CENSUS` must contain each system's exact full program count and
+The owner-reviewed variable `APP_SOURCE_CENSUS` must contain each system's exact full program count and
 SHA256 census digest from a source-local metadata inspection; execution refuses absent or different
 censuses. An unresolved workspace aborts ordinal assignment so it cannot shift program identities.
 
@@ -50,3 +59,8 @@ the current part: `SEAL-FAILED` says so and cannot promise otherwise. Capture ov
 fail closed as `CAPTURE-INCOMPLETE`, preserving a bounded tail rather than claiming full diagnostics.
 The source-free regression job replaces trust-boundary assertions tied to retired workflow names;
 legacy bootstrap tests remain available for their original entry points.
+
+Desktop defaults select the official fast profile and its query feature where declared, and the
+root and UI workspaces when present. An absent required query feature refuses private execution;
+older revisions are not silently treated as current feature coverage. Standalone fuzz/probe
+workspaces require an explicit source-local workspace selection.

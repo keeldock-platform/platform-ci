@@ -37,13 +37,64 @@ on:
 permissions: {}
 cache-mode: none
 jobs:
+  tools:
+    name: tools-acquire
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: ${{ inputs.source == 'private' && 'source-read' || '' }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Admit before loading a source credential
+        env:
+          KD_SOURCE: ${{ inputs.source }}
+          KD_SYSTEM: windows
+          KD_FAULTS: ${{ inputs.faults }}
+          APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
+          APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
+        run: python3 -I -B kit/app/transfer_guard.py
+      - name: Acquire and encrypt registered source
+        env:
+          KD_SOURCE: ${{ inputs.source }}
+          KD_SYSTEM: windows
+          KD_FAULTS: ${{ inputs.faults }}
+          APP_PARTS: ${{ inputs.parts }}
+          TOOLS_SHA: ${{ inputs.tools_sha }}
+          ACTIONS_READ_TOKEN: ${{ github.token }}
+          APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
+          APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
+          SOURCE_READER_PRIVATE_KEY: ${{ inputs.source == 'private' && secrets.SOURCE_READER_PRIVATE_KEY || '' }}
+          SOURCE_REPOSITORY_OWNER: ${{ inputs.source == 'private' && secrets.SOURCE_REPOSITORY_OWNER || '' }}
+          SOURCE_READER_CLIENT_ID: ${{ vars.SOURCE_READER_CLIENT_ID }}
+          SOURCE_READER_INSTALLATION_ID: ${{ vars.SOURCE_READER_INSTALLATION_ID }}
+        run: python3 -I -B kit/app/tools_transfer.py producer
+      - name: Upload encrypted source only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-tools-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/app-tools/cipher/source.age
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload sealed acquisition diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-tools-diagnostics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/app-tools/upload/*/*.age
+          if-no-files-found: ignore
+          retention-days: 1
   part:
     name: windows part ${{ matrix.part }} of 5
     runs-on: windows-2025
     timeout-minutes: 240
-    environment: ${{ inputs.source == 'private' && 'app-source-read' || '' }}
+    environment: ${{ inputs.source == 'private' && 'source-read-core' || '' }}
     permissions:
       contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -55,12 +106,34 @@ jobs:
       - uses: $/kit/app/setup
         with:
           system: windows
+      - name: Prepare ephemeral source receiver
+        shell: bash
+        env:
+          KD_SOURCE: ${{ inputs.source }}
+          KD_SYSTEM: windows
+          KD_PART: ${{ matrix.part }}
+          KD_FAULTS: ${{ inputs.faults }}
+          APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
+          APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
+        run: |
+          python=python3
+          if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          "$python" -I -B kit/app/tools_transfer.py peer
+      - name: Publish public receiver identity only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-peer-${{ github.run_attempt }}-windows-${{ matrix.part }}
+          path: ${{ runner.temp }}/app-peer/public.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Fetch source
         shell: bash
         env:
           APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
-          APP_SOURCE_CENSUS: ${{ inputs.source == 'private' && secrets.APP_SOURCE_CENSUS || '' }}
+          APP_SOURCE_CENSUS: ${{ inputs.source == 'private' && vars.APP_SOURCE_CENSUS || '' }}
           APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
+          APP_TOOLS_TRANSFER: 'true'
+          ACTIONS_READ_TOKEN: ${{ github.token }}
           KD_SOURCE: ${{ inputs.source }}
           KD_SYSTEM: windows
           KD_PART: ${{ matrix.part }}
@@ -74,7 +147,6 @@ jobs:
           TOOLS_SHA: ${{ inputs.tools_sha }}
           SOURCE_MAP: ${{ inputs.source == 'private' && secrets.SOURCE_MAP || '' }}
           SOURCE_READ_01: ${{ inputs.source == 'private' && secrets.SOURCE_READ_01 || '' }}
-          SOURCE_READ_02: ${{ inputs.source == 'private' && secrets.SOURCE_READ_02 || '' }}
         run: python -I -B kit/app/run.py fetch
       - uses: $/kit/app/all
         if: always()

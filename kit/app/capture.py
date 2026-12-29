@@ -155,13 +155,15 @@ def _wait(owned, stdout, stderr, timeout):
     return "disk-full" if "disk-full" in issues else issues[0] if issues else cause
 
 
-def install_age(directory):
+def install_age(directory, program="age"):
+    if program not in ("age", "age-keygen"):
+        raise ValueError("age member")
     override = os.environ.get("KD_AGE")
     if override:
         if os.environ.get("GITHUB_ACTIONS"):
             public.refuse(7, "KD_AGE", "unset it")
-        return Path(override)
-    binary = Path(directory) / ("age.exe" if os.name == "nt" else "age")
+        return Path(override).with_name(program + (".exe" if os.name == "nt" else ""))
+    binary = Path(directory) / (program + (".exe" if os.name == "nt" else ""))
     if binary.is_file():
         return binary
     suffix, digest = AGE[(platform.system(), platform.machine())]
@@ -170,7 +172,7 @@ def install_age(directory):
         payload = response.read(32 * 1024 * 1024 + 1)
     if hashlib.sha256(payload).hexdigest() != digest:
         raise RuntimeError("age download does not match its pinned hash")
-    member = "age/age.exe" if os.name == "nt" else "age/age"
+    member = "age/" + binary.name
     if suffix.endswith("zip"):
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
             data = archive.read(member)

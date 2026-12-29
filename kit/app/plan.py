@@ -8,7 +8,7 @@ import tomllib
 import public
 
 SKIPPED = {".git", "target", "node_modules", "vendor"}
-DEFAULTS = {"variant": "gpui-fast", "features": ["test-support", "headless"], "test_minutes": 10}
+DEFAULTS = {"variant": "gpui-fast", "features": ["jq"], "test_minutes": 10}
 LIBRARY_KINDS = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
 ORDER = {"lib": 0, "bin": 1, "test": 2, "example": 3, "doc": 4, "step": 5}
 BATCH = 10
@@ -28,6 +28,8 @@ def workspaces(root):
     chosen = settings(root).get("workspaces")
     if chosen:
         return sorted(chosen)
+    if (Path(root) / "ui/Cargo.toml").is_file():
+        return [".", "ui"]
     found = []
     for current, folders, files in os.walk(root):
         folders[:] = [f for f in folders if f not in SKIPPED]

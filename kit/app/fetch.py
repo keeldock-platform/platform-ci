@@ -5,13 +5,12 @@ from pathlib import Path
 import re
 import tomllib
 import urllib.request
+import unicodedata
 
 import capture as capture_module
 import public
 
-ALIASES = ("core", "tools", "mobile")
-NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}\Z")
-SLOT = re.compile(r"SOURCE_READ_0[1-9]\Z")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 LOCKED_GIT = re.compile(r"git\+([^?#]+)[^#]*#([0-9a-f]{40})\Z")
 SKIPPED = {".git", "target", "node_modules", "vendor"}
@@ -23,19 +22,54 @@ class FetchFailed(Exception):
 
 
 def read_map(text):
+    """Adapter for ci-kit acquire.SourceMap v1; a Core map need not call its root 'core'."""
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate field")
+            result[key] = value
+        return result
     try:
-        data = json.loads(text)
-        sources = {}
+        if len(text.encode("utf-8")) > 16 << 10:
+            raise ValueError("oversize")
+        data = json.loads(text, object_pairs_hook=unique)
+        if (set(data) != {"schema_version", "concern", "root", "sources"} or type(data["schema_version"]) is not int or data["schema_version"] != 1
+                or data["concern"] != "core" or not isinstance(data["sources"], list)
+                or not 1 <= len(data["sources"]) <= 32):
+            raise ValueError("map schema")
+        sources, ids, slots = {}, set(), set()
         for item in data["sources"]:
+            if set(item) != {"alias", "owner", "repository", "repository_id", "branch", "secret_slot"}:
+                raise ValueError("source schema")
             alias, owner, name = item["alias"], item["owner"], item["repository"]
-            if not (alias in ALIASES and NAME.match(owner) and NAME.match(name) and SLOT.match(item["secret_slot"])
-                    and type(item["repository_id"]) is int and alias not in sources):
-                raise ValueError(alias)
-            sources[alias] = dict(url="https://github.com/%s/%s" % (owner, name), full_name=owner + "/" + name,
-                                  id=item["repository_id"], slot=item["secret_slot"])
-        return sources
-    except (ValueError, KeyError, TypeError) as error:
-        raise FetchFailed("SOURCE_MAP is not readable: %s" % type(error).__name__) from None
+            branch, slot, ident = item["branch"], item["secret_slot"], item["repository_id"]
+            if (not re.fullmatch(r"[a-z][a-z0-9._-]{0,95}", alias) or not NAME.fullmatch(owner)
+                    or not NAME.fullmatch(name) or not re.fullmatch(r"SOURCE_READ_(0[1-9]|[12][0-9]|3[0-2])", slot)
+                    or type(ident) is not int or not 0 < ident < 2**63 or alias in sources or ident in ids or slot in slots
+                    or not valid_branch(branch)):
+                raise ValueError("source identity")
+            sources[alias] = dict(url="https://github.com/%s/%s" % (owner, name), full_name=owner+"/"+name,
+                                  id=ident, slot=slot, branch=branch)
+            ids.add(ident); slots.add(slot)
+        root = data["root"]
+        if root not in sources or sources[root]["slot"] != "SOURCE_READ_01" or any(
+                value["slot"] == "SOURCE_READ_01" for key, value in sources.items() if key != root):
+            raise ValueError("root binding")
+        # Reuse exactly the registered Core credential; additional entries do not grant Tools access.
+        return {"core": sources[root]}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise FetchFailed("SOURCE_MAP does not match the registered Core schema") from None
+
+
+def valid_branch(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 200:
+        return False
+    if any(unicodedata.category(c) == "Cc" for c in value) or any(c in value for c in " ~^:?*[\\"):
+        return False
+    if any(x in value for x in ("..", "@{", "//")) or value.startswith(("-", "/")) or value.endswith(("/", ".", ".lock")):
+        return False
+    return not any(part.startswith(".") or part.endswith(".lock") for part in value.split("/"))
 
 
 def check_identity(source, token):
@@ -72,7 +106,7 @@ class Fetcher:
             return ""
         token = os.environ.get(self.sources[alias]["slot"], "")
         if not token or any(c in token for c in "\r\n\0"):
-            raise FetchFailed("no read token for %s: create %s" % (alias, self.sources[alias]["slot"]))
+            raise FetchFailed("no read token for %s: check existing %s" % (alias, self.sources[alias]["slot"]))
         check_identity(self.sources[alias], token)
         return token
 

@@ -123,6 +123,8 @@ def guard(source, system, faults):
     if source not in ("made-up", "private"):
         public.refuse(7, "an unknown kind of source", "choose made-up or private")
     if source == "private":
+        if system in ("ios", "android"):
+            public.refuse(9, "mobile source is deferred", "desktop releases first")
         if not hosted:
             public.refuse(10, "private execution needs hosted custody", "use the approved environment")
         if os.environ.get("APP_SOURCE_RISK_ACCEPTED") != "accepted-v1":
@@ -170,13 +172,27 @@ def stage_fetch(job):
             sources = fetch_module.read_map(os.environ.get("SOURCE_MAP", ""))
             shas = {a: os.environ.get(a.upper() + "_SHA", "") for a in aliases}
         fetcher = fetch_module.Fetcher(job.state, job.capture, sources, source == "made-up")
-        if any(a not in sources or not fetch_module.SHA.fullmatch(shas.get(a, "")) for a in aliases):
+        if any((a not in sources and not (a == "tools" and os.environ.get("APP_TOOLS_TRANSFER") == "true")) or not fetch_module.SHA.fullmatch(shas.get(a, "")) for a in aliases):
             public.refuse(5, "required source or revision absent", "supply all source revisions")
-        roots = {a: fetcher.root(a, shas[a]) for a in aliases}
+        broker = os.environ.get("APP_TOOLS_TRANSFER") == "true" and system not in ("ios", "android")
+        if source == "private" and not broker:
+            public.refuse(12, "separate source acquisition required", "use the reviewed desktop workflow")
+        if broker:
+            import tools_transfer
+            roots = {"core": fetcher.root("core", shas["core"])}
+            root, tools_mirror, info = tools_transfer.receive(job, shas["tools"], source)
+            roots["tools"] = root
+            sources["tools"] = info
+        else:
+            roots = {a: fetcher.root(a, shas[a]) for a in aliases}
         if not roots:
             public.refuse(5, "no revision was given", "pass the commit ids")
         mirrors = {a: fetcher.mirror(a, revisions)
-                   for a, revisions in fetch_module.pinned(roots.values(), sources).items()}
+                   for a, revisions in fetch_module.pinned(roots.values(), sources).items() if not (broker and a == "tools")}
+        if broker:
+            mirrors["tools"] = tools_mirror
+            for revision in fetch_module.pinned(roots.values(), sources).get("tools", []):
+                fetcher.git(tools_mirror, "cat-file", "-e", revision + "^{commit}")
     except (fetch_module.FetchFailed, KeyError, OSError) as error:
         traceback.print_exc()
         job.problem("SOURCE-FETCH", str(error))
@@ -227,6 +243,8 @@ def stage_prepare(job):
         program["minutes"] = program.get("minutes") or plan_module.settings(config["roots"][program["alias"]])[
             "test_minutes"]
     if config["source"] == "private":
+        if not any({"gpui-fast", "jq"}.issubset({f for arg in p.get("features", []) for f in arg.split(",")}) for p in found):
+            public.refuse(12, "required engine profile absent", "use a reviewed source revision with the official features")
         expected = json.loads(config.get("expected_census") or "{}").get(system, {})
         census = [{k: v for k, v in item.items() if k != "minutes"} for item in found]
         digest = hashlib.sha256(json.dumps(census, sort_keys=True).encode()).hexdigest()

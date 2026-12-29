@@ -64,6 +64,32 @@ def download(run, repository, folder):
             (repository, item["id"])], capture_output=True, check=True).stdout
         target = sealed / item["name"]
         target.mkdir()
+        peer = re.fullmatch(r"app-peer-([1-9][0-9]*)-(linux|windows|macos)-([1-5])", item["name"])
+        if peer:
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                if archive.namelist() != ["public.json"] or archive.getinfo("public.json").file_size > 4096:
+                    raise ValueError("receiver public artifact layout")
+                record = json.loads(archive.read("public.json"))
+                if (set(record) != {"GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SHA", "system", "part", "recipient"}
+                        or record["GITHUB_RUN_ID"] != str(run) or record["GITHUB_RUN_ATTEMPT"] != peer[1]
+                        or record["system"] != peer[2] or type(record["part"]) is not int or record["part"] != int(peer[3])
+                        or not re.fullmatch(r"[0-9a-f]{40}", record["GITHUB_SHA"]) or not re.fullmatch(r"age1[023456789acdefghjklmnpqrstuvwxyz]{58}", record["recipient"])):
+                    raise ValueError("receiver public artifact identity")
+            export = folder / "public-artifacts";export.mkdir(exist_ok=True)
+            (export / (str(item["id"])+".zip")).write_bytes(payload)
+            (export / (str(item["id"])+"-public.json")).write_text(json.dumps(record))
+            target.rmdir()
+            continue
+        if re.fullmatch(r"app-tools-[1-9][0-9]*", item["name"]):
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                if archive.namelist() != ["source.age"] or archive.getinfo("source.age").file_size > 256 * 1024 * 1024 or not archive.read("source.age").startswith(b"age-encryption.org/v1\n"):
+                    raise ValueError("source transfer artifact layout")
+            export = folder / "public-artifacts";export.mkdir(exist_ok=True)
+            (export / (str(item["id"])+".zip")).write_bytes(payload)
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                (export / (str(item["id"])+"-source.age")).write_bytes(archive.read("source.age"))
+            target.rmdir()
+            continue
         extract_artifact(payload, target)
     if expected != artifacts():
         raise ValueError("artifact inventory changed during download")
@@ -161,7 +187,8 @@ def repeat(program):
 def page(records, jobs, public_log=""):
     lines, grouped = [], {}
     for record in records:
-        key = "%s part %s of %s" % (record.get("system"), record.get("part"), record.get("of"))
+        key = ("source acquisition" if record.get("role") == "acquisition" else
+               "%s part %s of %s" % (record.get("system"), record.get("part"), record.get("of")))
         grouped.setdefault(key, []).append(record)
     for key, parts in sorted(grouped.items()):
         parts.sort(key=lambda r: r["seq"])
@@ -176,6 +203,8 @@ def page(records, jobs, public_log=""):
         state = ("all passed" if ended and names and results and not errors and all(
             r["status"] in ("passed", "excluded") for r in results.values()) else
             "%d problems" % len(errors) if errors else "incomplete evidence" if ended else "not finished")
+        if key == "source acquisition" and ended and not errors:
+            state = "completed; no project program executed here"
         lines.append("== %s: %s (%d programs passed)" % (key, state, passed))
         for record, error in errors:
             program = names.get(error["id"])
@@ -297,7 +326,7 @@ def main(argv=None):
         try:
             surfaces = public_surfaces(run, args.repo, jobs)
             surfaces["artifact-paths"] = "\n".join(str(p.relative_to(sealed)) for p in sealed.rglob("*"))
-            for number, path in enumerate(p for p in sealed.rglob("*") if p.is_file()):
+            for number, path in enumerate(p for base in (sealed, folder / "public-artifacts") for p in base.rglob("*") if p.is_file()):
                 surfaces["artifact-bytes-%d" % number] = path.read_bytes().decode("utf-8", "replace")
             alarm = leak_alarm(records, "\n".join(surfaces.values()), args.canary)
             print(alarm)
