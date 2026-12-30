@@ -401,7 +401,7 @@ def _run_area(aid, spec, root, mode, system, env, cfg, target_dir, deadline, dia
 
 def _write_nextest_config(state, target_dir):
     cfg = state / "nextest.toml"
-    base_cfg = (seal.ROOT / ".config/nextest.toml").read_text(encoding="utf-8")
+    base_cfg = (seal.ROOT / "kit/app/nextest.toml").read_text(encoding="utf-8")
     store_dir = json.dumps((target_dir / "nextest").as_posix())
     cfg.write_text(f"[store]\ndir = {store_dir}\n{base_cfg}", encoding="utf-8")
     return cfg
