@@ -81,7 +81,7 @@ def leak_alarm(records, public_text, canaries=()):
 
 def public_surfaces(run, repo, jobs):
     def gh(*args):
-        return subprocess.check_output(["gh", *args], text=True, errors="replace")
+        return subprocess.check_output(["gh", args[0], "--allow-escape-sequences", *args[1:]], text=True, errors="replace")
 
     surfaces = {f"log-{j['id']}": gh("api", f"repos/{repo}/actions/jobs/{j['id']}/logs") for j in jobs
                 if j.get("conclusion") not in ("cancelled", "skipped") or j.get("runner_id")}

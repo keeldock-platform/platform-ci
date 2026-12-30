@@ -1,5 +1,6 @@
 """Build LF-normalized synthetic Git repositories with two neutral areas (a01, a02) and fault/case scenarios."""
 import json
+import hashlib
 import shutil
 import subprocess
 from pathlib import Path
@@ -68,7 +69,25 @@ def build(state, faults=()):
             )
         else:
             areas = dict(a03=dict(label="zzmarker-area-shared", packages=["zzmarker-shared"], features=[], systems=sys_all, cases={}))
-        (folder / ".ci-areas.json").write_text(json.dumps(dict(schema=1, areas=areas)), encoding="utf-8", newline="\n")
+        table = dict(schema=1, areas=areas)
+        if "workspace-proof" in faults:
+            ui = folder / "ui"
+            (ui / "sample/src").mkdir(parents=True)
+            name = "zzmarker-ui-" + alias
+            (ui / "Cargo.toml").write_text('[workspace]\nmembers=["sample"]\nresolver="2"\n', encoding="utf-8", newline="\n")
+            (ui / "sample/Cargo.toml").write_text(f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2021"\n[features]\ngpui-fast=[]\njq=[]\n', encoding="utf-8", newline="\n")
+            (ui / "sample/src/lib.rs").write_text('#[test] fn zzmarker_ui_runs() { assert!(cfg!(feature="gpui-fast") && cfg!(feature="jq")); }\n', encoding="utf-8", newline="\n")
+            (ui / "Cargo.lock").write_text(f'version = 4\n[[package]]\nname="{name}"\nversion="0.1.0"\n', encoding="utf-8", newline="\n")
+            (folder / "rust-toolchain.toml").write_text('[toolchain]\nchannel="1.99.1"\n', encoding="utf-8", newline="\n")
+            areas["a04" if alias == "core" else "a05"] = dict(packages=[name], workspace="ui", features=["gpui-fast", "jq"], no_default_features=True, systems=sys_all, cases={})
+            peer = Path(state) / "made-up/core/.ci-peer-patches.json"
+            if alias == "core":
+                peer.write_text(json.dumps(dict(schema=1, scopes={".": [], "ui": []})), encoding="utf-8", newline="\n")
+            table["peer_patches_sha256"] = hashlib.sha256(peer.read_bytes()).hexdigest()
+            table.update(schema=2, workspaces=[".", "ui"], workspace_inventory={})
+            for w in (".", "ui"):
+                table["workspace_inventory"][w] = dict(decision="include", reason="Synthetic workspace proof", toolchain_path="rust-toolchain.toml", manifest_sha256=hashlib.sha256((folder / w / "Cargo.toml").read_bytes()).hexdigest(), lock_sha256=hashlib.sha256((folder / w / "Cargo.lock").read_bytes()).hexdigest(), toolchain_sha256=hashlib.sha256((folder / "rust-toolchain.toml").read_bytes()).hexdigest())
+        (folder / ".ci-areas.json").write_text(json.dumps(table), encoding="utf-8", newline="\n")
         shas[alias] = _commit(state, folder, "zzmarker made-up " + alias)
         if alias == "tools":
             shas[alias] = _commit(state, folder, "zzmarker made-up later", allow_empty=True)

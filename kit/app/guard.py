@@ -82,6 +82,8 @@ def guard(source, system, faults=()):
     if source not in ("made-up", "private"):
         refuse(7, "unknown source")
     if source == "private":
+        if os.environ.get("KD_MODE") not in (None, "cases"):
+            refuse(7, "only reviewed restricted cases are enabled for private source")
         if system in ("ios", "android"):
             refuse(9, "mobile source deferred")
         if not hosted:

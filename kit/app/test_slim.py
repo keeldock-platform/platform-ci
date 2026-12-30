@@ -294,13 +294,14 @@ class SlimTests(unittest.TestCase):
                  patch.object(runner.madeup, "build", return_value=({}, {"core": "a" * 40, "tools": "b" * 40})), \
                  patch.object(runner.acquire, "receive", side_effect=[(roots["core"], roots["core"], "https://github.com/o/c"), (roots["tools"], roots["tools"], "https://github.com/o/t")]), \
                  patch.object(runner, "_ensure_toolchain", side_effect=lambda *a: seq.append("toolchain")), \
+                 patch.object(runner, "_fetch_deps", side_effect=lambda *a: seq.append("fetch")), \
                  patch.object(runner, "check_coverage", side_effect=lambda *a: (seq.append("coverage"), ({}, {}, {}))[1]), \
                  patch.object(runner, "select", return_value=([], [])), \
                  patch.object(runner.seal, "say"), \
                  patch.object(runner.seal, "summary", return_value="d"), \
                  patch.object(runner.seal, "seal_safe", return_value=Path("x")):
                 runner.run_job()
-            self.assertEqual(seq[:3], ["toolchain", "toolchain", "coverage"])
+            self.assertEqual(seq[:5], ["toolchain", "toolchain", "fetch", "fetch", "coverage"])
             # _fetch_deps classifies failures as DEPENDENCY-FETCH (not COMPILE/CI-FAULT).
             (st / "fetch-core.stdout").write_text("")
             (st / "fetch-core.stderr").write_text("failed to fetch\n")
