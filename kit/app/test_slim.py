@@ -313,6 +313,17 @@ class SlimTests(unittest.TestCase):
             self.assertNotIn("zzmarker_needs_feature", invs[0][0])
             self.assertEqual(invs[1][0][:3], ["cargo", "test", "--locked"])
             self.assertIn("zzmarker_plain", invs[1][0])
+            # _write_nextest_config pins [store] dir inside target_dir and preserves [profile.ci].
+            import tomllib
+            cfg_p = runner._write_nextest_config(st, st / "t")
+            parsed = tomllib.loads(cfg_p.read_text(encoding="utf-8"))
+            self.assertEqual(parsed["store"]["dir"], (st / "t/nextest").as_posix())
+            self.assertEqual(parsed["profile"]["ci"]["junit"]["path"], "junit.xml")
+            # Missing junit.xml on rc=100 in explicit case mode fails CI-FAULT (never silently skips verify).
+            no_junit = st / "t2"
+            with patch.object(runner.seal, "run", return_value=(100, "")):
+                with self.assertRaises(LookupError):
+                    runner._run_area("a01", areas["a01"], roots["core"], "cases", "linux", {}, cfg_p, no_junit, 9e9, st, dict(errors=[], cases=[]))
 
     def test_point4_why_skips_source_age_keeps_duplicate_zips_and_handles_empty_failure(self):
         with tempfile.TemporaryDirectory() as td:

@@ -325,7 +325,7 @@ def _run_area(aid, spec, root, mode, system, env, cfg, target_dir, deadline, dia
             worst_code = worst_code or "CAPTURE-INCOMPLETE"
             rec["errors"].append(dict(area=aid, code="CAPTURE-INCOMPLETE", text=cause))
             continue
-        if expected is not None and (rc == 0 or rc == 4 or src_junit.is_file()):
+        if expected is not None and (rc in (0, 4, 100) or src_junit.is_file()):
             _verify_junit(src_junit, expected, aid, rec)
         if rc != 0:
             text = err_p.read_text(errors="replace") + "\n" + out_p.read_text(errors="replace")
@@ -338,6 +338,14 @@ def _run_area(aid, spec, root, mode, system, env, cfg, target_dir, deadline, dia
             worst_code = worst_code or ec
             rec["errors"].append(dict(area=aid, code=ec))
     return worst_code
+
+
+def _write_nextest_config(state, target_dir):
+    cfg = state / "nextest.toml"
+    base_cfg = (seal.ROOT / ".config/nextest.toml").read_text(encoding="utf-8")
+    store_dir = json.dumps((target_dir / "nextest").as_posix())
+    cfg.write_text(f"[store]\ndir = {store_dir}\n{base_cfg}", encoding="utf-8")
+    return cfg
 
 
 def run_job():
@@ -380,7 +388,7 @@ def run_job():
             raise LookupError("no areas selected")
         for alias in sorted({areas[a]["alias"] for a in planned}):
             _fetch_deps(roots[alias], alias, env, deadline, diag)
-        cfg = seal.ROOT / ".config/nextest.toml"
+        cfg = _write_nextest_config(state, target_dir)
         for aid in planned:
             started.add(aid)
             entry = dict(id=aid, label=areas[aid]["label"], status="running")
