@@ -5,10 +5,25 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import types
 from unittest.mock import patch
 import acquire
 
 class DispatchPrivacyTests(unittest.TestCase):
+    def test_artifact_download_retries_only_transient_status_and_preserves_failure(self):
+        failure=lambda status:types.SimpleNamespace(returncode=1,stdout=b'',stderr=('HTTP '+str(status)).encode())
+        success=types.SimpleNamespace(returncode=0,stdout=b'archive',stderr=b'')
+        with patch.object(acquire,'gh_env',return_value={}), patch.object(acquire.time,'sleep'), patch.object(acquire.subprocess,'run',side_effect=[failure(404),success]) as run:
+            self.assertEqual(acquire._download_artifact(Path('.'),1,9e9),b'archive')
+            self.assertEqual(run.call_count,2)
+            self.assertIn('--allow-escape-sequences',run.call_args.args[0])
+        with patch.object(acquire,'gh_env',return_value={}), patch.object(acquire.time,'sleep'), patch.object(acquire.subprocess,'run',return_value=failure(503)) as run:
+            with self.assertRaises(RuntimeError):acquire._download_artifact(Path('.'),1,9e9)
+            self.assertEqual(run.call_count,3)
+        with patch.object(acquire,'gh_env',return_value={}), patch.object(acquire.subprocess,'run',return_value=failure(403)) as run:
+            with self.assertRaises(RuntimeError):acquire._download_artifact(Path('.'),1,9e9)
+            self.assertEqual(run.call_count,1)
+
     def test_hosted_inputs_are_read_from_event_without_printing(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td)/'event.json'

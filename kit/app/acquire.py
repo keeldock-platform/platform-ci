@@ -110,6 +110,29 @@ def artifacts(state):
     raise ValueError("incomplete artifact inventory")
 
 
+def _download_artifact(state, ident, deadline):
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("handoff timeout")
+        try:
+            result = subprocess.run(["gh", "api", "--allow-escape-sequences", f"repos/{guard.REPOSITORY}/actions/artifacts/{ident}/zip"], env=gh_env(state), capture_output=True, timeout=min(120, remaining))
+        except subprocess.TimeoutExpired:
+            status, code = 0, -1
+        else:
+            if result.returncode == 0:
+                return result.stdout
+            match = re.search(rb"HTTP ([0-9]{3})", result.stderr)
+            status, code = (int(match[1]) if match else 0), result.returncode
+            if status not in (404, 409, 429) and status < 500:
+                print("artifact transport", json.dumps(dict(attempt=attempt+1, status=status, exit=code)), file=sys.stderr)
+                raise RuntimeError("artifact download refused")
+        print("artifact transport", json.dumps(dict(attempt=attempt+1, status=status, exit=code)), file=sys.stderr)
+        if attempt < 2:
+            time.sleep(min(5*(attempt+1), max(0, deadline-time.monotonic())))
+    raise RuntimeError("artifact download incomplete")
+
+
 def wait_art(state, name, member, timeout=WAIT_SECONDS):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -119,8 +142,7 @@ def wait_art(state, name, member, timeout=WAIT_SECONDS):
             run = art.get("workflow_run", {})
             if len(hits) != 1 or art["expired"] or str(run.get("id")) != os.environ["GITHUB_RUN_ID"] or run.get("head_sha") != os.environ["GITHUB_SHA"]:
                 raise ValueError("artifact binding")
-            raw = subprocess.run(["gh", "api", f"repos/{guard.REPOSITORY}/actions/artifacts/{art['id']}/zip"],
-                                 env=gh_env(state), capture_output=True, check=True).stdout
+            raw = _download_artifact(state, art["id"], deadline)
             if len(raw) > LIMIT:
                 raise ValueError("artifact too large")
             with zipfile.ZipFile(io.BytesIO(raw)) as archive:
