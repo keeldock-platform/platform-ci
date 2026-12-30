@@ -210,7 +210,7 @@ class SlimTests(unittest.TestCase):
             ]}
             meta_tools = {"packages": [{"name": "zzmarker-shared", "manifest_path": str(roots["tools"] / "shared/Cargo.toml"), "dependencies": []}]}
             with patch.object(runner.subprocess, "run", side_effect=[types.SimpleNamespace(returncode=0, stdout=json.dumps(meta_core), stderr=""), types.SimpleNamespace(returncode=0, stdout=json.dumps(meta_tools), stderr="")]):
-                pkg_dirs, rdeps_map = runner.check_coverage(roots, areas, {})
+                pkg_dirs, rdeps_map, _ = runner.check_coverage(roots, areas, {})
             # Cross-repo shared change expands to BOTH a03 (shared) and a02 (beta)!
             ran, not_run = runner.select("changed", [], "linux", areas, pkg_dirs, roots, rdeps_map, ["tools:shared/src/lib.rs"])
             self.assertEqual((ran, not_run), (["a02", "a03"], ["a01"]))
@@ -283,7 +283,7 @@ class SlimTests(unittest.TestCase):
                  patch.object(runner.madeup, "build", return_value=({}, {"core": "a" * 40, "tools": "b" * 40})), \
                  patch.object(runner.acquire, "receive", side_effect=[(roots["core"], roots["core"], "https://github.com/o/c"), (roots["tools"], roots["tools"], "https://github.com/o/t")]), \
                  patch.object(runner, "_ensure_toolchain", side_effect=lambda *a: seq.append("toolchain")), \
-                 patch.object(runner, "check_coverage", side_effect=lambda *a: (seq.append("coverage"), ({}, {}))[1]), \
+                 patch.object(runner, "check_coverage", side_effect=lambda *a: (seq.append("coverage"), ({}, {}, {}))[1]), \
                  patch.object(runner, "select", return_value=([], [])), \
                  patch.object(runner.seal, "say"), \
                  patch.object(runner.seal, "summary", return_value="d"), \
@@ -296,6 +296,23 @@ class SlimTests(unittest.TestCase):
             with patch.object(runner.seal, "run", return_value=(101, "")):
                 with self.assertRaisesRegex(RuntimeError, "DEPENDENCY-FETCH"):
                     runner._fetch_deps(roots["core"], "core", {}, 9e9, st)
+            # _package_invocations splits harness=false to cargo test and skips unsatisfied required-features.
+            meta_alpha = {
+                "manifest_path": str(roots["core"] / "alpha/Cargo.toml"),
+                "targets": [
+                    {"name": "zzmarker_alpha", "kind": ["lib"]},
+                    {"name": "zzmarker_plain", "kind": ["test"]},
+                    {"name": "zzmarker_reads", "kind": ["test"]},
+                    {"name": "zzmarker_needs_feature", "kind": ["test"], "required-features": ["extra"]},
+                ],
+            }
+            invs = runner._package_invocations(["cargo", "nextest", "run"], "zzmarker-alpha", meta_alpha, [])
+            self.assertEqual(len(invs), 2)
+            self.assertIn("zzmarker_reads", invs[0][0])
+            self.assertNotIn("zzmarker_plain", invs[0][0])
+            self.assertNotIn("zzmarker_needs_feature", invs[0][0])
+            self.assertEqual(invs[1][0][:3], ["cargo", "test", "--locked"])
+            self.assertIn("zzmarker_plain", invs[1][0])
 
     def test_point4_why_skips_source_age_keeps_duplicate_zips_and_handles_empty_failure(self):
         with tempfile.TemporaryDirectory() as td:

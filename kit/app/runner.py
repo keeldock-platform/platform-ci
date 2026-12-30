@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 import traceback
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -103,7 +104,7 @@ def load_areas(roots):
 
 def check_coverage(roots, areas, run_env):
     covered = {pkg for area in areas.values() for pkg in area["packages"]}
-    ws_pkgs, pkg_dirs, rdeps = set(), {}, {}
+    ws_pkgs, pkg_dirs, rdeps, pkg_meta = set(), {}, {}, {}
     for alias, root in sorted(roots.items()):
         res = subprocess.run(
             ["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"],
@@ -116,13 +117,14 @@ def check_coverage(roots, areas, run_env):
             name = pkg["name"]
             ws_pkgs.add(name)
             pkg_dirs[name] = Path(pkg["manifest_path"]).parent
+            pkg_meta[name] = pkg
             for dep in pkg.get("dependencies", []):
                 rdeps.setdefault(dep["name"], set()).add(name)
     missing = sorted(ws_pkgs - covered)
     unknown = sorted(covered - ws_pkgs)
     if missing or unknown:
         raise LookupError(f"uncovered={missing} unknown={unknown}")
-    return pkg_dirs, rdeps
+    return pkg_dirs, rdeps, pkg_meta
 
 
 def _expand_rdeps(hit, rdeps_map):
@@ -254,7 +256,46 @@ def _fetch_deps(root, alias, env, deadline, diag):
         raise RuntimeError(f"{classify(text, 'DEPENDENCY-FETCH')}: cargo fetch failed")
 
 
-def _run_area(aid, spec, root, mode, system, env, cfg, target_dir, deadline, diag, rec):
+def _harness_false(manifest_path):
+    data = tomllib.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    out = set()
+    for section, kind in (("lib", "lib"), ("bin", "bin"), ("test", "test"), ("example", "example")):
+        raw = data.get(section)
+        items = [raw] if isinstance(raw, dict) else (raw or [])
+        for item in items:
+            if isinstance(item, dict) and item.get("harness") is False:
+                out.add((kind, item.get("name", data["package"]["name"])))
+    return out
+
+
+def _package_invocations(base, pkg, meta, features):
+    feat_set = set(features)
+    raw_targets = meta.get("targets") if meta else None
+    if not raw_targets:
+        return [(base + ["-p", pkg], None)]
+    no_harness = _harness_false(meta["manifest_path"])
+    nextest_flags, cargo_cmds = [], []
+    for target in raw_targets:
+        req = set(target.get("required-features", []))
+        if not req.issubset(feat_set):
+            continue
+        for kind in target.get("kind", []):
+            if kind not in ("lib", "bin", "test", "example"):
+                continue
+            flag = ["--lib"] if kind == "lib" else [f"--{kind}", target["name"]]
+            if (kind, target["name"]) in no_harness:
+                cmd = ["cargo", "test", "--locked", "--offline", "-p", pkg] + (["--features", ",".join(features)] if features else []) + flag
+                cargo_cmds.append((cmd, None))
+            elif kind in ("lib", "test"):
+                nextest_flags += flag
+    out = []
+    if nextest_flags:
+        out.append((base + ["-p", pkg] + nextest_flags, None))
+    out.extend(cargo_cmds)
+    return out or [(base + ["-p", pkg], None)]
+
+
+def _run_area(aid, spec, root, mode, system, env, cfg, target_dir, deadline, diag, rec, pkg_meta=None):
     src_junit = target_dir / "nextest/ci/junit.xml"
     targets = spec["cases"].get(system, []) if mode == "cases" else (spec["failed"] if mode == "failed" else None)
     base = ["cargo", "nextest", "run", "--locked", "--offline", "--no-fail-fast", "--no-tests=fail", "--config-file", str(cfg), "--profile", "ci"]
@@ -266,10 +307,9 @@ def _run_area(aid, spec, root, mode, system, env, cfg, target_dir, deadline, dia
             for chunk in _chunk_names(entry["names"]):
                 invocations.append((base + _target_flags(entry) + ["--ignore-default-filter", "--run-ignored", "all", "--", "--exact"] + chunk, chunk))
     else:
-        cmd = list(base)
         for pkg in spec["packages"]:
-            cmd += ["-p", pkg]
-        invocations.append((cmd, None))
+            meta = (pkg_meta or {}).get(pkg)
+            invocations.extend(_package_invocations(base, pkg, meta, spec["features"]))
     worst_code = ""
     for step, (cmd, expected) in enumerate(invocations):
         src_junit.unlink(missing_ok=True)
@@ -332,7 +372,7 @@ def run_job():
         areas = load_areas(roots)
         for alias in sorted(roots):
             _ensure_toolchain(roots[alias], env, deadline, diag)
-        pkg_dirs, rdeps_map = check_coverage(roots, areas, env)
+        pkg_dirs, rdeps_map, pkg_meta = check_coverage(roots, areas, env)
         changed = [x.strip() for x in os.environ.get("KD_CHANGED_FILES", "").splitlines() if x.strip()]
         planned, not_run = select(mode, req_areas, system, areas, pkg_dirs, roots, rdeps_map, changed)
         rec["not_run"] = [dict(id=a, label=areas[a]["label"], status="not-run") for a in not_run]
@@ -346,7 +386,7 @@ def run_job():
             entry = dict(id=aid, label=areas[aid]["label"], status="running")
             rec["ran"].append(entry)
             root = roots[areas[aid]["alias"]]
-            ec = _run_area(aid, areas[aid], root, mode, system, env, cfg, target_dir, deadline, diag, rec)
+            ec = _run_area(aid, areas[aid], root, mode, system, env, cfg, target_dir, deadline, diag, rec, pkg_meta)
             if ec:
                 entry["status"] = "no-tests-found" if ec == "CI-FAULT" else "failed"
                 err_code = err_code or ec
