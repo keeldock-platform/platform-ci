@@ -290,6 +290,12 @@ class SlimTests(unittest.TestCase):
                  patch.object(runner.seal, "seal_safe", return_value=Path("x")):
                 runner.run_job()
             self.assertEqual(seq[:3], ["toolchain", "toolchain", "coverage"])
+            # _fetch_deps classifies failures as DEPENDENCY-FETCH (not COMPILE/CI-FAULT).
+            (st / "fetch-core.stdout").write_text("")
+            (st / "fetch-core.stderr").write_text("failed to fetch\n")
+            with patch.object(runner.seal, "run", return_value=(101, "")):
+                with self.assertRaisesRegex(RuntimeError, "DEPENDENCY-FETCH"):
+                    runner._fetch_deps(roots["core"], "core", {}, 9e9, st)
 
     def test_point4_why_skips_source_age_keeps_duplicate_zips_and_handles_empty_failure(self):
         with tempfile.TemporaryDirectory() as td:

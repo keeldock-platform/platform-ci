@@ -240,6 +240,20 @@ def _ensure_toolchain(root, env, deadline, diag):
         raise RuntimeError(f"SETUP-TOOLCHAIN: rustup install failed ({channel})")
 
 
+def _fetch_deps(root, alias, env, deadline, diag):
+    out_p, err_p = diag / f"fetch-{alias}.stdout", diag / f"fetch-{alias}.stderr"
+    rc, cause = seal.run(["cargo", "fetch", "--locked"], root, env, deadline - time.monotonic(), out_p, err_p)
+    if cause == "timeout":
+        raise TimeoutError(f"fetch-{alias}")
+    if cause == "disk-full":
+        raise OSError(28, "disk full")
+    if cause in ("capture-limit", "capture-io"):
+        raise RuntimeError(f"CAPTURE-INCOMPLETE: cargo fetch {cause}")
+    if rc != 0:
+        text = err_p.read_text(errors="replace") + "\n" + out_p.read_text(errors="replace")
+        raise RuntimeError(f"{classify(text, 'DEPENDENCY-FETCH')}: cargo fetch failed")
+
+
 def _run_area(aid, spec, root, mode, system, env, cfg, target_dir, deadline, diag, rec):
     src_junit = target_dir / "nextest/ci/junit.xml"
     targets = spec["cases"].get(system, []) if mode == "cases" else (spec["failed"] if mode == "failed" else None)
@@ -324,6 +338,8 @@ def run_job():
         rec["not_run"] = [dict(id=a, label=areas[a]["label"], status="not-run") for a in not_run]
         if not planned:
             raise LookupError("no areas selected")
+        for alias in sorted({areas[a]["alias"] for a in planned}):
+            _fetch_deps(roots[alias], alias, env, deadline, diag)
         cfg = seal.ROOT / ".config/nextest.toml"
         for aid in planned:
             started.add(aid)
