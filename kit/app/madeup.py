@@ -84,6 +84,12 @@ def build(state, faults=()):
             if alias == "core":
                 peer.write_text(json.dumps(dict(schema=1, scopes={".": [], "ui": []})), encoding="utf-8", newline="\n")
             table["peer_patches_sha256"] = hashlib.sha256(peer.read_bytes()).hexdigest()
+            for spec in areas.values():
+                spec["case_scope"] = {sys: dict(decision="not-selected", reason="Synthetic restricted workspace proof") for sys in sys_all}
+            aid = "a04" if alias == "core" else "a05"
+            areas[aid]["cases"] = {sys: [dict(package=name, kind="lib", target=name.replace("-", "_"), names=["zzmarker_ui_runs"])] for sys in sys_all}
+            if alias == "core" and scenarios:
+                areas["a01"]["cases"]["macos"] = target
             table.update(schema=2, workspaces=[".", "ui"], workspace_inventory={})
             for w in (".", "ui"):
                 table["workspace_inventory"][w] = dict(decision="include", reason="Synthetic workspace proof", toolchain_path="rust-toolchain.toml", manifest_sha256=hashlib.sha256((folder / w / "Cargo.toml").read_bytes()).hexdigest(), lock_sha256=hashlib.sha256((folder / w / "Cargo.lock").read_bytes()).hexdigest(), toolchain_sha256=hashlib.sha256((folder / "rust-toolchain.toml").read_bytes()).hexdigest())
