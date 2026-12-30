@@ -5,12 +5,8 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/app-android.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908'
     '.github/workflows/app-ios.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908'
     '.github/workflows/app-linux.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'

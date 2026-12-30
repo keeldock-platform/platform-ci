@@ -1,5 +1,5 @@
 name: app-setup
-description: Public tools and system packages; nothing here has seen private source
+description: Public tools only; nothing here sees private source
 inputs:
   system:
     description: Target system
@@ -11,14 +11,13 @@ runs:
       if: runner.os == 'Linux' && inputs.system == 'linux'
       shell: bash
       run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
-    - name: Reviewed Rust archives
+    - name: Ensure rustup toolchain
       shell: bash
-      env:
-        APP_SYSTEM: ${{ inputs.system }}
       run: |
-        python=python3
-        if [ "$RUNNER_OS" = Windows ]; then python=python; fi
-        "$python" -I -B kit/app/install_rust.py "$APP_SYSTEM"
+        set -euo pipefail
+        if ! command -v rustup >/dev/null 2>&1; then echo "rustup missing" >&2; exit 1; fi
+        rustup --version
+        cargo --version
     - name: Test runner
       if: inputs.system != 'ios' && inputs.system != 'android'
       uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
