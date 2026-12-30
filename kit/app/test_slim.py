@@ -449,7 +449,9 @@ class SlimTests(unittest.TestCase):
             self.assertNotIn("dtolnay/rust-toolchain", text)
             if wf in ("app-linux.yml", "app-windows.yml", "app-macos.yml"):
                 self.assertIn("KD_TEST_TIMEOUT_SECONDS: '1800'", text)
-                self.assertIn("KD_CHANGED_FILES:", text)
+                self.assertNotIn("KD_CHANGED_FILES:", text)
+                self.assertNotIn("CORE_SHA:", text)
+                self.assertNotIn("TOOLS_SHA:", text)
                 self.assertIn("timeout-minutes: 60", text)
                 build_part = text.split("slot 1")[1]
                 self.assertNotIn("secrets.", build_part)

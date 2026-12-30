@@ -34,6 +34,18 @@ URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-
 HELPER = '!f() { test "$1" = get && printf "username=x-access-token\\npassword=%s\\n" "$KD_TOKEN"; }; f'
 
 
+def dispatch_inputs():
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return {"core_sha": os.environ.get("CORE_SHA", ""), "tools_sha": os.environ.get("TOOLS_SHA", ""), "changed_files": os.environ.get("KD_CHANGED_FILES", "")}
+    path = Path(os.environ["GITHUB_EVENT_PATH"])
+    if path.stat().st_size > 1024 * 1024:
+        raise ValueError("dispatch event too large")
+    inputs = json.loads(path.read_text(encoding="utf-8")).get("inputs", {})
+    if not isinstance(inputs, dict) or any(not isinstance(inputs.get(k, ""), str) or len(inputs.get(k, "").encode("utf-8")) > 65536 for k in ("core_sha", "tools_sha", "changed_files")):
+        raise ValueError("invalid dispatch inputs")
+    return {k: inputs.get(k, "") for k in ("core_sha", "tools_sha", "changed_files")}
+
+
 def binding():
     return {k: os.environ[k] for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SHA")}
 
@@ -356,7 +368,7 @@ def main(op):
             peer(state, system, os.environ["KD_SLOT"])
         elif op == "producer":
             slots = _parse_slots(os.environ["APP_SLOTS"])
-            sha = os.environ.get("CORE_SHA" if alias == "core" else "TOOLS_SHA", "")
+            sha = dispatch_inputs()[alias + "_sha"]
             if src == "private" and not SHA.fullmatch(sha):
                 guard.refuse(5, "invalid sha")
             produce(state, alias, system, slots, src, sha, faults)

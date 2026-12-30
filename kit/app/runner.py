@@ -428,10 +428,13 @@ def run_job():
         guard.guard(src, system, faults)
         if src == "private" and mode != "cases":
             guard.refuse(7, "private full coverage routes are pending review")
+        inputs = acquire.dispatch_inputs()
         if src == "made-up":
             _, shas = madeup.build(state, faults)
         else:
-            shas = {a: os.environ[a.upper() + "_SHA"] for a in ("core", "tools")}
+            shas = {a: inputs[a + "_sha"] for a in ("core", "tools")}
+            if any(not acquire.SHA.fullmatch(v) for v in shas.values()):
+                guard.refuse(5, "invalid source revision")
         roots, mirrors, urls = {}, {}, {}
         for alias in ("core", "tools"):
             roots[alias], mirrors[alias], urls[alias] = acquire.receive(state, shas[alias], src, alias)
@@ -447,7 +450,7 @@ def run_job():
             _fetch_deps(Path(roots[alias]) / workspace, alias + workspace.replace(".", "-root"), env, deadline, diag)
         pkg_dirs, rdeps_map, pkg_meta = check_coverage(roots, areas, env)
         rec["resolved_graphs"] = pkg_meta.pop("_resolved", {})
-        changed = [x.strip() for x in os.environ.get("KD_CHANGED_FILES", "").splitlines() if x.strip()]
+        changed = [x.strip() for x in inputs["changed_files"].splitlines() if x.strip()]
         planned, not_run = select(mode, req_areas, system, areas, pkg_dirs, roots, rdeps_map, changed)
         rec["not_run"] = [dict(id=a, label=areas[a]["label"], status="not-run") for a in not_run]
         if not planned:

@@ -43,7 +43,6 @@ jobs:
           KD_SYSTEM: macos
           KD_FAULTS: ${{ inputs.faults }}
           APP_SLOTS: '["1"]'
-          TOOLS_SHA: ${{ inputs.tools_sha }}
           ACTIONS_READ_TOKEN: ${{ github.token }}
           APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
           APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
@@ -81,7 +80,6 @@ jobs:
           KD_FAULTS: ${{ inputs.faults }}
           APP_SLOTS: '["1"]'
           APP_ACQUIRE_ALIAS: core
-          CORE_SHA: ${{ inputs.core_sha }}
           SOURCE_MAP: ${{ inputs.source == 'private' && secrets.SOURCE_MAP || '' }}
           SOURCE_READ_01: ${{ inputs.source == 'private' && secrets.SOURCE_READ_01 || '' }}
           ACTIONS_READ_TOKEN: ${{ github.token }}
@@ -120,12 +118,9 @@ jobs:
           KD_SYSTEM: macos
           KD_MODE: ${{ inputs.mode }}
           KD_AREAS: ${{ inputs.areas }}
-          KD_CHANGED_FILES: ${{ inputs.changed_files }}
           KD_FAULTS: ${{ inputs.faults }}
           KD_DEBUG: ${{ inputs.debug }}
           KD_TEST_TIMEOUT_SECONDS: '1800'
-          CORE_SHA: ${{ inputs.core_sha }}
-          TOOLS_SHA: ${{ inputs.tools_sha }}
           ACTIONS_READ_TOKEN: ${{ github.token }}
           APP_SOURCE_RISK_ACCEPTED: ${{ vars.APP_SOURCE_RISK_ACCEPTED }}
           APP_PUBLIC_PROOF: ${{ vars.APP_PUBLIC_PROOF }}
