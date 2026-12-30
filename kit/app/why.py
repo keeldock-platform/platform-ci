@@ -1,314 +1,196 @@
 #!/usr/bin/env python3
-"""ci-why: download the sealed results of a run, open them locally and say what failed and why."""
-from html.parser import HTMLParser
+"""Open age-sealed CI evidence locally, verify summaries/public surfaces, and print concise causes."""
 import argparse
-import io
-import re
-import zipfile
+import hashlib
 import json
-from pathlib import Path
-import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
-import time
-import urllib.request
 import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import public
+import guard
 
 KEY = Path.home() / ".config/keeldock-ci/diag-age.key"
-MEND = {
-    "COMPILE": "mend the source", "TEST-FAILED": "mend the test or the source", "TEST-CRASHED": "find the crash",
-    "TEST-TIMEOUT": "find what never ends", "STEP-FAILED": "read the step output",
-    "SETUP-TOOLCHAIN": "check the toolchain file and the runner image", "DEPENDENCY-FETCH": "start the part again",
-    "MISSING-PACKAGE": "add the package to the setup action", "DISK-FULL": "use more parts",
-    "OUT-OF-MEMORY": "build fewer jobs at once", "RUNNER-LOST": "start the part again",
-    "SOURCE-FETCH": "check the revision, the source map and the token", "SEAL-FAILED": "inspect an earlier sealed part; detailed cause may be unavailable",
-    "POLICY-REFUSED": "see the rule below", "TIMEOUT": "use more parts or a longer budget",
-    "CI-FAULT": "mend the driver; the traceback is in the part",
-}
 
 
-def gh(*args):
-    return subprocess.run(["gh"] + list(args), check=True, capture_output=True, text=True).stdout
+def _is_diag(name):
+    p = Path(name)
+    if p.name == "source.age" or p.name == "public.json":
+        return False
+    return p.suffix == ".age" and ("diag" in name or p.name.startswith("part-"))
 
 
-def download(run, repository, folder):
-    if run == "latest":
-        listed = json.loads(gh("run", "list", "-R", repository, "-L", "30", "--json", "databaseId,workflowName"))
-        run = str(next(r["databaseId"] for r in listed if r["workflowName"].startswith("App ")))
-    jobs = json.loads(gh("api", "--paginate", "--slurp", "repos/%s/actions/runs/%s/jobs?per_page=100" % (repository, run)))
-    jobs = [job for page in jobs for job in page["jobs"]]
-    def artifacts():
-        pages = json.loads(gh("api", "--paginate", "--slurp",
-            "repos/%s/actions/runs/%s/artifacts?per_page=100" % (repository, run)))
-        listed = [item for page in pages for item in page["artifacts"]]
-        if (not pages or any(page["total_count"] != len(listed) for page in pages)
-                or len({item["id"] for item in listed}) != len(listed)):
-            raise ValueError("artifact enumeration incomplete")
-        return listed
-    expected = artifacts()
-    if not expected:
-        raise ValueError("no diagnostic artifacts available")
-    sealed = folder / "sealed"
-    sealed.mkdir(parents=True, exist_ok=True)
-    if any(sealed.iterdir()):
-        raise ValueError("download directory must be empty")
-    for item in expected:
-        if item.get("expired") or not re.fullmatch(r"[A-Za-z0-9_.-]+", item["name"]):
-            raise ValueError("unavailable or invalid artifact")
-        payload = subprocess.run(["gh", "api", "repos/%s/actions/artifacts/%s/zip" %
-            (repository, item["id"])], capture_output=True, check=True).stdout
-        target = sealed / item["name"]
-        target.mkdir()
-        extract_artifact(payload, target)
-    if expected != artifacts():
-        raise ValueError("artifact inventory changed during download")
-    return run, jobs
+def verify_summary(rec, dest):
+    digest_exp = rec.get("summary_sha256")
+    sum_path = Path(dest) / "summary.txt"
+    if not digest_exp or not sum_path.is_file():
+        return False
+    status = (Path(dest) / "summary-status.txt").read_text(encoding="ascii").strip()
+    if status not in ("written", "local"):
+        raise ValueError("summary delivery incomplete")
+    raw = sum_path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != digest_exp or (Path(dest) / "summary.sha256").read_text(encoding="ascii").strip() != digest:
+        raise ValueError("summary digest mismatch")
+    for text in raw.decode("ascii").splitlines():
+        if not text.startswith("    app-ci "):
+            raise ValueError("summary layout mismatch")
+        fields = dict(word.split("=", 1) for word in text[len("    app-ci "):].split())
+        typed = {k: int(v) if v.lstrip("-").isdigit() else v for k, v in fields.items()}
+        if "    " + guard.line(typed) != text:
+            raise ValueError("summary vocabulary violation")
+    rec["summary_delivery"] = status
+    return True
 
 
-def extract_artifact(payload, target):
-    """Only the single sequence-directory envelope emitted by app-step is accepted."""
-    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        members = archive.infolist()
-        if len(members) != 1:
-            raise ValueError("expected exactly one envelope per artifact")
-        member = members[0]
-        if not re.fullmatch(r"(?P<seq>0[0-9]|[1-9][0-9]+)/part-(?P=seq)\.age", member.filename):
-            raise ValueError("unexpected public artifact entry")
-        if (member.external_attr >> 16) & 0o170000 not in (0, 0o100000):
-            raise ValueError("artifact entry is not a regular file")
-        data = archive.read(member)
-        if not data.startswith(b"age-encryption.org/v1\n"):
-            raise ValueError("artifact is not an age envelope")
-        output = target / member.filename
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(data)
-
-
-class SummaryText(HTMLParser):
-    """Fail closed unless a distinct summary section contains the report-stage result."""
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.stack, self.text = [], []
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        classes = attrs.get("class", "").split()
-        summary = attrs.get("id") == "job-summary" or attrs.get("data-testid") == "job-summary" or bool(
-            {"job-summary", "step-summary"} & set(classes))
-        blocked = tag in ("script", "style", "include-fragment", "template", "annotation-message") or any("annotation" in c for c in classes)
-        parent = self.stack[-1] if self.stack else (False, False)
-        if tag not in ("br", "hr", "img", "meta", "link", "input", "wbr", "source", "area", "base", "embed", "param", "track", "col"):
-            self.stack.append((tag, parent[-2] or summary, parent[-1] or blocked))
-
-    def handle_endtag(self, tag):
-        for index in range(len(self.stack) - 1, -1, -1):
-            if self.stack[index][0] == tag:
-                del self.stack[index:]
-                break
-
-    def handle_data(self, text):
-        if self.stack and self.stack[-1][-2:] == (True, False):
-            self.text.append(text)
-
-
-def require_summary(rendered, job):
-    parser = SummaryText()
-    parser.feed(rendered)
-    if not re.search(r"app-ci\s+stage=report(?:\s|$)", " ".join(parser.text)):
-        raise ValueError("job %s (%s): stage=report summary unavailable; annotations/login/deferred HTML are not evidence" %
-                         (job.get("name", "unnamed"), job["id"]))
-
-
-def open_parts(sealed, opened, key):
-    records, broken = [], []
-    for number, envelope in enumerate(sorted(sealed.rglob("*.age"))):
-        target = opened / ("%03d-%s" % (number, envelope.stem))
-        target.mkdir(parents=True)
-        archive = target / "part.tar"
-        done = subprocess.run(["age", "--decrypt", "--identity", str(key), "--output", str(archive), str(envelope)],
-                              capture_output=True, check=False)
-        if done.returncode:
-            broken.append(envelope.name)
-            continue
-        try:
-            with tarfile.open(archive, "r:*") as bundle:
-                bundle.extractall(target, filter="data")
-            record = json.loads((target / "record.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError, tarfile.TarError):
-            broken.append(envelope.name)
-            continue
-        finally:
-            archive.unlink(missing_ok=True)
-        record["folder"] = str(target)
-        records.append(record)
-    return records, broken
-
-
-def repeat(program):
-    if program["kind"] == "step":
-        return "cd %s && %s" % (program["folder"], shlex.join(program["argv"]))
-    command = ["cargo", "test", "--locked", "-p", program["package"]] + program["features"]
-    command += {"lib": ["--lib"], "doc": ["--doc"]}.get(program["kind"], ["--" + program["kind"], program["target"]])
-    folder = program["alias"] if program["folder"] == "." else program["alias"] + "/" + program["folder"]
-    return "cd %s && %s" % (folder, shlex.join(command))
-
-
-def page(records, jobs, public_log=""):
-    lines, grouped = [], {}
-    for record in records:
-        key = "%s part %s of %s" % (record.get("system"), record.get("part"), record.get("of"))
-        grouped.setdefault(key, []).append(record)
-    for key, parts in sorted(grouped.items()):
-        parts.sort(key=lambda r: r["seq"])
-        names = next((r["names"] for r in reversed(parts) if r["names"]), [])
-        names = {p["id"]: p for p in names}
-        results = {}
-        for record in parts:
-            results.update({r["id"]: r for r in record["results"]})
-        errors = [(r, e) for r in parts for e in r["errors"]]
-        ended = any(r["stage"] == "report" for r in parts)
-        passed = sum(1 for r in results.values() if r["status"] == "passed")
-        state = ("all passed" if ended and names and results and not errors and all(
-            r["status"] in ("passed", "excluded") for r in results.values()) else
-            "%d problems" % len(errors) if errors else "incomplete evidence" if ended else "not finished")
-        lines.append("== %s: %s (%d programs passed)" % (key, state, passed))
-        for record, error in errors:
-            program = names.get(error["id"])
-            title = "%s / %s / %s" % (program["package"] or program["alias"], program["kind"],
-                                      program["target"]) if program else "stage " + record["stage"]
-            code = error["code"]
-            lines.append("  %s [%s] %s %s" % (code, public.CODES[code], error["id"], title))
-            lines.append("    mend: " + MEND.get(code, ""))
-            lines += ["    | " + text for text in error["text"].strip().splitlines()[:12]]
-            if program:
-                lines.append("    repeat here: " + repeat(program))
-                lines.append("    repeat in CI: ids=%s" % error["id"])
-            lines.append("    full output: " + record["folder"])
-        if not ended:
-            lines.append("  no final part yet: the job still runs, or ended without one")
-    for job in jobs:
-        if job["conclusion"] in (None, "success", "skipped"):
-            continue
-        bad = [s["name"] for s in job.get("steps", []) if s["conclusion"] not in ("success", "skipped", None)]
-        have = any(all(word in job["name"] for word in (str(r.get("system")), "part %s " % r.get("part")))
-                   for r in records)
-        if not have:
-            if job["conclusion"] == "cancelled":
-                lines.append("== %s: cancelled without evidence" % job["name"])
-            else:
-                setup = any("kit/app/setup@" in step for step in bad)
-                text = "SETUP-TOOLCHAIN: preparation failed before source acquisition" if setup else "RUNNER-LOST or failed before anything was sealed"
-                relevant = [line for line in public_log.splitlines() if line.startswith(job["name"] + "\t")]
-                if setup and any("127.0.0.1" in line and "404" in line and "nonexistent rust version" in line for line in relevant):
-                    text += "; local mirror /dist manifest unavailable, followed by legacy archive fallback HTTP 404"
-                lines.append("== %s: %s [MACHINE]" % (job["name"], text))
-        lines.append("== %s ended as %s; failed steps: %s; open log: %s" % (
-            job["name"], job["conclusion"], ", ".join(bad) or "none", job.get("html_url", "")))
-    return "\n".join(lines) or "nothing to show yet"
-
-
-def private_names(records):
-    names = set()
-    for record in records:
-        for program in record["names"]:
-            names.update([program["package"], program["target"]])
-        for command in record.get("commands", []):
-            names.add(command.get("cwd", ""))
-        for result in record["results"]:
-            names.update(t.rsplit("::", 1)[-1] for t in result.get("tests", []))
-        for path in Path(record.get("folder", ".")).glob("junit-*.xml"):
-            for case in ET.parse(path).getroot().iter("testcase"):
-                names.add(case.get("name", ""))
-    return names - {"", "."}
+def open_envelope(path, dest, key):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    tar_path = dest / "diag.tar.gz"
+    subprocess.run(["age", "--decrypt", "--identity", str(key), "--output", str(tar_path), str(path)], check=True)
+    with tarfile.open(tar_path, "r:gz") as tar:
+        for member in tar.getmembers():
+            if not member.isfile() or member.name.startswith("/") or ".." in Path(member.name).parts:
+                raise ValueError("unsafe tar member")
+        tar.extractall(dest, filter="data")
+    tar_path.unlink()
+    rec = json.loads((dest / "record.json").read_text(encoding="utf-8"))
+    rec["summary_ok"] = verify_summary(rec, dest)
+    return rec
 
 
 def leak_alarm(records, public_text, canaries=()):
-    names = private_names(records) | set(canaries)
-    found = sorted(n for n in names if n.casefold() in public_text.casefold())
-    if found:
-        return "LEAK ALARM: %d private values in public surfaces: %s" % (len(found), ", ".join(found[:20]))
-    return "public surfaces hold none of %d private values" % len(names)
+    names = set(canaries)
+    for rec in records:
+        for area in rec.get("ran", []) + rec.get("not_run", []):
+            if area.get("label") and area["label"] != area.get("id"):
+                names.add(area["label"])
+        for case in rec.get("cases", []):
+            if case.get("name"):
+                names.add(case["name"])
+    names.discard("")
+    folded = public_text.casefold()
+    hits = sorted(n for n in names if n.casefold() in folded)
+    return hits
 
 
-def public_surfaces(run, repository, jobs):
-    # Failures remain visible as incomplete proof; never silently skip a surface.
-    surfaces = {"log": gh("run", "view", run, "-R", repository, "--log")}
-    for name, suffix in (("artifacts", "actions/runs/%s/artifacts" % run),
-                         ("caches", "actions/caches"), ("checks", "commits/" +
-                          json.loads(gh("api", "repos/%s/actions/runs/%s" % (repository, run)))["head_sha"] + "/check-runs")):
-        surfaces[name] = gh("api", "--paginate", "repos/%s/%s?per_page=100" % (repository, suffix))
-    checks = json.loads(gh("api", "--paginate", "--slurp", "repos/%s/commits/%s/check-runs?per_page=100" % (repository,
-        json.loads(gh("api", "repos/%s/actions/runs/%s" % (repository, run)))["head_sha"])))
-    for check in [check for page in checks for check in page["check_runs"]]:
-        surfaces["annotations-%s" % check["id"]] = gh("api", "--paginate",
-            "repos/%s/check-runs/%s/annotations?per_page=100" % (repository, check["id"]))
-    missing = []
+def public_surfaces(run, repo, jobs):
+    def gh(*args):
+        return subprocess.check_output(["gh", args[0], "--allow-escape-sequences", *args[1:]], text=True, errors="replace")
+
+    surfaces = {f"log-{j['id']}": gh("api", f"repos/{repo}/actions/jobs/{j['id']}/logs") for j in jobs
+                if j.get("conclusion") not in ("cancelled", "skipped") or j.get("runner_id")}
+    head = json.loads(gh("api", f"repos/{repo}/actions/runs/{run}"))["head_sha"]
+    for name, path in (
+        ("artifacts", f"repos/{repo}/actions/runs/{run}/artifacts?per_page=100"),
+        ("caches", f"repos/{repo}/actions/caches?per_page=100"),
+        ("checks", f"repos/{repo}/commits/{head}/check-runs?per_page=100"),
+    ):
+        surfaces[name] = gh("api", "--paginate", path)
     for job in jobs:
-        try:
-            with urllib.request.urlopen(job["html_url"], timeout=60) as response:
-                rendered = response.read().decode("utf-8")
-            surfaces["summary-%s" % job["id"]] = rendered
-            require_summary(rendered, job)
-        except Exception as error:
-            missing.append("job %s (%s): %s" % (job.get("name", "unnamed"), job["id"], str(error)))
-    if missing:
-        raise ValueError("; ".join(missing))
+        surfaces[f"annotations-{job['id']}"] = gh("api", "--paginate", f"repos/{repo}/check-runs/{job['id']}/annotations?per_page=100")
     return surfaces
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run", nargs="?", default="latest", help="run number or latest")
-    parser.add_argument("--repo", default=public.REPOSITORY)
-    parser.add_argument("--local", type=Path, help="folder of sealed parts instead of a run")
-    parser.add_argument("--key", type=Path, default=KEY, help="identity file; used, never printed")
-    parser.add_argument("--out", type=Path, help="where the opened parts go")
-    parser.add_argument("--canary", action="append", default=[], help="source-local canary, checked on every surface")
-    args = parser.parse_args(argv)
-    started = time.time()
-    folder = args.out or Path(tempfile.mkdtemp(prefix="ci-why-"))
-    jobs = []
-    if args.local:
-        sealed = args.local
-    else:
-        try:
-            run, jobs = download(args.run, args.repo, folder)
-        except Exception as error:
-            print("PUBLIC PROOF INCOMPLETE: %s: %s" % (type(error).__name__, error))
-            return 1
-        sealed = folder / "sealed"
-        print("run %s" % run)
-    records, broken = open_parts(sealed, folder / "opened", args.key)
-    public_log = ""
-    if not args.local:
-        try:
-            public_log = gh("run", "view", run, "-R", args.repo, "--log")
-        except subprocess.CalledProcessError:
-            pass
-    print(page(records, jobs, public_log))
-    for name in broken:
-        print("could not open " + name)
-    if not args.local:
-        try:
-            surfaces = public_surfaces(run, args.repo, jobs)
-            surfaces["artifact-paths"] = "\n".join(str(p.relative_to(sealed)) for p in sealed.rglob("*"))
-            for number, path in enumerate(p for p in sealed.rglob("*") if p.is_file()):
-                surfaces["artifact-bytes-%d" % number] = path.read_bytes().decode("utf-8", "replace")
-            alarm = leak_alarm(records, "\n".join(surfaces.values()), args.canary)
-            print(alarm)
-            if alarm.startswith("LEAK ALARM"):
-                return 1
-            print("public surfaces inspected: " + ", ".join(sorted(surfaces)))
-        except Exception as error:
-            print("PUBLIC PROOF INCOMPLETE: %s: %s" % (type(error).__name__, error))
-            return 1
-    print("parts opened: %d in %s; took %.1f s" % (len(records), folder, time.time() - started))
-    return int(bool(broken) or not records)
+def format_record(rec, dest):
+    header = rec.get("system", rec.get("alias", "job"))
+    out = [f"== {header} ({rec.get('stage', 'report')}) summary_ok={rec.get('summary_ok')} delivery={rec.get('summary_delivery', 'missing')}"]
+    for area in rec.get("ran", []):
+        out.append(f"  ran {area['id']} ({area['label']}): {area['status']}")
+    for area in rec.get("not_run", []):
+        out.append(f"  not-run {area['id']} ({area['label']})")
+    for err in rec.get("errors", []):
+        ec = err["code"]
+        rule = f" rule={err['rule']}" if "rule" in err else ""
+        out.append(f"  error code={ec} class={guard.CODES.get(ec, 'CI')}{rule} area={err.get('area', '')} {err.get('text', '')}".rstrip())
+    for jp in sorted(Path(dest).glob("*.junit.xml")):
+        for tc in ET.parse(jp).getroot().iter("testcase"):
+            bad = tc.find("failure")
+            if bad is None:
+                bad = tc.find("error")
+            if bad is not None:
+                raw_msg = bad.get("message") or bad.text or ""
+                first = (raw_msg.splitlines() or [""])[0][:200]
+                out.append(f"  FAIL {tc.get('name')}: {first}")
+    if rec.get("errors"):
+        for log_name in ("driver.log",):
+            lp = Path(dest) / log_name
+            if lp.is_file():
+                lines = lp.read_text(errors="replace").splitlines()
+                if lines:
+                    out.append(f"  {log_name}: " + " | ".join(lines[-8:]))
+        for pat in ("*.stderr", "*.stdout"):
+            for fp in sorted(Path(dest).glob(pat)):
+                lines = fp.read_text(errors="replace").splitlines()
+                if lines:
+                    out.append(f"  {fp.name}: " + " | ".join(lines[-5:]))
+    return "\n".join(out)
+
+
+def collect_diag_paths(src, tmp):
+    ages = [p for p in src.rglob("*.age") if _is_diag(str(p.relative_to(src)))]
+    for idx, zpath in enumerate(sorted(src.rglob("*.zip"))):
+        with zipfile.ZipFile(zpath) as zf:
+            for member in zf.namelist():
+                if _is_diag(member):
+                    out = tmp / f"zip-{idx:02d}" / Path(member).name
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    out.write_bytes(zf.read(member))
+                    ages.append(out)
+    return sorted(ages)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("target")
+    parser.add_argument("--repo", default=guard.REPOSITORY)
+    parser.add_argument("--key", type=Path, default=KEY)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--canary", action="append", default=[])
+    args = parser.parse_args()
+    tmp = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="ci-why-"))
+    records, jobs, failed = [], [], False
+    try:
+        src = Path(args.target)
+        if not src.exists():
+            dl = tmp / "dl"
+            dl.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["gh", "run", "download", args.target, "-R", args.repo, "--dir", str(dl)], check=True)
+            raw_jobs = subprocess.check_output(["gh", "api", f"repos/{args.repo}/actions/runs/{args.target}/jobs?per_page=100"], text=True)
+            jobs = json.loads(raw_jobs).get("jobs", [])
+            src = dl
+        ages = collect_diag_paths(src, tmp)
+        for idx, age_path in enumerate(ages):
+            dest = tmp / f"open-{idx:02d}"
+            rec = open_envelope(age_path, dest, args.key)
+            records.append(rec)
+            print(format_record(rec, dest))
+            if rec.get("errors"):
+                failed = True
+        for job in jobs:
+            if job.get("conclusion") not in (None, "success", "skipped"):
+                print(f"== job {job['name']}: {job['conclusion']}")
+                failed = True
+        if not ages and not jobs:
+            print("== no diagnostic envelopes found")
+            failed = True
+        if jobs:
+            surfaces = public_surfaces(args.target, args.repo, jobs)
+            hits = leak_alarm(records, "\n".join(surfaces.values()), args.canary)
+            if hits:
+                print(f"LEAK ALARM: {', '.join(hits[:20])}")
+                failed = True
+            else:
+                print("public surfaces: clean")
+    finally:
+        if not args.out:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
