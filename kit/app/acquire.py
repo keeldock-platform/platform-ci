@@ -380,8 +380,16 @@ def main(op):
                 if "rule" in errors[0]:
                     fields["rule"] = errors[0]["rule"]
             seal.say(**fields)
-            digest = seal.summary([fields], diag)
-            sealed = seal.seal_safe(state, diag, dict(stage="acquire", alias=alias, errors=errors, summary_sha256=digest))
+            digest = None
+            try:
+                digest = seal.summary([fields], diag)
+            except Exception:
+                code = 1
+                seal.say(code="SEAL-FAILED", **{"class": "CI"})
+            rec = dict(stage="acquire", alias=alias, errors=errors)
+            if digest is not None:
+                rec["summary_sha256"] = digest
+            sealed = seal.seal_safe(state, diag, rec)
             if sealed is None:
                 code = 1
     return code

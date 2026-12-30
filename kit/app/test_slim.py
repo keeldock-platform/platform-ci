@@ -243,6 +243,54 @@ class SlimTests(unittest.TestCase):
             self.assertIn("--test", cmds[0])
             self.assertIn("zzmarker_case_list", cmds[0])
 
+    def test_read_slim_2_notes_and_leading_dash_targets(self):
+        # Leading '-' rejected in package and target names.
+        for bad_pkg, bad_tgt in (("-pkg", "t"), ("pkg", "--help"), ("", "t"), ("pkg", "")):
+            with self.assertRaises(ValueError):
+                runner._validate_targets([{"package": bad_pkg, "kind": "test", "target": bad_tgt, "names": ["ok"]}])
+        with tempfile.TemporaryDirectory() as td:
+            st = Path(td)
+            _, _ = madeup.build(st, ("case-clean",))
+            roots = {"core": st / "made-up/core", "tools": st / "made-up/tools"}
+            areas = runner.load_areas(roots)
+            # Compile error (rc=101) with no junit.xml reports COMPILE, not CI-FAULT.
+            rec = dict(errors=[], cases=[])
+            (st / "a01-0.stdout").write_text("")
+            (st / "a01-0.stderr").write_text("error[E0308]: mismatched types\n")
+            with patch.object(runner.seal, "run", return_value=(101, "")):
+                ec = runner._run_area("a01", areas["a01"], roots["core"], "cases", "linux", {}, Path("cfg"), st / "t", 9e9, st, rec)
+            self.assertEqual(ec, "COMPILE")
+            # mode=failed in made-up selects a01 with its target list.
+            ran_f, not_run_f = runner.select("failed", [], "linux", areas, {}, roots, {})
+            self.assertEqual((ran_f, not_run_f), (["a01"], ["a02", "a03"]))
+            # Summary failure emits SEAL-FAILED and still seals diag.age (runner & acquire).
+            order = []
+            with patch.dict(os.environ, {"KD_STATE": str(st / "r"), "KD_SYSTEM": "linux", "KD_SOURCE": "made-up"}, clear=True), \
+                 patch.object(runner.seal, "redirect"), \
+                 patch.object(runner.seal, "reserve"), \
+                 patch.object(runner.acquire, "receive", side_effect=RuntimeError("fetch")), \
+                 patch.object(runner.seal, "summary", side_effect=RuntimeError("summary boom")), \
+                 patch.object(runner.seal, "say", side_effect=lambda **kw: order.append(("say", kw.get("code")))), \
+                 patch.object(runner.seal, "seal_safe", side_effect=lambda *a, **kw: order.append(("seal", True)) or Path("x")):
+                self.assertEqual(runner.run_job(), 1)
+            self.assertIn(("say", "SEAL-FAILED"), order)
+            self.assertIn(("seal", True), order)
+            # _ensure_toolchain runs BEFORE check_coverage.
+            seq = []
+            with patch.dict(os.environ, {"KD_STATE": str(st / "r2"), "KD_SYSTEM": "linux", "KD_SOURCE": "made-up", "KD_MODE": "all"}, clear=True), \
+                 patch.object(runner.seal, "redirect"), \
+                 patch.object(runner.seal, "reserve"), \
+                 patch.object(runner.madeup, "build", return_value=({}, {"core": "a" * 40, "tools": "b" * 40})), \
+                 patch.object(runner.acquire, "receive", side_effect=[(roots["core"], roots["core"], "https://github.com/o/c"), (roots["tools"], roots["tools"], "https://github.com/o/t")]), \
+                 patch.object(runner, "_ensure_toolchain", side_effect=lambda *a: seq.append("toolchain")), \
+                 patch.object(runner, "check_coverage", side_effect=lambda *a: (seq.append("coverage"), ({}, {}))[1]), \
+                 patch.object(runner, "select", return_value=([], [])), \
+                 patch.object(runner.seal, "say"), \
+                 patch.object(runner.seal, "summary", return_value="d"), \
+                 patch.object(runner.seal, "seal_safe", return_value=Path("x")):
+                runner.run_job()
+            self.assertEqual(seq[:3], ["toolchain", "toolchain", "coverage"])
+
     def test_point4_why_skips_source_age_keeps_duplicate_zips_and_handles_empty_failure(self):
         with tempfile.TemporaryDirectory() as td:
             st = Path(td)

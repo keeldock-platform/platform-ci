@@ -63,7 +63,7 @@ def build(state, faults=()):
                 target = [dict(package="zzmarker-alpha", kind="test", target="zzmarker_case_list", names=[sel])]
                 cases_a = {s: target for s in ("linux", "windows")}
             areas = dict(
-                a01=dict(label="zzmarker-area-a", packages=["zzmarker-alpha"], features=[], systems=sys_all, cases=cases_a),
+                a01=dict(label="zzmarker-area-a", packages=["zzmarker-alpha"], features=[], systems=sys_all, cases=cases_a, failed=target if scenarios else []),
                 a02=dict(label="zzmarker-area-b", packages=["zzmarker-beta"], features=[], systems=sys_all, cases={}),
             )
         else:

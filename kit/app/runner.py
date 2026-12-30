@@ -54,8 +54,10 @@ def _validate_targets(entries):
         if isinstance(item, dict):
             if set(item) != {"package", "kind", "target", "names"} or item["kind"] not in ("lib", "bin", "test", "example"):
                 raise ValueError("invalid target entry")
-            if not isinstance(item["package"], str) or not isinstance(item["target"], str):
-                raise ValueError("invalid target identity")
+            if not isinstance(item["package"], str) or not item["package"] or item["package"].startswith("-") or any(ord(c) < 32 for c in item["package"]):
+                raise ValueError("invalid package name")
+            if not isinstance(item["target"], str) or not item["target"] or item["target"].startswith("-") or any(ord(c) < 32 for c in item["target"]):
+                raise ValueError("invalid target name")
             _validate_names(item["names"])
         else:
             raise ValueError("target entry must be dict")
@@ -269,7 +271,7 @@ def _run_area(aid, spec, root, mode, system, env, cfg, target_dir, deadline, dia
             worst_code = worst_code or "CAPTURE-INCOMPLETE"
             rec["errors"].append(dict(area=aid, code="CAPTURE-INCOMPLETE", text=cause))
             continue
-        if expected is not None:
+        if expected is not None and (rc == 0 or rc == 4 or src_junit.is_file()):
             _verify_junit(src_junit, expected, aid, rec)
         if rc != 0:
             text = err_p.read_text(errors="replace") + "\n" + out_p.read_text(errors="replace")
@@ -314,6 +316,8 @@ def run_job():
         target_dir = state / "t"
         env = cargo_env(mirrors, urls, state, target_dir)
         areas = load_areas(roots)
+        for alias in sorted(roots):
+            _ensure_toolchain(roots[alias], env, deadline, diag)
         pkg_dirs, rdeps_map = check_coverage(roots, areas, env)
         changed = [x.strip() for x in os.environ.get("KD_CHANGED_FILES", "").splitlines() if x.strip()]
         planned, not_run = select(mode, req_areas, system, areas, pkg_dirs, roots, rdeps_map, changed)
@@ -326,7 +330,6 @@ def run_job():
             entry = dict(id=aid, label=areas[aid]["label"], status="running")
             rec["ran"].append(entry)
             root = roots[areas[aid]["alias"]]
-            _ensure_toolchain(root, env, deadline, diag)
             ec = _run_area(aid, areas[aid], root, mode, system, env, cfg, target_dir, deadline, diag, rec)
             if ec:
                 entry["status"] = "no-tests-found" if ec == "CI-FAULT" else "failed"
@@ -383,7 +386,11 @@ def run_job():
             if rec["errors"] and "rule" in rec["errors"][0]:
                 fields["rule"] = rec["errors"][0]["rule"]
         seal.say(**fields)
-        rec["summary_sha256"] = seal.summary([fields], diag)
+        try:
+            rec["summary_sha256"] = seal.summary([fields], diag)
+        except Exception:
+            code = 1
+            seal.say(code="SEAL-FAILED", **{"class": "CI"})
         if seal.seal_safe(state, diag, rec) is None:
             code = 1
     return code
