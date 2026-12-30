@@ -206,6 +206,7 @@ class SlimTests(unittest.TestCase):
             areas = runner.load_areas(roots)
             meta_core = {"packages": [
                 {"name": "zzmarker-alpha", "manifest_path": str(roots["core"] / "alpha/Cargo.toml"), "dependencies": []},
+                {"name": "zzmarker-pm", "manifest_path": str(roots["core"] / "pm/Cargo.toml"), "dependencies": []},
                 {"name": "zzmarker-beta", "manifest_path": str(roots["core"] / "beta/Cargo.toml"), "dependencies": [{"name": "zzmarker-shared"}]},
             ]}
             meta_tools = {"packages": [{"name": "zzmarker-shared", "manifest_path": str(roots["tools"] / "shared/Cargo.toml"), "dependencies": []}]}
@@ -220,6 +221,16 @@ class SlimTests(unittest.TestCase):
             # Root Cargo.lock runs all!
             ran_all, not_run_all = runner.select("changed", [], "linux", areas, pkg_dirs, roots, rdeps_map, ["core:Cargo.lock"])
             self.assertEqual((ran_all, not_run_all), (["a01", "a02", "a03"], []))
+            # Mixed single-crate edit + subfolder config/Cargo.toml/Cargo.lock/unmatched file runs ALL!
+            for mixed in (
+                ["core:alpha/src/lib.rs", "core:sub/.cargo/config.toml"],
+                ["core:alpha/src/lib.rs", "core:ui/Cargo.toml"],
+                ["core:alpha/src/lib.rs", "core:alpha/sub/Cargo.toml"],
+                ["core:alpha/src/lib.rs", "core:alpha/Cargo.lock"],
+                ["core:alpha/src/lib.rs", "core:alpha/.config/nextest.toml"],
+                ["core:alpha/src/lib.rs", "core:docs/note.md"],
+            ):
+                self.assertEqual(runner.select("changed", [], "linux", areas, pkg_dirs, roots, rdeps_map, mixed), (["a01", "a02", "a03"], []), mixed)
             # capture-limit with rc=0 MUST fail CAPTURE-INCOMPLETE.
             rec = dict(errors=[], cases=[])
             with patch.object(runner.seal, "run", return_value=(0, "capture-limit")):
@@ -296,23 +307,78 @@ class SlimTests(unittest.TestCase):
             with patch.object(runner.seal, "run", return_value=(101, "")):
                 with self.assertRaisesRegex(RuntimeError, "DEPENDENCY-FETCH"):
                     runner._fetch_deps(roots["core"], "core", {}, 9e9, st)
-            # _package_invocations splits harness=false to cargo test and skips unsatisfied required-features.
+            # _discover_invocations uses nextest binaries-only output, keeps bin/proc-macro/default-feature targets, splits harness=false, and flags unexcepted missing targets.
             meta_alpha = {
                 "manifest_path": str(roots["core"] / "alpha/Cargo.toml"),
                 "targets": [
-                    {"name": "zzmarker_alpha", "kind": ["lib"]},
-                    {"name": "zzmarker_plain", "kind": ["test"]},
-                    {"name": "zzmarker_reads", "kind": ["test"]},
-                    {"name": "zzmarker_needs_feature", "kind": ["test"], "required-features": ["extra"]},
+                    {"name": "zzmarker_alpha", "kind": ["lib"], "test": True},
+                    {"name": "zzmarker-tool", "kind": ["bin"], "test": True},
+                    {"name": "zzmarker_plain", "kind": ["test"], "test": True},
+                    {"name": "zzmarker_reads", "kind": ["test"], "test": True},
+                    {"name": "zzmarker_default_feat", "kind": ["test"], "test": True},
+                    {"name": "zzmarker_implied_feat", "kind": ["test"], "test": True},
+                    {"name": "zzmarker_needs_feature", "kind": ["test"], "test": True},
                 ],
             }
-            invs = runner._package_invocations(["cargo", "nextest", "run"], "zzmarker-alpha", meta_alpha, [])
+            fake_bins = json.dumps({"rust-binaries": {
+                "a": {"kind": "lib", "binary-name": "zzmarker_alpha"},
+                "b": {"kind": "bin", "binary-name": "zzmarker-tool"},
+                "c": {"kind": "test", "binary-name": "zzmarker_plain"},
+                "d": {"kind": "test", "binary-name": "zzmarker_reads"},
+                "e": {"kind": "test", "binary-name": "zzmarker_default_feat"},
+                "f": {"kind": "test", "binary-name": "zzmarker_implied_feat"},
+            }})
+            def fake_list(cmd, cwd, env, timeout, out_p, err_p):
+                out_p.write_text(fake_bins, encoding="utf-8")
+                err_p.write_text("", encoding="utf-8")
+                return 0, ""
+            rec_ok = dict(errors=[], cases=[])
+            with patch.object(runner.seal, "run", side_effect=fake_list):
+                invs, ec = runner._discover_invocations(["cargo", "nextest", "run"], "zzmarker-alpha", meta_alpha, areas["a01"], {}, Path("cfg"), roots["core"], 9e9, st, "a01", rec_ok)
+            self.assertEqual(ec, "")
             self.assertEqual(len(invs), 2)
-            self.assertIn("zzmarker_reads", invs[0][0])
-            self.assertNotIn("zzmarker_plain", invs[0][0])
-            self.assertNotIn("zzmarker_needs_feature", invs[0][0])
+            self.assertIn("--binaries-metadata", invs[0][0])
+            selected = json.loads(Path(invs[0][0][-1]).read_text())["rust-binaries"]
+            self.assertEqual({b["binary-name"] for b in selected.values()}, {"zzmarker_alpha", "zzmarker-tool", "zzmarker_default_feat", "zzmarker_implied_feat", "zzmarker_reads"})
             self.assertEqual(invs[1][0][:3], ["cargo", "test", "--locked"])
             self.assertIn("zzmarker_plain", invs[1][0])
+            # Without exception, unrun target makes area RED and names it.
+            no_exc_spec = dict(areas["a01"], exceptions={})
+            rec_bad = dict(errors=[], cases=[])
+            with patch.object(runner.seal, "run", side_effect=fake_list):
+                _, ec_bad = runner._discover_invocations(["cargo", "nextest", "run"], "zzmarker-alpha", meta_alpha, no_exc_spec, {}, Path("cfg"), roots["core"], 9e9, st, "a01", rec_bad)
+            self.assertEqual(ec_bad, "CI-FAULT")
+            self.assertIn("test:zzmarker_needs_feature", rec_bad["errors"][0]["text"])
+            # _harness_false normalizes hyphens for [lib] and [proc-macro] default/explicit names.
+            hf_dir = st / "hf"
+            hf_dir.mkdir()
+            (hf_dir / "Cargo.toml").write_text('[package]\nname = "hyp-crate"\nversion = "0.1.0"\nedition = "2021"\n[lib]\nproc-macro = true\nharness = false\n')
+            self.assertEqual(runner._harness_false(hf_dir / "Cargo.toml"), {("proc-macro", "hyp_crate")})
+            (hf_dir / "Cargo.toml").write_text('[package]\nname = "hyp-crate"\nversion = "0.1.0"\nedition = "2021"\n[lib]\nname = "my-lib"\nharness = false\n')
+            self.assertEqual(runner._harness_false(hf_dir / "Cargo.toml"), {("lib", "my_lib")})
+            # _discover_invocations maps proc-macro to --lib in nextest.
+            meta_pm = {"manifest_path": str(roots["core"] / "pm/Cargo.toml"), "targets": [{"name": "zzmarker_pm", "kind": ["proc-macro"], "test": True}]}
+            def fake_pm(cmd, cwd, env, timeout, out_p, err_p):
+                out_p.write_text(json.dumps({"rust-binaries": {"p": {"kind": "proc-macro", "binary-name": "zzmarker_pm"}}}), encoding="utf-8")
+                err_p.write_text("", encoding="utf-8")
+                return 0, ""
+            with patch.object(runner.seal, "run", side_effect=fake_pm):
+                pm_invs, pm_ec = runner._discover_invocations(["cargo", "nextest", "run"], "zzmarker-pm", meta_pm, areas["a01"], {}, Path("cfg"), roots["core"], 9e9, st, "a01", dict(errors=[]))
+            self.assertEqual(pm_ec, "")
+            self.assertIn("zzmarker_pm", Path(pm_invs[0][0][-1]).read_text())
+            # why.public_surfaces skips cancelled runner_id=0 job log while scanning other jobs.
+            seen_gh = []
+            def fake_gh(argv, **kw):
+                seen_gh.append(argv)
+                return '{"head_sha":"' + "a" * 40 + '"}' if "actions/runs/" in argv[-1] else "ok"
+            with patch.object(why.subprocess, "check_output", side_effect=fake_gh):
+                surf = why.public_surfaces("99", "o/r", [
+                    {"id": 1, "conclusion": "failure", "runner_id": 100},
+                    {"id": 2, "conclusion": "cancelled", "runner_id": 0},
+                ])
+            self.assertIn("log-1", surf)
+            self.assertNotIn("log-2", surf)
+            self.assertIn("annotations-2", surf)
             # _write_nextest_config pins [store] dir inside target_dir and preserves [profile.ci].
             import tomllib
             cfg_p = runner._write_nextest_config(st, st / "t")
@@ -324,6 +390,25 @@ class SlimTests(unittest.TestCase):
             with patch.object(runner.seal, "run", return_value=(100, "")):
                 with self.assertRaises(LookupError):
                     runner._run_area("a01", areas["a01"], roots["core"], "cases", "linux", {}, cfg_p, no_junit, 9e9, st, dict(errors=[], cases=[]))
+
+    def test_reused_metadata_missing_empty_and_zero_tests_are_red(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            spec = dict(features=[], exceptions={}, packages=["sample"], cases={}, failed=[])
+            meta = dict(targets=[dict(name="sample", kind=["lib"], test=True)])
+            args = ([], "sample", meta, spec, {}, d / "cfg", d, 9e9, d, "a01")
+            with patch.object(runner.seal, "run", return_value=(0, "")):
+                with self.assertRaises(FileNotFoundError):
+                    runner._discover_invocations(*args, dict(errors=[]))
+                (d / "a01-sample-list.stdout").write_text("")
+                with self.assertRaises(json.JSONDecodeError):
+                    runner._discover_invocations(*args, dict(errors=[]))
+                (d / "a01-sample-list.stdout").write_text('{"rust-binaries":{}}')
+                invs, code = runner._discover_invocations(*args, dict(errors=[]))
+                self.assertEqual((invs, code), ([], "CI-FAULT"))
+            # A successful census followed by a nextest no-tests exit cannot pass.
+            with patch.object(runner, "_discover_invocations", return_value=([(["cargo", "nextest", "run", "--no-tests=fail"], None)], "")), patch.object(runner.seal, "run", return_value=(4, "")):
+                self.assertEqual(runner._run_area("a01", spec, d, "all", "linux", {}, d / "cfg", d, 9e9, d, dict(errors=[])), "CI-FAULT")
 
     def test_point4_why_skips_source_age_keeps_duplicate_zips_and_handles_empty_failure(self):
         with tempfile.TemporaryDirectory() as td:

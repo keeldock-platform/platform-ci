@@ -14,6 +14,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "zzmarker-pm"
+version = "0.1.0"
+
+[[package]]
 name = "zzmarker-shared"
 version = "0.1.0"
 source = "git+https://github.com/example-org/made-up-tools?rev=3e76160c70481493dd7139af1bd9e48348ab29ea#3e76160c70481493dd7139af1bd9e48348ab29ea"

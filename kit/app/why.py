@@ -83,7 +83,8 @@ def public_surfaces(run, repo, jobs):
     def gh(*args):
         return subprocess.check_output(["gh", *args], text=True, errors="replace")
 
-    surfaces = {"log": gh("run", "view", str(run), "-R", repo, "--log")}
+    surfaces = {f"log-{j['id']}": gh("api", f"repos/{repo}/actions/jobs/{j['id']}/logs") for j in jobs
+                if j.get("conclusion") not in ("cancelled", "skipped") or j.get("runner_id")}
     head = json.loads(gh("api", f"repos/{repo}/actions/runs/{run}"))["head_sha"]
     for name, path in (
         ("artifacts", f"repos/{repo}/actions/runs/{run}/artifacts?per_page=100"),

@@ -19,7 +19,8 @@ import guard
 import madeup
 import seal
 
-SHARED_ROOT = {"Cargo.lock", "rust-toolchain.toml", "Cargo.toml"}
+SHARED_NAMES = {"Cargo.lock", "rust-toolchain.toml", ".ci-areas.json", ".config", ".cargo", "nextest.toml", "config.toml"}
+TEST_KINDS = ("lib", "proc-macro", "bin", "test", "example")
 VALID_SYSTEMS = {"linux", "windows", "macos"}
 CRASH_RE = r"\(signal: |signal: \d+|SIGABRT|SIGSEGV|STATUS_ACCESS_VIOLATION|STATUS_STACK_BUFFER_OVERRUN|exit code: 0xc"
 MACHINE = (
@@ -90,14 +91,12 @@ def load_areas(roots):
                 _validate_targets(entries)
             failed = spec.get("failed", [])
             _validate_targets(failed)
+            exc = spec.get("exceptions", {})
+            if not isinstance(exc, dict) or any(not isinstance(k, str) or not k or not isinstance(v, str) or not v for k, v in exc.items()):
+                raise ValueError("invalid exceptions map")
             areas[aid] = dict(
-                alias=alias,
-                label=spec.get("label", aid),
-                packages=list(pkgs),
-                features=list(spec.get("features", [])),
-                systems=list(systems),
-                cases=cases,
-                failed=failed,
+                alias=alias, label=spec.get("label", aid), packages=list(pkgs), features=list(spec.get("features", [])), systems=list(systems),
+                cases=cases, failed=failed, exceptions=dict(exc),
             )
     return areas
 
@@ -107,8 +106,8 @@ def check_coverage(roots, areas, run_env):
     ws_pkgs, pkg_dirs, rdeps, pkg_meta = set(), {}, {}, {}
     for alias, root in sorted(roots.items()):
         res = subprocess.run(
-            ["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"],
-            cwd=root, env=run_env, capture_output=True, text=True,
+            ["cargo", "metadata", "--no-deps", "--locked", "--offline", "--format-version", "1"],
+            cwd=root, env=run_env, capture_output=True, text=True, timeout=60,
         )
         if res.returncode:
             code = classify(res.stderr + "\n" + res.stdout, "COMPILE")
@@ -156,21 +155,21 @@ def select(mode, req_areas, system, areas, pkg_dirs, roots, rdeps_map, changed_f
     if mode == "changed":
         if not changed_files:
             return sorted(active), []
-        for raw_path in changed_files:
-            rel = raw_path.split(":", 1)[1] if ":" in raw_path else raw_path
-            if rel in SHARED_ROOT:
-                return sorted(active), []
         hit = set()
-        for pkg, manifest_dir in pkg_dirs.items():
-            for alias, root in roots.items():
-                if manifest_dir.is_relative_to(root):
-                    rel_dir = manifest_dir.relative_to(root).as_posix()
-                    for raw_path in changed_files:
-                        p_alias, rel = raw_path.split(":", 1) if ":" in raw_path else (None, raw_path)
-                        if (p_alias is None or p_alias == alias) and (rel == rel_dir or rel.startswith(rel_dir + "/")):
-                            hit.add(pkg)
-        if not hit:
-            return sorted(active), []
+        for raw_path in changed_files:
+            p_alias, rel = raw_path.split(":", 1) if ":" in raw_path else (None, raw_path)
+            rel = rel.replace("\\", "/")
+            while rel.startswith("./"):
+                rel = rel[2:]
+            if not rel or rel.startswith("/") or ".." in Path(rel).parts or (SHARED_NAMES & set(Path(rel).parts)):
+                return sorted(active), []
+            matched = [(pkg, rel_dir) for pkg, manifest_dir in pkg_dirs.items() for alias, root in roots.items()
+                if (p_alias is None or p_alias == alias) and manifest_dir.is_relative_to(root)
+                and (rel_dir := manifest_dir.relative_to(root).as_posix()) != "."
+                and (rel == rel_dir or rel.startswith(rel_dir + "/"))]
+            if len(matched) != 1 or (Path(rel).name == "Cargo.toml" and rel != f"{matched[0][1]}/Cargo.toml"):
+                return sorted(active), []
+            hit.add(matched[0][0])
         affected = _expand_rdeps(hit, rdeps_map)
         want = sorted(k for k, v in active.items() if set(v["packages"]) & affected)
         return want, sorted(set(active) - set(want))
@@ -196,8 +195,7 @@ def cargo_env(mirrors, urls, base, target_dir):
 
 
 def _target_flags(entry):
-    kind = entry["kind"]
-    return ["-p", entry["package"]] + (["--lib"] if kind == "lib" else [f"--{kind}", entry["target"]])
+    return ["-p", entry["package"]] + _target_flag(entry["kind"], entry["target"])
 
 
 def _chunk_names(names, limit=4096):
@@ -245,96 +243,97 @@ def _ensure_toolchain(root, env, deadline, diag):
 def _fetch_deps(root, alias, env, deadline, diag):
     out_p, err_p = diag / f"fetch-{alias}.stdout", diag / f"fetch-{alias}.stderr"
     rc, cause = seal.run(["cargo", "fetch", "--locked"], root, env, deadline - time.monotonic(), out_p, err_p)
-    if cause == "timeout":
-        raise TimeoutError(f"fetch-{alias}")
-    if cause == "disk-full":
-        raise OSError(28, "disk full")
-    if cause in ("capture-limit", "capture-io"):
-        raise RuntimeError(f"CAPTURE-INCOMPLETE: cargo fetch {cause}")
-    if rc != 0:
-        text = err_p.read_text(errors="replace") + "\n" + out_p.read_text(errors="replace")
-        raise RuntimeError(f"{classify(text, 'DEPENDENCY-FETCH')}: cargo fetch failed")
+    ec = _check_proc(rc, cause, out_p, err_p, alias, "DEPENDENCY-FETCH")
+    if ec:
+        raise RuntimeError(f"{ec}: cargo fetch failed")
 
 
 def _harness_false(manifest_path):
     data = tomllib.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    out = set()
+    pkg_name, out = data["package"]["name"], set()
     for section, kind in (("lib", "lib"), ("bin", "bin"), ("test", "test"), ("example", "example")):
         raw = data.get(section)
-        items = [raw] if isinstance(raw, dict) else (raw or [])
-        for item in items:
-            if isinstance(item, dict) and item.get("harness") is False:
-                out.add((kind, item.get("name", data["package"]["name"])))
+        for item in ([raw] if isinstance(raw, dict) else (raw or [])):
+            if item.get("harness") is False:
+                k = "proc-macro" if section == "lib" and item.get("proc-macro") else kind
+                out.add((k, item.get("name", pkg_name).replace("-", "_") if k in ("lib", "proc-macro") else item.get("name", pkg_name)))
     return out
 
 
-def _package_invocations(base, pkg, meta, features):
-    feat_set = set(features)
-    raw_targets = meta.get("targets") if meta else None
-    if not raw_targets:
-        return [(base + ["-p", pkg], None)]
-    no_harness = _harness_false(meta["manifest_path"])
-    nextest_flags, cargo_cmds = [], []
-    for target in raw_targets:
-        req = set(target.get("required-features", []))
-        if not req.issubset(feat_set):
-            continue
-        for kind in target.get("kind", []):
-            if kind not in ("lib", "bin", "test", "example"):
-                continue
-            flag = ["--lib"] if kind == "lib" else [f"--{kind}", target["name"]]
-            if (kind, target["name"]) in no_harness:
-                cmd = ["cargo", "test", "--locked", "--offline", "-p", pkg] + (["--features", ",".join(features)] if features else []) + flag
-                cargo_cmds.append((cmd, None))
-            elif kind in ("lib", "test"):
-                nextest_flags += flag
-    out = []
-    if nextest_flags:
-        out.append((base + ["-p", pkg] + nextest_flags, None))
-    out.extend(cargo_cmds)
-    return out or [(base + ["-p", pkg], None)]
+def _target_flag(kind, name):
+    return ["--lib"] if kind in ("lib", "proc-macro") else [f"--{kind}", name]
+
+
+def _check_proc(rc, cause, out_p, err_p, aid, fallback):
+    if cause == "timeout":
+        raise TimeoutError(aid)
+    if cause == "disk-full":
+        raise OSError(28, "disk full")
+    if cause in ("capture-limit", "capture-io"):
+        return "CAPTURE-INCOMPLETE"
+    if rc in (0, 4):
+        return "CI-FAULT" if rc else ""
+    if (rc or 0) < 0:
+        return "TEST-CRASHED"
+    return classify(err_p.read_text(errors="replace") + "\n" + out_p.read_text(errors="replace"), fallback)
+
+
+def _discover_invocations(base, pkg, meta, spec, env, cfg, root, deadline, diag, aid, rec):
+    feat_args = ["--features", ",".join(spec["features"])] if spec["features"] else []
+    cmd = ["cargo", "nextest", "list", "--locked", "--offline", "--list-type", "binaries-only", "--message-format", "json", "--config-file", str(cfg), "--profile", "ci", "-p", pkg] + feat_args
+    out_p, err_p = diag / f"{aid}-{pkg}-list.stdout", diag / f"{aid}-{pkg}-list.stderr"
+    rc, cause = seal.run(cmd, root, env, deadline - time.monotonic(), out_p, err_p)
+    ec = _check_proc(rc, cause, out_p, err_p, aid, "COMPILE")
+    if ec:
+        rec["errors"].append(dict(area=aid, code=ec))
+        return [], ec
+    data = json.loads(out_p.read_text(encoding="utf-8"))
+    built = {(b["kind"], b["binary-name"]) for b in data["rust-binaries"].values() if b.get("kind") in TEST_KINDS}
+    expected = {(k, t["name"]) for t in (meta or {}).get("targets", []) if t.get("test", True) for k in t["kind"] if k in TEST_KINDS}
+    missing = sorted(f"{pkg}:{k}:{n}" for k, n in expected - built if f"{pkg}:{k}:{n}" not in spec.get("exceptions", ()))
+    err = "CI-FAULT" if missing or not built else ""
+    if err:
+        rec["errors"].append(dict(area=aid, code=err, text="unrun targets: " + ", ".join(missing or [pkg + ": no test binaries"])))
+    no_harness = _harness_false(meta["manifest_path"]) if built and meta else set()
+    data["rust-binaries"] = {k: b for k, b in data["rust-binaries"].items() if (b["kind"], b["binary-name"]) in built - no_harness}
+    out_p.write_text(json.dumps(data), encoding="utf-8")
+    cargo_cmds = [(["cargo", "test", "--locked", "--offline", "-p", pkg] + feat_args + _target_flag(k, n), None)
+                  for k, n in sorted(built & no_harness)]
+    cmd = ["cargo", "nextest", "run", "--no-fail-fast", "--no-tests=fail", "--config-file", str(cfg), "--profile", "ci", "--binaries-metadata", str(out_p)]
+    return ([(cmd, None)] if data["rust-binaries"] else []) + cargo_cmds, err
 
 
 def _run_area(aid, spec, root, mode, system, env, cfg, target_dir, deadline, diag, rec, pkg_meta=None):
+    env = dict(env, CARGO_NET_OFFLINE="true")
     src_junit = target_dir / "nextest/ci/junit.xml"
     targets = spec["cases"].get(system, []) if mode == "cases" else (spec["failed"] if mode == "failed" else None)
     base = ["cargo", "nextest", "run", "--locked", "--offline", "--no-fail-fast", "--no-tests=fail", "--config-file", str(cfg), "--profile", "ci"]
     if spec["features"]:
         base += ["--features", ",".join(spec["features"])]
-    invocations = []
+    invocations, worst_code = [], ""
     if targets:
         for entry in targets:
             for chunk in _chunk_names(entry["names"]):
                 invocations.append((base + _target_flags(entry) + ["--ignore-default-filter", "--run-ignored", "all", "--", "--exact"] + chunk, chunk))
     else:
         for pkg in spec["packages"]:
-            meta = (pkg_meta or {}).get(pkg)
-            invocations.extend(_package_invocations(base, pkg, meta, spec["features"]))
-    worst_code = ""
+            invs, ec = _discover_invocations(base, pkg, (pkg_meta or {}).get(pkg), spec, env, cfg, root, deadline, diag, aid, rec)
+            worst_code = worst_code or ec
+            invocations.extend(invs)
     for step, (cmd, expected) in enumerate(invocations):
         src_junit.unlink(missing_ok=True)
         out_p, err_p = diag / f"{aid}-{step}.stdout", diag / f"{aid}-{step}.stderr"
         rc, cause = seal.run(cmd, root, env, deadline - time.monotonic(), out_p, err_p)
         if src_junit.is_file():
             shutil.copyfile(src_junit, diag / f"{aid}-{step}.junit.xml")
-        if cause == "timeout":
-            raise TimeoutError(aid)
-        if cause == "disk-full":
-            raise OSError(28, "disk full")
-        if cause in ("capture-limit", "capture-io"):
-            worst_code = worst_code or "CAPTURE-INCOMPLETE"
-            rec["errors"].append(dict(area=aid, code="CAPTURE-INCOMPLETE", text=cause))
+        ec = _check_proc(rc, cause, out_p, err_p, aid, "TEST-FAILED" if rc == 100 else "COMPILE")
+        if ec == "CAPTURE-INCOMPLETE":
+            worst_code = worst_code or ec
+            rec["errors"].append(dict(area=aid, code=ec, text=cause))
             continue
         if expected is not None and (rc in (0, 4, 100) or src_junit.is_file()):
             _verify_junit(src_junit, expected, aid, rec)
-        if rc != 0:
-            text = err_p.read_text(errors="replace") + "\n" + out_p.read_text(errors="replace")
-            if rc == 4:
-                ec = "CI-FAULT"
-            elif (rc or 0) < 0:
-                ec = "TEST-CRASHED"
-            else:
-                ec = classify(text, "TEST-FAILED" if rc == 100 else "COMPILE")
+        if ec:
             worst_code = worst_code or ec
             rec["errors"].append(dict(area=aid, code=ec))
     return worst_code

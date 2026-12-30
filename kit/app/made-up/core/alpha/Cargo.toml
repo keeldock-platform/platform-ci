@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
+default = ["def_on"]
+def_on = []
+chain = ["implied"]
+implied = []
 extra = []
 
 [[bin]]
@@ -15,5 +19,13 @@ name = "zzmarker_plain"
 harness = false
 
 [[test]]
+name = "zzmarker_default_feat"
+required-features = ["def_on"]
+
+[[test]]
 name = "zzmarker_needs_feature"
 required-features = ["extra"]
+
+[[test]]
+name = "zzmarker_implied_feat"
+required-features = ["implied"]
